@@ -522,6 +522,18 @@ MD.pose = function (h, o) {
         V[12] = -0.4 * on; V[13] = 0.25 * up; V[18] = 0.1 * on;
       }
     }
+    if (o.jump !== null && o.jump !== undefined && !o.aim && !(o.attack > 0)) { // 跳躍：起跳抬膝、手往上擺 → 空中縮腿、手張開保持平衡 → 下降時腿伸直準備落地
+      const vy = o.jump, up = U.clamp(vy / 5.6, 0, 1), dn = U.clamp(-vy / 5.6, 0, 1), top = 1 - Math.max(up, dn); fast = true;
+      V[12] = 0.3 * up - 0.75 * top - 0.4 * dn; V[13] = -1.05 * up - 0.7 * top - 0.3 * dn;                 // 左腿往後蹬、右膝抬起 → 兩膝縮起 → 腳往下伸
+      V[14] = 0.45 * up + 1.15 * top + 0.45 * dn; V[15] = 1.25 * up + 1.05 * top + 0.35 * dn;
+      V[4] = -1.25 * up - 0.55 * top - 0.75 * dn; V[7] = -0.9 * up - 0.55 * top - 0.75 * dn;               // 手往前上方擺 → 往兩旁張開
+      V[6] = 0.15 + 0.55 * top + 0.75 * dn; V[9] = -0.15 - 0.55 * top - 0.75 * dn; V[10] = -0.9 * up - 0.5 * top - 0.3 * dn; V[11] = -0.9 * up - 0.5 * top - 0.3 * dn;
+      V[0] = 0.12 * up + 0.05 * top - 0.04 * dn; V[16] = 0.06 + 0.06 * dn; V[17] = -0.06 - 0.06 * dn; V[20] = 0.12 * dn;
+    } else if (o.land > 0 && !o.aim && !(o.attack > 0)) { // 落地：膝蓋彎下去緩衝，身體往前壓，再站起來
+      const q = Math.sin(Math.PI * Math.pow(1 - Math.min(1, o.land), 0.6)); fast = true; // 一落地很快蹲下，再慢慢站起來
+      V[12] = V[12] - 0.75 * q; V[13] = V[13] - 0.75 * q; V[14] = V[14] + 1.35 * q; V[15] = V[15] + 1.35 * q; V[3] = V[3] - 0.17 * q; V[0] += 0.3 * q;
+      V[4] = Math.min(V[4], -0.45 * q); V[7] = Math.min(V[7], -0.45 * q); V[6] += 0.25 * q; V[9] -= 0.25 * q; V[20] += 0.15 * q;
+    }
     if (o.hit > 0) { const q = o.hit; V[0] -= 0.4 * q; V[1] += (h.seed > 3 ? 0.5 : -0.5) * q; V[4] -= 0.7 * q; V[7] -= 0.6 * q; V[10] -= 0.9 * q; V[11] -= 0.9 * q; V[14] += 0.35 * q; V[15] += 0.35 * q; V[3] -= 0.05 * q; V[20] = -0.45 * q; V[19] += (h.seed > 3 ? 0.5 : -0.5) * q; fast = true; }
   }
   if (snap) h.pv = V.slice(); else { const pv = h.pv, kk = o.attack > 0 ? 0.9 : fast ? 0.6 : 0.22; for (let i = 0; i < 22; i++) pv[i] += (V[i] - pv[i]) * kk; }

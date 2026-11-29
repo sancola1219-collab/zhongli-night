@@ -135,9 +135,10 @@ function sync(h, inst, dt) {
   inst.mesh.castShadow = inst.d2 < 500;
   if (!p) return;
   // 疊加：打鬥、瞄準、舉手投降、受擊、倒地、坐著（騎機車）用程式算的關節角度
-  const atk = o.attack > 0, full = (o.dead || o.sit) ? 1 : 0, hit = (o.hit || 0) * 0.85;
-  const tU = Math.max(full, atk || o.aim || o.hands ? 1 : 0, hit), tL = Math.max(full, atk && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
-  const k = full ? 1 : 0.4; inst.wU += (tU - inst.wU) * k; inst.wL += (tL - inst.wL) * k; inst.wR += (tR - inst.wR) * 0.3;
+  const atk = o.attack > 0, full = (o.dead || o.sit) ? 1 : 0, hit = (o.hit || 0) * 0.85, jmp = (o.jump !== null && o.jump !== undefined) || o.land > 0 ? 1 : 0; // 跳躍、落地：全身用程式算的姿勢
+  const tU = Math.max(full, atk || o.aim || o.hands ? 1 : 0, hit, jmp && !o.aim && !atk ? 0.85 : 0), tL = Math.max(full, atk && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5, jmp && !atk ? 1 : 0), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
+  const k = full ? 1 : jmp ? 0.55 : 0.4; inst.wU += (tU - inst.wU) * k; inst.wL += (tL - inst.wL) * k; inst.wR += (tR - inst.wR) * 0.3;
+  inst.inner.position.y = (p ? p[3] : 0) * inst.wL; // 蹲下、落地緩衝：整個人往下（腳才不會懸空）
   const R = av.ref, wU = inst.wU, wL = inst.wL, wR = Math.max(wU, inst.wR);
   if (wU > 0.01 || wR > 0.01) {
     QT.setFromEuler(EU.set(p[0], p[1], p[2], 'XYZ')); aim(inst, 'spine', Q1.copy(QT).multiply(R.spine), wU * 0.9);

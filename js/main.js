@@ -422,8 +422,11 @@ function updateFoot(dt, busy) {
     for (const v of G.vehicles) { if (Math.abs(v.x - P.x) > 5 || Math.abs(v.z - P.z) > 5) continue; if (E.pushOut(P, 0.4, v)) W.collide(P, 0.4); }
   }
   const gy = P.roof ? P.roof.y : W.groundY(P.x, P.z);
-  if (!busy && Input.hit('Space') && P.y <= gy + 0.02) P.vy = 5.6;
-  P.vy -= 17 * dt; P.y += P.vy * dt; if (P.y < gy) { P.y = gy; P.vy = 0; }
+  if (!busy && Input.hit('Space') && P.y <= gy + 0.02) { P.vy = 5.6; P.jumpT = 0; }
+  P.vy -= 17 * dt; P.y += P.vy * dt;
+  if (P.y < gy) { if (P.y < gy - 1e-4 && P.vy < -2.5 && P.jumpT !== undefined) P.landT = 0.32; P.y = gy; P.vy = 0; P.jumpT = undefined; } // 落地：屈膝緩衝一下
+  else if (P.jumpT !== undefined) P.jumpT += dt;
+  P.landT = Math.max(0, (P.landT || 0) - dt);
 
   const wd = WEAPONS[P.cur], gun = !wd.melee;
   if (gun && (Input.mb[2] || P.aimT > 0)) P.yaw = U.angLerp(P.yaw, cam.yaw, 20 * dt);
@@ -510,7 +513,7 @@ function syncPlayer(dt) {
   }
   P.phase += dt * P.speed * 2.3;
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn });
+  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0 });
   g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z);
 }
 
@@ -705,7 +708,7 @@ function init() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(G.touch && G.touch.on ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); // 手機：解析度 1 倍（高解析螢幕畫 3 倍太吃力）
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(62, 1, 0.4, G.touch && G.touch.on ? 620 : 900);
+  camera = new THREE.PerspectiveCamera(62, 1, 0.4, G.touch && G.touch.on ? 760 : 900); // 手機也要比天空球（720）遠，不然天空會被切出黑洞
   GX.init(renderer, scene, camera); sun = GX.sun;
   G.scene = scene; G.camera = camera; G.renderer = renderer;
 
