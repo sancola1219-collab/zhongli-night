@@ -320,13 +320,6 @@ window.SelfTest = function () {
   ok('讀檔：位置、錢、角色、名字都還原', U.dist(p.x, p.z, SG.cx, SG.cz) < 2 && p.money === 7777 && p.char === ch.id && p.pname === '測試員', W.areaName(p.x, p.z) + ' $' + p.money);
   G.deleteSlot(9); ok('刪除存檔格', !G.readSlot(9));
   G.slot = slot0; if (keep.char && G.charOf(keep.char)) G.applyChar(G.charOf(keep.char)); p.pname = keep.pname; if (keep.look) { p.look = keep.look; E.relook(p.h, p.look); }
-  fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
-  } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
-  if (G.inc) G.inc.off = false;
-  const fails = out.filter(q => q[0] === '✘').length;
-  out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
-  return out.join('\n');
-};
   // 15. 爬車頂、寺廟拜拜、店家能進去、店外桌椅坐下用餐、颱風
   { fresh(); G.clock = 12; T.tp(ST.x, ST.z, 0); G.sim(0.2); let spot = null; for (let r = 6; r < 40 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 0.5) { const x = ST.x + Math.cos(a) * r, z = ST.z + Math.sin(a) * r; if (!W.hitsSolid(x, z, 4) && !W.onRoad(x, z)) spot = [x, z]; }
     if (spot) T.tp(spot[0], spot[1], 0); clearAround(p.x, p.z, 15); for (const v of G.vehicles.slice()) if (v !== p.veh && U.dist(v.x, v.z, p.x, p.z) < 15) E.removeVeh(v); G.sim(0.2);
@@ -349,3 +342,10 @@ window.SelfTest = function () {
     ok('買了吃的拿在手上，到店門口的桌椅按 E 坐下，食物放到桌上吃完再站起來', ok3, info); G.meal.drop(); }
   { fresh(); G.weather.set('typhoon'); G.sim(8); const ty = G.weather.type === 'typhoon' && G.rain > 0.95 && G.wind.s > 8; G.weather.set('clear'); G.sim(8); const clr = G.rain < 0.1 && G.wind.s < 6;
     ok('颱風：強風豪雨、雨停之後風也停', ty && clr, '颱風風速最高約 ' + Math.round(G.wind.s) + ' m/s'); G.raining = false; G.rain = 0; G.wT = 9999; }
+  fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
+  } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
+  if (G.inc) G.inc.off = false;
+  const fails = out.filter(q => q[0] === '✘').length;
+  out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
+  return out.join('\n');
+};
