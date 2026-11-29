@@ -161,6 +161,12 @@ window.SelfTest = function () {
   fresh(); G.god = false; p.money = 5000; p.food = 50; G.sim(30); ok('肚子會餓', p.food < 48 && p.food > 44, p.food.toFixed(1));
   G.clock = 22; p.energy = 30; p.items.paper = 1; T.tp(Q.x, Q.z); const dd = G.day; T.tap('KeyZ'); G.sim(3.2);
   ok('鋪報紙在路邊睡到隔天', p.energy > 60 && p.items.paper === 0 && G.day === dd + 1 && G.clock >= 5.9 && G.clock < 8, G.life.dateStr() + ' ' + G.life.hhmm() + ' 精神 ' + Math.round(p.energy));
+  G.clock = 22; p.energy = 30; p.clean = 60; p.items.paper = 0; T.tp(Q.x, Q.z); const df = G.day; T.tap('KeyZ'); G.sim(3.2);
+  ok('沒有報紙也能直接睡地板（會變髒）', p.energy > 60 && G.day === df + 1 && p.clean < 45, G.life.hhmm() + ' 精神 ' + Math.round(p.energy) + ' 清潔 ' + Math.round(p.clean));
+  { const tl = G.amen.nearest('toilet', ST.x, ST.z), ts = W.shops.find(q => q.amen === tl.it); p.clean = 20; UI.closeAll(); T.tp(ts.x, ts.z); G.sim(0.1); T.tap('KeyE'); const tm = !!UI.M && /公廁/.test(UI.M.o.title); T.tap('Digit3'); G.sim(3.2);
+    ok('公園廁所可以沖洗身體', tm && p.clean > 88 && G.amen.stats.toilets > 150, ts.name + ' 清潔 ' + Math.round(p.clean) + '，全區 ' + G.amen.stats.toilets + ' 間公廁');
+    const fs = W.shops.filter(q => q.id === 'faucet' && /路邊/.test(q.name)).sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; p.clean = 30; UI.closeAll(); T.tp(fs.x, fs.z); G.sim(0.1); T.tap('KeyE'); const fm = !!UI.M && /水龍頭/.test(UI.M.o.title); T.tap('Digit1'); G.sim(3.2);
+    ok('路邊水龍頭可以沖洗', fm && p.clean > 60 && p.clean <= 80 && G.amen.stats.faucets > 300, Math.round(p.clean) + '，全區 ' + G.amen.stats.faucets + ' 支水龍頭'); }
   T.tp(ST.x, ST.z); let ho = W.shops.find(q => q.id === 'hotel');
   if (!ho) { const hp = W.pois.filter(q => q.c === 'hotel').sort((x, y) => U.dist(x.x, x.z, ST.x, ST.z) - U.dist(y.x, y.z, ST.x, ST.z))[0]; if (hp) { T.tp(hp.x, hp.z); ho = W.shops.find(q => q.id === 'hotel'); } }
   p.energy = 40; p.clean = 20; G.clock = 21; UI.closeAll(); let hm = false; if (ho) { T.tp(ho.x, ho.z); G.sim(0.1); T.tap('KeyE'); hm = !!UI.M; T.tap('Digit2'); G.sim(3.2); }

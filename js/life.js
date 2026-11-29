@@ -45,6 +45,7 @@ L.consume = function (o) {
 const warnT = {};
 const warn = (k, text, sec) => { if (G.t - (warnT[k] || -999) < sec) return; warnT[k] = G.t; UI.sub(text, 4); };
 L.update = function (dt) {
+  if (G.amen) G.amen.update(dt);
   const p = P(); if (p.dead || p.skip) return;
   const gh = dt / 30, run = !p.veh && p.speed > 5;                                   // 遊戲時間（小時）
   p.food = Math.max(0, p.food - gh * (4.5 + (run ? 3 : 0)));
@@ -57,8 +58,8 @@ L.update = function (dt) {
   else p.wet = Math.max(0, (p.wet || 0) - dt * 0.01);
   if (p.food <= 0) { p.hp = Math.max(Math.min(p.hp, 6), p.hp - dt * 0.6); warn('starve', '餓到頭暈眼花，再不吃東西會倒下！', 40); }
   else if (p.food < 25) warn('food', '肚子好餓……去夜市、小吃店或便利商店吃點東西吧。', 90);
-  if (p.energy < 20 && p.energy > 0) warn('sleep', '好睏……找間旅館，或買份報紙打地鋪（[Z] 睡覺）。', 90);
-  if (p.clean < 25) warn('clean', '身上有味道了，路人會躲你。去旅館、租屋處洗澡，或自助洗衣洗衣服。', 150);
+  if (p.energy < 20 && p.energy > 0) warn('sleep', '好睏……按 [Z] 就能直接躺在地上睡（鋪報紙比較乾淨），或去旅館、網咖睡。', 90);
+  if (p.clean < 25) { const t = G.amen && G.amen.nearest('toilet', p.x, p.z); warn('clean', '身上有味道了，路人會躲你。公園廁所、路邊水龍頭可以沖洗' + (t ? '（最近的公廁約 ' + Math.round(t.d / 10) * 10 + ' 公尺）' : '') + '，旅館、租屋處有熱水澡。', 150); }
   if (p.energy <= 0 && !G.busy) { if (p.veh) G.exitVehicle(true); L.sleep('passout', 5, true); }
   if (G.waypoint && U.dist(p.x, p.z, G.waypoint.x, G.waypoint.z) < 7) { UI.sub('到了：' + G.waypoint.name, 2.5); G.waypoint = null; }
   if (L.paper && U.dist(p.x, p.z, L.paper.position.x, L.paper.position.z) > 60) L.paper.visible = false; // 地上的報紙被清掉了
@@ -91,26 +92,26 @@ const canRest = (kind) => {
   if (kind !== 'nap' && p.energy > 88) return '你現在一點都不睏。';
   return null;
 };
-/* 睡覺：kind = hotel 旅館／home 租屋處／netcafe 網咖包夜／street 報紙打地鋪／passout 累到昏倒 */
-L.sleep = function (kind, hours, forced) {
+/* 睡覺：kind = hotel 旅館／home 租屋處／netcafe 網咖包夜／street 路邊（floor=true 是直接躺地板，沒鋪報紙）／passout 累到昏倒 */
+L.sleep = function (kind, hours, forced, floor) {
   const p = P();
   const why = forced ? null : canRest(kind); if (why) { UI.sub(why, 2.5); return false; }
-  const rate = { hotel: 14, home: 14, netcafe: 9, street: 10, passout: 9 }[kind] || 10;
+  const rate = floor ? 9 : ({ hotel: 14, home: 14, netcafe: 9, street: 10, passout: 9 }[kind] || 10);
   const msg = [];
   L.skip({ hours, kind, title: kind === 'passout' ? '你累到昏倒了' : '一覺醒來', apply: () => {
     p.energy += hours * rate; p.food -= hours * 2; p.hp += hours * 6;
     if (kind === 'hotel' || kind === 'home') { p.clean = 100; p.wet = 0; msg.push('洗了個熱水澡，精神飽滿。'); }
     if (kind === 'netcafe') { p.clean -= 10; msg.push('在網咖的椅子上睡得腰痠背痛。'); }
     if (kind === 'street' || kind === 'passout') {
-      p.clean -= 12;
+      p.clean -= floor ? 20 : 12;
       if (Math.random() < (kind === 'passout' ? 0.55 : 0.3) && p.money > 0) { const lost = Math.ceil(p.money * U.rand(0.25, 0.6)); p.money -= lost; msg.push('醒來發現口袋被摸走了 $' + lost + '！（存在 ATM 的錢不會被偷）'); }
       else if (Math.random() < 0.2) msg.push('巡邏員警把你搖醒：「先生，這裡不能睡覺喔。」');
-      else msg.push(kind === 'passout' ? '你在路邊昏睡了好幾個小時。' : '在報紙上睡了一覺，有點腰痠。');
+      else msg.push(kind === 'passout' ? '你在路邊昏睡了好幾個小時。' : floor ? U.pick(['直接躺在地上睡了一覺，醒來全身痠痛，衣服也髒了。', '地板硬邦邦的，翻來覆去還是睡著了。身上沾了不少灰。']) : '在報紙上睡了一覺，有點腰痠。');
     }
   }, msg: '' });
   p.skip.note = '';
   Object.defineProperty(p.skip, 'msg', { get: () => msg.join(' ') });
-  if (kind === 'street' || kind === 'passout') L.showPaper(kind === 'street');
+  if (kind === 'street' || kind === 'passout') L.showPaper(kind === 'street' && !floor);
   return true;
 };
 /* 打工：時間快轉 hours 小時，拿到工資，但會累、會餓、會流汗 */
@@ -138,14 +139,17 @@ L.showPaper = function (on) {
   }
   L.paper.visible = !!on; L.paper.position.set(p.x, p.y + 0.01, p.z); L.paper.rotation.y = p.yaw;
 };
-/* [Z] 睡覺：在旅館或租屋處就直接睡；路邊要有報紙 */
+/* [Z] 睡覺：在租屋處就睡床；其他地方直接躺地板睡（有報紙就鋪著，比較不會弄髒） */
 L.trySleep = function () {
   const p = P();
   if (p.room && p.room.mine && p.rentUntil > G.day) return L.sleep('home', Math.min(9, L.hoursUntil(8)));
   if (p.room && p.room.type === 'hotel') { UI.sub('到櫃台登記入住才能睡喔。', 2.5); return false; }
-  if (!p.items.paper) { UI.sub('地上太髒了，買份報紙鋪著再睡吧（便利商店、雜貨店，$10）。', 3.5); return false; }
+  if (p.room && p.room.type === 'home') { UI.sub('屋主：喂！這是我家耶，要睡回你自己家睡啦。', 3); return false; }
+  if (p.room && p.room.type !== 'lobby') { UI.sub('店員：先生，店裡不能睡覺啦！要睡去外面睡。', 3); return false; }
   const why = canRest('street'); if (why) { UI.sub(why, 2.5); return false; }
-  p.items.paper--; return L.sleep('street', Math.min(8, Math.max(3, L.hoursUntil(7))));
+  const h = Math.min(8, Math.max(3, L.hoursUntil(7)));
+  if (p.items.paper) { p.items.paper--; return L.sleep('street', h); }
+  return L.sleep('street', h, false, true);
 };
 
 /* ---------- 選單 ---------- */
@@ -193,6 +197,15 @@ L.menus = {
     { label: '打電動 2 小時', price: 60, close: true, fn: () => L.skip({ hours: 2, kind: 'game', title: '打完電動了', apply: () => { const p = P(); p.energy -= 8; p.food -= 6; p.clean -= 4; }, msg: U.pick(['連贏五場，爽！', '被隊友雷到不行……', '打到忘記時間了。']) }) },
     { label: '包夜睡到早上 8 點', price: 250, close: true, ok: () => P().wanted === 0, why: '店員：你被通緝了吧？', fn: () => { if (!L.sleep('netcafe', Math.max(3, L.hoursUntil(8)))) P().money += 250; } },
     { label: '泡麵加蛋（飽足 +30）', price: 45, ok: () => P().food < 97, why: '你吃不下了。', fn: () => L.consume({ food: 30, hp: 5 }) },
+  ] }),
+  toilet: (s) => ({ title: (s && s.name) || '公園廁所', note: '公共廁所，二十四小時開放、免費。外面有洗手台；無障礙廁所裡空間大、有水管，可以沖洗身體（冷水）。', items: [
+    { label: '上廁所', close: true, fn: () => { Sfx.noise(0.9, 0.06, 900); UI.sub(U.pick(['上完廁所，舒服多了。', '公廁還算乾淨，有人剛打掃過。', '衛生紙用完了……還好你口袋有面紙。']), 3); } },
+    { label: '洗手、洗臉（清潔 +15）', ok: () => P().clean < 100, why: '你現在很乾淨。', fn: () => { const p = P(); Sfx.noise(0.8, 0.07, 1500); p.clean = Math.min(100, p.clean + 15); p.energy = Math.min(100, p.energy + 2); UI.sub('用冷水洗了把臉，清醒多了。', 2.5); } },
+    { label: '在無障礙廁所裡沖洗身體（清潔變成 90，約 20 分鐘）', close: true, ok: () => P().clean < 90 && P().wanted === 0, why: () => P().wanted ? '警察在找你，沒空洗澡。' : '你現在很乾淨。', fn: () => { Sfx.noise(1.4, 0.08, 1300); L.skip({ hours: 0.33, kind: 'wash', title: '沖洗好了', apply: () => { const p = P(); p.clean = Math.max(p.clean, 90); p.wet = 0; p.energy = Math.min(100, p.energy + 3); }, msg: U.pick(['用水管的冷水把全身沖了一遍，冷得發抖，但清爽多了。', '在廁所裡用冷水擦洗身體，換上乾淨的衣服，整個人舒服多了。']) }); } },
+  ] }),
+  faucet: (s) => ({ title: (s && s.name) || '水龍頭', note: '公用的水龍頭，冷水。可以沖一沖頭髮和手臉，但沒辦法洗得像洗澡一樣乾淨。', items: [
+    { label: '沖洗頭髮、手臉和手臂（清潔 +35，最多到 80）', close: true, ok: () => P().clean < 80 && P().wanted === 0, why: () => P().wanted ? '警察在找你，沒空洗。' : '已經夠乾淨了，用水龍頭沖不會更乾淨。', fn: () => { Sfx.noise(1.2, 0.08, 1400); L.skip({ hours: 0.15, kind: 'wash', title: '沖洗好了', apply: () => { const p = P(); p.clean = Math.max(p.clean, Math.min(80, p.clean + 35)); p.wet = Math.max(p.wet || 0, 0.2); }, msg: U.pick(['把頭塞到水龍頭底下沖了一沖，清爽多了。', '用水龍頭的冷水洗了頭、洗了手臂，頭髮還在滴水。']) }); } },
+    { label: '喝幾口水（精神 +3）', fn: () => { const p = P(); p.energy = Math.min(100, p.energy + 3); Sfx.noise(0.5, 0.05, 1200); UI.sub(U.pick(['咕嚕咕嚕……水有點溫溫的。', '喝了幾口自來水，解渴。']), 2.5); } },
   ] }),
   laundry: (s) => ({ title: (s && s.name) || '自助洗衣', note: '投幣式洗衣機、烘衣機。等衣服的時候會過一個小時。', items: [
     { label: '洗衣服＋烘衣服（清潔 +40）', price: 80, close: true, fn: () => L.skip({ hours: 1, kind: 'laundry', title: '衣服洗好了', apply: () => { const p = P(); p.clean = Math.min(100, p.clean + 40); p.wet = 0; }, msg: '換上乾淨的衣服，舒服多了。' }) },

@@ -88,7 +88,7 @@ const UI = {
     const items = M.items, p = G.player;
     for (let k = 0; k < items.length && k < 9; k++) if (Input.hit('Digit' + (k + 1)) || Input.hit('Numpad' + (k + 1))) {
       const it = items[k];
-      if (it.ok && !it.ok()) { Sfx.click(); this.sub(it.why || '現在不能選這個。', 1.8); return; }
+      if (it.ok && !it.ok()) { Sfx.click(); this.sub((typeof it.why === 'function' ? it.why() : it.why) || '現在不能選這個。', 1.8); return; }
       if (it.price && p.money < it.price) { Sfx.click(); this.sub('錢不夠！', 1.5); return; }
       if (it.price) { p.money -= it.price; Sfx.cash(); } else Sfx.click();
       if (it.fn) it.fn();
@@ -193,7 +193,7 @@ const UI = {
     }
     const FR = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, cvs: 1 };
     for (const r of W.rooms) if (FR[r.type]) B(r.x, r.z, '#ffb347', 2.6, null, false); // 吃的店（橘色小點）
-    for (const s of W.shops) if (!s.noMarker || s.room || s.stall) B(s.x, s.z, s.color, s.stall ? 3 : s.small ? 4 : 7, s.small || s.stall ? null : s.icon, false);
+    for (const s of W.shops) if (!s.noMarker || s.room || s.stall || s.mini) B(s.x, s.z, s.color, s.stall ? 3 : s.small ? 4 : 7, s.small || s.stall ? null : s.icon, false);
     if (G.waypoint) B(G.waypoint.x, G.waypoint.z, '#7dd3ff', 6 * pulse, '★', true);
     if (Math.floor(performance.now() / 300) % 2) for (const n of G.npcs) if (n.report && !n.report.inc.done && n.hp > 0) B(n.x, n.z, '#ff3030', 4, null, true); // 正在報警的人
     for (const g of MS.givers) if (MS.hasJob(g)) B(g.x, g.z, '#ffe14d', 8, g.icon, true);
@@ -280,7 +280,7 @@ const UI = {
       b.fillStyle = color; b.beginPath(); b.arc(q[0], q[1], r, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1; b.stroke();
       if (ch) { b.fillStyle = '#000'; b.font = 'bold 11px sans-serif'; b.fillText(ch, q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
     };
-    for (const s of W.shops) if (!s.room) BB(s.x, s.z, s.color, 8, s.icon);
+    for (const s of W.shops) if (!s.room && !(s.noBig && v.s < 1.2)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 水龍頭太多，放大到很近才畫
     if (G.waypoint) BB(G.waypoint.x, G.waypoint.z, '#7dd3ff', 9 * pulse, '★');
     for (const g of MS.givers) if (MS.hasJob(g)) BB(g.x, g.z, '#ffe14d', 10, g.icon);
     for (const q of MS.blips()) BB(q.x, q.z, q.color, q.r * pulse, null);

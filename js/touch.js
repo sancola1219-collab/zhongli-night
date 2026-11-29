@@ -31,7 +31,7 @@ TC.init = function () {
     '<div id="tcStick" class="tc-stick"><div class="tc-knob"></div></div>' +
     '<div class="tc-top">' +
       '<button data-k="pause" class="tc-s">⏸</button><button data-k="KeyM" class="tc-s">地圖</button><button data-k="KeyQ" class="tc-s" id="tcWpn">換武器</button>' +
-      '<button data-k="KeyV" class="tc-s">視角</button><button data-k="KeyT" class="tc-s" id="tcTaxi">計程車</button><button data-k="KeyZ" class="tc-s" id="tcSleep">睡覺</button>' +
+      '<button data-k="KeyV" class="tc-s" id="tcView">第一人稱</button><button data-k="KeyT" class="tc-s" id="tcTaxi">計程車</button><button data-k="KeyZ" class="tc-s" id="tcSleep">睡覺</button>' +
     '</div>' +
     '<button data-k="KeyE" class="tc-b tc-e" id="tcE">互動</button>' +
     '<button data-k="KeyF" class="tc-b tc-f" id="tcF">上車</button>' +
@@ -92,5 +92,6 @@ TC.update = function () {
   show(btn.tcAim, !veh && !w.melee); if ((w.melee || veh) && aimOn) { aimOn = false; Input.mb[2] = false; btn.tcAim.classList.remove('lit'); }
   show(btn.tcJump, true); label(btn.tcJump, veh ? '手煞車' : '跳');
   show(btn.tcHorn, veh); show(btn.tcWpn, !veh); label(btn.tcWpn, w.name); show(btn.tcTaxi, !veh); show(btn.tcSleep, !veh);
+  show(btn.tcView, !veh); label(btn.tcView, G.fpv && G.fpv.on ? '第三人稱' : '第一人稱'); // 按一下切換第一人稱（開車時不能切）
 };
 })();
