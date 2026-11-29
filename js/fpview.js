@@ -284,7 +284,7 @@ function armsFor(p) {
   const name = p.h && (p.h.av || p.h.avFix); if (!name || !PP.avs[name] || AV.fail[name]) return null;
   if (AV.arms && AV.name === name) return AV.arms;
   if (AV.arms) { vmScene.remove(AV.arms.body); AV.arms.sm.geometry.dispose(); AV.arms = null; }
-  try { AV.arms = makeArms(PP.avs[name]); AV.name = name; } catch (e) { console.warn('fp arms', e); AV.fail[name] = true; AV.arms = null; }
+  try { AV.arms = makeArms(PP.avs[name]); AV.name = name; AV.rig = PP.avs[name].rig || name; } catch (e) { console.warn('fp arms', e); AV.fail[name] = true; AV.arms = null; }
   return AV.arms;
 }
 function makeArms(av) {
@@ -438,7 +438,7 @@ function poseArms(rig) {
     solveArm(o, tg.wrist, tg.q, new V3(AV.pole[0] * o.sg, AV.pole[1], AV.pole[2]));
   }
   if (rig.fitted) return; rig.fitted = true;
-  const ck = AV.name + '|' + rig.id, c = FIT[ck];
+  const ck = AV.rig + '|' + rig.id, c = FIT[ck]; // 自訂外觀只換臉和顏色，手是同一雙：手指角度照骨架（身體模型）記
   if (c) { for (const S of ['R', 'L']) if (c[S]) applyFit(A[S], sp[S], c[S]); rig.fitR = c.R; rig.fitL = c.L; return; }
   const inv = new THREE.Matrix4().copy(M).invert(), obs = obstacles(rig.gun);
   if (sp.R) rig.fitR = fitHand(A.R, sp.R, obs, inv);
@@ -482,7 +482,7 @@ const TPF = { // 沒有算過的手：食指放扳機、其他三指包住、大
   support: { f: [[0.9, 1.2, 0.7], [0.95, 1.25, 0.75], [1.0, 1.25, 0.75], [1.05, 1.2, 0.7]], t: [0.3, -0.2, 0.2, 0.2, 0.15] }, // 扶槍的左手
 };
 function tpHandInfo(av) { // 這個真人模型右手的框架、中指根位置（公尺）、手指彎曲方向和原本角度
-  if (TPA[av.name]) return TPA[av.name];
+  const rk = av.rig || av.name; if (TPA[rk]) return TPA[rk];
   const fb = av.fbx; fb.updateMatrixWorld(true);
   const B = n => fb.getObjectByName('Bip01_R_' + n), o = { hand: B('Hand'), f: [] };
   for (let i = 0; i < 5; i++) o.f.push([B('Finger' + i), B('Finger' + i + '1'), B('Finger' + i + '2')]);
@@ -491,10 +491,10 @@ function tpHandInfo(av) { // 這個真人模型右手的框架、中指根位置
   o.mcp = new V3(d.dot(fr.x), d.dot(fr.y), d.dot(fr.z)).multiplyScalar(av.sc); o.palm = fr.y.clone();
   o.sign = o.f.map(ch => ch.map((b, k) => flexSign(o, b, k < 2 ? ch[k + 1].position.length() : ch[2].position.length())));
   o.q0 = o.f.map(ch => ch.map(b => b.quaternion.clone())); o.names = o.f.map(ch => ch.map(b => b.name));
-  return (TPA[av.name] = o);
+  return (TPA[rk] = o);
 }
 function tpGunInHand(av, id) { // 槍在手骨頭座標裡的位置與方向
-  const key = av.name + '|' + id; if (TPG[key]) return TPG[key];
+  const key = (av.rig || av.name) + '|' + id; if (TPG[key]) return TPG[key];
   const spec = GRIPS[id] && GRIPS[id].R; if (!spec) return null;
   const hi = tpHandInfo(av), x = new V3(...spec.x).normalize(), z = new V3(...spec.z).normalize(); x.sub(z.clone().multiplyScalar(x.dot(z))).normalize(); const y = new V3().crossVectors(z, x);
   const qh = new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).multiply(hi.off.clone().invert());
@@ -512,7 +512,7 @@ const _tq = new Q4(), _tq2 = new Q4(), _tv = new V3(), tpAsked = {};
 FPV.ensureFit = function () {
   const p = P(), id = p.cur; if (!GRIPS[id] || FPV.active()) return;
   if (!root) init();
-  const A = armsFor(p); if (!A || FIT[AV.name + '|' + id]) return;
+  const A = armsFor(p); if (!A || FIT[AV.rig + '|' + id]) return;
   const gun = id === 'fist' ? null : gunModel(id), tmp = { id, arms: A, gun, spec: GRIPS[id], fitted: false };
   const op = root.position.clone(), or = root.rotation.clone();
   if (gun) { root.add(gun.g); root.position.set(...(gun.hip || [0.11, -0.112, -0.42])); root.rotation.set(0, 0.24, -0.08); } else { root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); }
@@ -525,8 +525,8 @@ FPV.tpHold = function (h, inst, aimW) {
   if (!spec || !inst.bones.handR) { if (inst.tpGun) inst.tpGun.visible = false; return false; }
   if (inst.tpId !== id) { if (inst.tpGun) inst.root.remove(inst.tpGun); inst.tpGun = tpGunClone(id); inst.root.add(inst.tpGun); inst.tpId = id; }
   inst.tpGun.visible = true;
-  const av = inst.av, hi = tpHandInfo(av), gp = tpGunInHand(av, id), fc = FIT[av.name + '|' + id], fit = (fc && fc.R) || (spec.fist ? TPF.fist : TPF.gun);
-  if (!fc && h === P().h && !FPV.active() && !tpAsked[av.name + '|' + id]) { tpAsked[av.name + '|' + id] = 1; setTimeout(() => FPV.ensureFit(), 0); } // 玩家：背景算一次精確的手指角度
+  const av = inst.av, hi = tpHandInfo(av), gp = tpGunInHand(av, id), rk = (av.rig || av.name) + '|' + id, fc = FIT[rk], fit = (fc && fc.R) || (spec.fist ? TPF.fist : TPF.gun);
+  if (!fc && h === P().h && !FPV.active() && !tpAsked[rk]) { tpAsked[rk] = 1; setTimeout(() => FPV.ensureFit(), 0); } // 玩家：背景算一次精確的手指角度
   // 手指
   const bones = inst.tpF || (inst.tpF = hi.names.map(ch => ch.map(n => inst.inner.getObjectByName(n))));
   for (let i = 1; i < 5; i++) { const v = fit.f[i - 1]; if (v) for (let k = 0; k < 3; k++) bones[i][k].quaternion.copy(hi.q0[i][k]).multiply(_tq.setFromAxisAngle(ZAX, v[k] * hi.sign[i][k])); }

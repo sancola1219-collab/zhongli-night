@@ -99,6 +99,12 @@
   .cs-slots { display: flex; gap: 6px; } #charsel .cs-slot { flex: 1; font-size: 15px; padding: 6px 4px; } #charsel .cs-slot.on { border-color: #ffe14d; background: rgba(110,80,10,.85); } .cs-slot b { color: #ff9a9a; }
   .cs-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; } #charsel .cs-go { background: rgba(30,120,60,.9); border-color: #7dff9b; font-size: 21px; } #charsel .cs-go.warn { background: rgba(150,40,30,.9); border-color: #ff9a9a; }
   .cs-hint { font-size: 12px; opacity: .55; text-align: right; margin-top: 6px; }
+  /* 選角色：外觀（臉、髮型、顏色） */
+  .cs-tabs { display: flex; gap: 6px; margin: 0 0 10px; border-bottom: 1px solid rgba(255,225,77,.35); padding-bottom: 8px; } #charsel .cs-tab { flex: 1; font-size: 16px; padding: 6px 4px; } #charsel .cs-tab.on { border-color: #ffe14d; background: rgba(110,80,10,.85); color: #ffe14d; }
+  .cs-lrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; } .cs-lrow label { width: 3em; font-size: 14px; opacity: .8; } #charsel .cs-cyc { font-size: 17px; padding: 5px 13px; } .cs-val { flex: 1; text-align: center; font-size: 18px; font-weight: 800; } .cs-val small { display: block; font-size: 11px; font-weight: 400; opacity: .6; }
+  .cs-sws { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } #charsel .cs-sw { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); font-size: 12px; font-weight: 800; color: #fff; text-shadow: 0 0 3px #000; }
+  #charsel .cs-sw.orig { background: linear-gradient(135deg, #555 0 50%, #222 50% 100%); } #charsel .cs-sw.on { border-color: #ffe14d; box-shadow: 0 0 0 2px #ffe14d; } #charsel .cs-sw:hover { border-color: #ffe14d; } .cs-swn { font-size: 13px; opacity: .8; margin-left: 4px; }
+  .cs-lbtn { display: flex; gap: 6px; margin-top: 12px; } #charsel .cs-lbtn button { flex: 1; font-size: 15px; padding: 6px 4px; } .cs-load { font-size: 13px; color: #9fe0ff; min-height: 1em; margin-top: 6px; }
   .sl-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.12); font-size: 14px; line-height: 1.5; } .sl-info { flex: 1; } .sl-info b { font-size: 16px; color: #ffe14d; }
   .sl-btn { display: flex; flex-direction: column; gap: 6px; } #slotsel .sl-btn button { font-size: 15px; padding: 5px 14px; } #slotsel button.del { border-color: rgba(255,120,120,.6); }
   #reset { margin-top: 14px; font-size: 13px; opacity: .6; text-decoration: underline; cursor: pointer; }
@@ -172,6 +178,7 @@
     #charsel { top: auto; bottom: 1vh; right: 2vw; left: 2vw; width: auto; transform: none; max-height: 56vh; padding: 10px 12px; touch-action: pan-y; }
     .cs-name { font-size: 28px; } .cs-desc { font-size: 13px; margin: 6px 0 4px; } .cs-perks { font-size: 12px; margin-bottom: 4px; } #charsel .cs-chip { font-size: 13px; } .cs-h { font-size: 17px; }
     #cname { font-size: 18px; padding: 4px 8px; } .cs-hint { display: none; }
+    #charsel .cs-tab { font-size: 14px; } .cs-lrow { margin: 3px 0; } .cs-val { font-size: 16px; } #charsel .cs-sw { width: 34px; height: 34px; } .cs-lab { margin: 5px 0 3px; } .cs-lbtn { margin-top: 8px; }
     #ovmenu button { font-size: 17px; padding: 7px 14px; } #ovmenu button.big { font-size: 20px; } #ovtitle { font-size: clamp(34px, 9vw, 60px); }
     #slotsel { max-height: 90vh; overflow-y: auto; }
   }
@@ -258,6 +265,7 @@
 <script src="js/ui.js"></script>
 <script src="js/render.js"></script>
 <script src="js/fpview.js"></script>
+<script src="js/looks.js"></script>
 <script src="js/touch.js"></script>
 <script src="js/chars.js"></script>
 <script src="js/main.js"></script>

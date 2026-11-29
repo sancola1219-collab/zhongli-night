@@ -26,6 +26,21 @@ const CHARS = G.CHARS = [
 ];
 G.charOf = id => CHARS.find(c => c.id === id) || null;
 if (G.people) G.people.first = CHARS.map(c => c.av); // 先載入可選角色的模型
+if (G.looks) G.looks.preload(); // 再來是可以換的臉、髮型
+
+/* ---------- 外觀自訂（每個角色各記一份）：臉、髮型取自別的真人模型，顏色 null＝原本的 ---------- */
+const LK = G.looks, nz = (v, d) => (v === null || v === undefined ? d : v);
+const CUST = {};
+const custOf = c => CUST[c.id] || (CUST[c.id] = { face: c.av, cut: c.av, hair: null, skin: null, shirt: null, pants: null });
+const isDef = (c, u) => u.face === c.av && u.cut === c.av && u.hair === null && u.skin === null && u.shirt === null && u.pants === null;
+const sexOf = c => (c.look.female ? 'f' : 'm');
+/* main.js 的 applyChar 會呼叫：回傳要蓋在角色原本外觀上的欄位（rb 給真人模型、其他給遠處的拼裝人物） */
+G.charLook = function (c) {
+  const u = custOf(c); if (!LK || isDef(c, u)) return null;
+  const cut = LK.CUTS[sexOf(c)].find(o => o.av === u.cut);
+  return { rb: { body: c.av, face: u.face, cut: u.cut, hair: u.hair, skin: u.skin, shirt: u.shirt, pants: u.pants, ps: nz(u.shirt, c.look.shirt), pp: nz(u.pants, c.look.pants) },
+    skin: nz(u.skin, c.look.skin), hair: nz(u.hair, c.look.hair), hairStyle: cut ? cut.st : c.look.hairStyle, shirt: nz(u.shirt, c.look.shirt), pants: nz(u.pants, c.look.pants) };
+};
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -85,40 +100,80 @@ T.showPause = function () {
 };
 
 /* ---------- 選角色 ---------- */
+T.tab = 'char';
 T.showSelect = function () {
   T.mode = 'select'; $('overlay').style.display = 'none'; T.slots.style.display = 'none'; G.selCam = true;
   T.slot = T.slot || (() => { for (let n = 1; n <= NSLOT; n++) if (!G.readSlot(n)) return n; return 1; })();
-  T.render(); T.pick(T.ci, true);
+  T.nm = T.nm || CHARS[T.ci].name; T.render(); T.pick(T.ci, true); if (LK) LK.warm();
+  clearInterval(T.ldT); T.ldT = setInterval(() => { if (T.mode !== 'select') { clearInterval(T.ldT); return; } T.loadHint(); }, 400);
 };
 T.pick = function (i, force) {
   i = (i + CHARS.length) % CHARS.length; if (i === T.ci && !force) return;
-  const keep = $('cname') ? $('cname').value.trim() : '', old = CHARS[T.ci];
+  const keep = (T.nm || '').trim(), old = CHARS[T.ci];
   T.ci = i; const c = CHARS[i];
   G.applyChar(c); G.player.yaw = (G.world.anchors.station ? G.world.anchors.station.cyaw : 0) + Math.PI;
-  T.render(keep && keep !== old.name ? keep : c.name);
+  T.nm = keep && keep !== old.name ? keep : c.name; T.render();
 };
-T.render = function (nm) {
-  const c = CHARS[T.ci];
+/* 改外觀：只換這個角色的那份設定，重新套到玩家身上（真人模型在背景組好就換上） */
+T.setLook = function (k, v) {
+  const c = CHARS[T.ci], u = custOf(c); u[k] = v;
+  const P = G.player; P.look = Object.assign({}, c.look, G.charLook(c)); G.ent.relook(P.h, P.look);
+  if (T.zoomAuto) G.selZoom = (k === 'shirt' || k === 'pants') ? 0 : 1;
+  T.render();
+};
+T.randLook = function () {
+  const c = CHARS[T.ci], g = sexOf(c), r = a => a[Math.floor(Math.random() * a.length)], u = custOf(c);
+  u.face = r(LK.FACES[g]).av; u.cut = r(LK.CUTS[g]).av; u.hair = r(LK.HAIR).c; u.skin = r(LK.SKIN).c; u.shirt = r(LK.SHIRT).c; u.pants = r(LK.PANTS).c;
+  T.setLook('face', u.face);
+};
+T.resetLook = function () { const c = CHARS[T.ci]; delete CUST[c.id]; T.setLook('face', c.av); };
+/* 真人模型還在載入、組合中：顯示提示 */
+T.loadHint = function () {
+  const e = $('cs-load'); if (!e) return;
+  const P = G.player, c = CHARS[T.ci], want = G.charLook(c), ok = want ? P.h.avFix === 'LK:' + LK.keyOf(want.rb) : !!(G.people && G.people.avs[c.av]);
+  e.textContent = ok ? '' : '模型載入中…（先顯示簡易人物）';
+};
+const swatch = (k, list, cur) => '<div class="cs-sws">' + list.map((o, n) => '<button class="cs-sw' + (o.c === cur ? ' on' : '') + (o.c === null ? ' orig' : '') + '" data-lk="' + k + '" data-n="' + n + '" title="' + o.name + '"' + (o.c === null ? '' : ' style="background:#' + o.c.toString(16).padStart(6, '0') + '"') + '>' + (o.c === null ? '原' : '') + '</button>').join('') + '<span class="cs-swn">' + (list.find(o => o.c === cur) || list[0]).name + '</span></div>';
+T.render = function () {
+  const c = CHARS[T.ci], u = custOf(c), g = sexOf(c);
   let h = '<div class="cs-h">選擇角色 <span>' + (T.ci + 1) + ' / ' + CHARS.length + '</span></div>';
   h += '<div class="cs-row">' + CHARS.map((q, k) => '<button class="cs-chip' + (k === T.ci ? ' on' : '') + '" data-k="' + k + '">' + q.name + '<small>' + q.title + '</small></button>').join('') + '</div>';
-  h += '<div class="cs-main"><button class="cs-arr" data-d="-1">◀</button><div class="cs-who"><div class="cs-name">' + c.name + '</div><div class="cs-title">' + c.title + '・' + c.age + ' 歲</div></div><button class="cs-arr" data-d="1">▶</button></div>';
-  h += '<div class="cs-desc">' + c.desc + '</div><ul class="cs-perks">' + c.perks.map(p => '<li>' + p + '</li>').join('') + '</ul>';
-  h += '<label class="cs-lab">你的名字</label><input id="cname" maxlength="8" autocomplete="off" spellcheck="false" value="' + esc(nm || c.name) + '">';
-  h += '<label class="cs-lab">存到哪一格</label><div class="cs-slots">';
-  for (let n = 1; n <= NSLOT; n++) { const i = slotInfo(n); h += '<button class="cs-slot' + (n === T.slot ? ' on' : '') + '" data-s="' + n + '">存檔 ' + n + '<small>' + (i ? esc(i.name) + '・' + esc(i.date) + '<br><b>會覆蓋</b>' : '空的') + '</small></button>'; }
-  h += '</div><div class="cs-foot"><button class="cs-back">返回</button><button class="cs-go">開始遊戲</button></div><div class="cs-hint">← → 換角色・Enter 開始</div>';
-  T.sel.innerHTML = h; T.sel.style.display = 'block';
+  h += '<div class="cs-tabs"><button class="cs-tab' + (T.tab === 'char' ? ' on' : '') + '" data-t="char">角色・存檔</button><button class="cs-tab' + (T.tab === 'look' ? ' on' : '') + '" data-t="look">外觀' + (isDef(c, u) ? '' : ' ●') + '<small>臉、髮型、顏色</small></button></div>';
+  if (T.tab === 'char') {
+    h += '<div class="cs-main"><button class="cs-arr" data-d="-1">◀</button><div class="cs-who"><div class="cs-name">' + c.name + '</div><div class="cs-title">' + c.title + '・' + c.age + ' 歲</div></div><button class="cs-arr" data-d="1">▶</button></div>';
+    h += '<div class="cs-desc">' + c.desc + '</div><ul class="cs-perks">' + c.perks.map(p => '<li>' + p + '</li>').join('') + '</ul>';
+    h += '<label class="cs-lab">你的名字</label><input id="cname" maxlength="8" autocomplete="off" spellcheck="false" value="' + esc(T.nm || c.name) + '">';
+    h += '<label class="cs-lab">存到哪一格</label><div class="cs-slots">';
+    for (let n = 1; n <= NSLOT; n++) { const i = slotInfo(n); h += '<button class="cs-slot' + (n === T.slot ? ' on' : '') + '" data-s="' + n + '">存檔 ' + n + '<small>' + (i ? esc(i.name) + '・' + esc(i.date) + '<br><b>會覆蓋</b>' : '空的') + '</small></button>'; }
+    h += '</div>';
+  } else {
+    const F = LK.FACES[g], H = LK.CUTS[g], fi = Math.max(0, F.findIndex(o => o.av === u.face)), hi = Math.max(0, H.findIndex(o => o.av === u.cut));
+    const row = (k, lab, L, i) => '<div class="cs-lrow"><label>' + lab + '</label><button class="cs-cyc" data-cy="' + k + '" data-d="-1">◀</button><div class="cs-val">' + L[i].name + '<small>' + (i + 1) + ' / ' + L.length + '</small></div><button class="cs-cyc" data-cy="' + k + '" data-d="1">▶</button></div>';
+    h += row('face', '臉型', F, fi) + row('cut', '髮型', H, hi);
+    h += '<label class="cs-lab">髮色</label>' + swatch('hair', LK.HAIR, u.hair) + '<label class="cs-lab">膚色</label>' + swatch('skin', LK.SKIN, u.skin);
+    h += '<label class="cs-lab">上衣顏色</label>' + swatch('shirt', LK.SHIRT, u.shirt) + '<label class="cs-lab">褲子顏色</label>' + swatch('pants', LK.PANTS, u.pants);
+    h += '<div class="cs-lbtn"><button class="cs-zoom">' + (G.selZoom ? '看全身' : '近看臉') + '</button><button class="cs-rand">隨機</button><button class="cs-reset">恢復原本</button></div><div id="cs-load" class="cs-load"></div>';
+  }
+  h += '<div class="cs-foot"><button class="cs-back">返回</button><button class="cs-go">開始遊戲</button></div><div class="cs-hint">← → 換角色・Enter 開始</div>';
+  const sc = T.sel.scrollTop; T.sel.innerHTML = h; T.sel.style.display = 'block'; T.sel.scrollTop = sc;
   T.sel.querySelectorAll('.cs-chip').forEach(b => b.onclick = () => T.pick(+b.dataset.k));
   T.sel.querySelectorAll('.cs-arr').forEach(b => b.onclick = () => T.pick(T.ci + +b.dataset.d));
-  T.sel.querySelectorAll('.cs-slot').forEach(b => b.onclick = () => { T.slot = +b.dataset.s; const v = $('cname').value; T.render(v); });
-  T.sel.querySelector('.cs-back').onclick = () => T.showTitle();
+  T.sel.querySelectorAll('.cs-tab').forEach(b => b.onclick = () => { T.tab = b.dataset.t; T.zoomAuto = true; G.selZoom = T.tab === 'look' ? 1 : 0; T.render(); });
+  T.sel.querySelectorAll('.cs-slot').forEach(b => b.onclick = () => { T.slot = +b.dataset.s; T.render(); });
+  T.sel.querySelectorAll('.cs-cyc').forEach(b => b.onclick = () => { const k = b.dataset.cy, L = (k === 'face' ? LK.FACES : LK.CUTS)[g], i = L.findIndex(o => o.av === u[k]); T.setLook(k, L[(Math.max(0, i) + +b.dataset.d + L.length) % L.length].av); });
+  T.sel.querySelectorAll('.cs-sw').forEach(b => b.onclick = () => { const k = b.dataset.lk, L = { hair: LK.HAIR, skin: LK.SKIN, shirt: LK.SHIRT, pants: LK.PANTS }[k]; T.setLook(k, L[+b.dataset.n].c); });
+  const zb = T.sel.querySelector('.cs-zoom'); if (zb) zb.onclick = () => { T.zoomAuto = false; G.selZoom = G.selZoom ? 0 : 1; T.render(); };
+  const rb = T.sel.querySelector('.cs-rand'); if (rb) rb.onclick = () => T.randLook();
+  const re = T.sel.querySelector('.cs-reset'); if (re) re.onclick = () => T.resetLook();
+  T.sel.querySelector('.cs-back').onclick = () => { G.selZoom = 0; T.showTitle(); };
   T.sel.querySelector('.cs-go').onclick = () => T.start();
-  const inp = $('cname'); inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') T.start(); });
+  const inp = $('cname'); if (inp) { inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') T.start(); }); inp.addEventListener('input', () => { T.nm = inp.value; }); }
+  T.loadHint();
 };
 T.start = function () {
-  const c = CHARS[T.ci]; let nm = ($('cname') ? $('cname').value : '').replace(/[<>]/g, '').trim(); if (!nm) nm = c.name;
+  const c = CHARS[T.ci]; let nm = (T.nm || '').replace(/[<>]/g, '').trim(); if (!nm) nm = c.name;
   if (G.readSlot(T.slot) && !T.confirmed) { T.confirmed = true; const b = T.sel.querySelector('.cs-go'); b.textContent = '確定覆蓋存檔 ' + T.slot + '？再按一次'; b.classList.add('warn'); return; }
-  T.confirmed = false; T.mode = 'game'; G.selCam = false; T.sel.style.display = 'none';
+  T.confirmed = false; T.mode = 'game'; G.selCam = false; G.selZoom = 0; T.sel.style.display = 'none';
   G.newGame(c, nm, T.slot);
 };
 

@@ -63,8 +63,8 @@ PP.pick = function (h, hint) {
   if (h.av && PP.avs[h.av]) return h.av;
   const L = h.look, have = a => a.filter(n => PP.avs[n]);
   let c = hint === 'cop' ? ['Police_Male_01'] : hint === 'office' ? [L.female ? 'Business_Female_01' : 'Business_Male_01'] : hint === 'delivery' ? ['Delivery_Male_01'] : hint === 'player' ? ['Male_Adult_12'] : null;
-  const mine = G.player && G.player.h && G.player.h !== h ? G.player.h.avFix : null; // 路人不要跟主角撞臉
-  const notMine = a => a.filter(n => n !== mine);
+  const pf = G.player && G.player.h && G.player.h !== h ? G.player.h.avFix : null, mine = pf ? (PP.avs[pf] && PP.avs[pf].uses) || [pf] : []; // 路人不要跟主角撞臉、撞衫（自訂外觀：身體、臉、髮型來源都避開）
+  const notMine = a => a.filter(n => mine.indexOf(n) < 0);
   c = have(c || []); if (!c.length) c = notMine(have(L.female ? WOMEN : MEN)); if (!c.length) c = notMine(have(ALL)); if (!c.length) return null;
   return (h.av = c[Math.floor(h.seed * 7.3) % c.length]);
 };

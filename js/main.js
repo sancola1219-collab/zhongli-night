@@ -595,7 +595,7 @@ G.readSlot = n => { try { const s = JSON.parse(localStorage.getItem(SLOT_KEY(n))
 G.deleteSlot = n => { try { localStorage.removeItem(SLOT_KEY(n)); } catch (e) { /* ignore */ } };
 /* 換角色：外觀（拼裝模型的顏色）＋真人模型 */
 function applyChar(c) {
-  P.char = c.id; P.look = Object.assign({}, c.look); E.relook(P.h, P.look);
+  P.char = c.id; P.look = Object.assign({}, c.look, G.charLook ? G.charLook(c) : null); E.relook(P.h, P.look); // 選角畫面挑的臉、髮型、顏色（looks.js）
   P.h.avFix = c.av; if (G.people && G.people.release) G.people.release(P.h); P.h.av = null;
   P.runMul = c.runMul || 1;
 }
@@ -666,9 +666,10 @@ function frame(now) {
     if (G.selCam) { // 選角色：鏡頭從正面拍人物，人物在畫面左半邊
       syncPlayer(dt); if (G.people) { G.people.want(P.h, 0, 'player'); G.people.update(dt); }
       // 橫向：人物在左半邊（面板在右）；直向（手機直拿）：面板在下面，人物放在上半部
-      const land = window.innerWidth > window.innerHeight * 1.1, sx = Math.sin(P.yaw), cz = Math.cos(P.yaw), rx = cz, rz = -sx, sw = Math.sin(performance.now() / 2600) * 0.25;
-      const off = land ? (window.innerWidth > 900 ? 0.75 : 0.95) : 0, dist = land ? 3.1 : 4.6, ly = land ? 1.0 : 0.2;
-      camera.position.set(P.x + sx * dist + rx * (off + sw), P.y + 1.45, P.z + cz * dist + rz * (off + sw)); camera.lookAt(P.x + rx * off, P.y + ly, P.z + rz * off); GX.update(dt, P);
+      const land = window.innerWidth > window.innerHeight * 1.1, zf = G.selZ = U.lerp(G.selZ || 0, G.selZoom || 0, Math.min(1, dt * 5)), hy = P.h && P.h.sk ? P.h.sk.av.headY : 1.5; // 改臉、髮型時鏡頭拉近看臉，左右繞一點看得到側面和後面的頭髮
+      const yw = P.yaw + Math.sin(performance.now() / 2600) * U.lerp(0.08, 0.55, zf), sx = Math.sin(yw), cz = Math.cos(yw), rx = cz, rz = -sx;
+      const dist = U.lerp(land ? 3.1 : 4.6, land ? 0.8 : 1.0, zf), off = U.lerp(land ? (window.innerWidth > 900 ? 0.75 : 0.95) : 0, land ? 0.42 : 0, zf), ly = U.lerp(land ? 1.0 : 0.2, land ? hy + 0.07 : hy - 0.26, zf);
+      camera.position.set(P.x + sx * dist + rx * off, P.y + U.lerp(1.45, hy + 0.12, zf), P.z + cz * dist + rz * off); camera.lookAt(P.x + rx * off, P.y + ly, P.z + rz * off); GX.update(dt, P);
     } else { cam.yaw += dt * 0.06; cam.pitch = 0.34; cam.dist = 9; updateCamera(dt); GX.update(dt, P); }
   }
   UI.drawMaps(); if (G.touch && G.touch.on) G.touch.update();
