@@ -1,0 +1,1 @@
+[out:json][timeout:120][bbox:24.88,121.13,25.03,121.30];rel["boundary"="administrative"];out tags bb;

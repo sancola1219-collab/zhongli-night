@@ -1,0 +1,1 @@
+[out:json][timeout:300];area(3601526714)->.a;(node["shop"](area.a);node["amenity"](area.a);node["tourism"](area.a);node["office"](area.a);node["leisure"](area.a);node["craft"](area.a);node["healthcare"](area.a);node["highway"="bus_stop"](area.a);node["highway"="traffic_signals"](area.a);node["railway"="station"](area.a);node["historic"](area.a););out body qt;

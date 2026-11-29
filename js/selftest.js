@@ -1,0 +1,229 @@
+'use strict';
+/* 一鍵自我檢查：在瀏覽器主控台輸入 SelfTest() ，會快轉跑過主要玩法並回報每一項是否通過。
+   地點都用真實中壢的地標（W.anchors）。會用第 9 格存檔測試，不會動到玩家的 1～3 格。 */
+window.SelfTest = function () {
+  TestKit();
+  const p = G.player, E = G.ent, W = G.world, MS = G.missions, A = W.anchors, out = [];
+  const ok = (name, cond, info) => out.push((cond ? '✔ ' : '✘ ') + name + (info !== undefined ? '  [' + info + ']' : ''));
+  const fresh = () => { UI.closeAll(); if (MS.active) MS.fail('reset', true); if (p.dead) G.sim(5); if (p.veh) G.exitVehicle(true); T.reset(); G.setWeapon('fist'); G.god = false; G.waypoint = null; };
+  const civ = react => G.npcs.find(n => n.type === 'civ' && n.state === 'walk' && n.persona && !n.temp && !n.group && !n.leader && !n.indoor && !G.npcs.some(m => m !== n && Math.hypot(m.x - n.x, m.z - n.z) < 3) && (!react || n.persona.react === react));
+  const clearAround = (x, z, r, keep) => { for (const q of G.npcs.slice()) if (q !== keep && !q.mission && !q.keep && U.dist(q.x, q.z, x, z) < r) E.removeNPC(q); for (const v of G.vehicles.slice()) if (v.ai && !v.mission && U.dist(v.x, v.z, x, z) < r) E.removeVeh(v); };
+  const ST = W.spot('station'), SG = A.sogo;
+  const slot0 = G.slot; G.slot = 9;
+  try {
+  MS.done = {}; p.money = 5000; p.bank = 0; p.weapons = { fist: true }; p.ammo = { pistol: 0, smg: 0, shotgun: 0 }; G.raining = false; G.rain = 0; G.wT = 9999; p.runMul = 1;
+
+  // 0. 真實中壢地圖
+  const need = ['station', 'police', 'hospital', 'sogo', 'market', 'temple', 'cycu', 'ncu', 'park', 'river'];
+  ok('地標都找到了（車站、分局、醫院、SOGO、夜市、仁海宮、中原、中央…）', need.every(k => A[k]), need.filter(k => !A[k]).join(',') || need.map(k => A[k].name).slice(0, 5).join('、'));
+  fresh(); T.tp(ST.x, ST.z, ST.yaw); ok('車站前的地名', W.areaName(p.x, p.z) === '中壢車站', W.areaName(p.x, p.z));
+  T.tp(A.ncu.cx, A.ncu.cz); const nearB = W.blds.filter(b => Math.abs(b.cx - p.x) < 300 && Math.abs(b.cz - p.z) < 300).length;
+  ok('走到 3 公里外（中央大學）區塊會自動產生', W.tileCount() >= 9 && nearB > 20, W.tileCount() + ' 區塊、附近 ' + nearB + ' 棟建築');
+  ok('路名查得到', /路|街|大學/.test(W.areaName(p.x, p.z)), W.areaName(p.x, p.z));
+  { // OpenStreetMap 沒畫到的街區有補上房子，而且沒有蓋在車道上
+    const gen = W.blds.filter(b => b.g); let bad = 0; for (let i = 0; i < gen.length; i += 7) { const b = gen[i]; if (W.onRoad(b.cx, b.cz) || W.onRoad((b.p[0] + b.cx) / 2, (b.p[1] + b.cz) / 2)) bad++; }
+    ok('空街區補上建築、沒有壓到車道', gen.length > 30000 && bad === 0, gen.length + ' 棟，抽查 ' + Math.ceil(gen.length / 7) + ' 棟、壓到路 ' + bad);
+  }
+
+  // 1. 移動
+  fresh(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 25); const fx = Math.sin(ST.yaw), fz = Math.cos(ST.yaw);
+  let a = { x: p.x, z: p.z }; T.hold('KeyW', 1); ok('走路 4.3 m/s', Math.abs(U.dist(a.x, a.z, p.x, p.z) - 4.3) < 0.25, U.dist(a.x, a.z, p.x, p.z).toFixed(2));
+  a = { x: p.x, z: p.z }; T.hold(['KeyW', 'ShiftLeft'], 1); ok('奔跑 7.6 m/s', Math.abs(U.dist(a.x, a.z, p.x, p.z) - 7.6) < 0.35, U.dist(a.x, a.z, p.x, p.z).toFixed(2));
+  { // 往一棟真實建築的牆跑過去
+    let b = null, bd = 1e9; for (const q of W.blds) { if (q.t === 6 || q.m || q.a < 150) continue; const d = U.dist(q.cx, q.cz, ST.x, ST.z); if (d < bd) { bd = d; b = q; } }
+    const c = b.cp; let best = null;
+    for (let i = 0; i < c.length; i += 2) { const j = (i + 2) % c.length, ex = c[j] - c[i], ez = c[j + 1] - c[i + 1], L = Math.hypot(ex, ez); if (L < 6) continue; let nx = ez / L, nz = -ex / L; const mx = (c[i] + c[j]) / 2, mz = (c[i + 1] + c[j + 1]) / 2; if (W.geo.pip(c, mx + nx * 0.5, mz + nz * 0.5)) { nx = -nx; nz = -nz; } if (!W.hitsSolid(mx + nx * 3, mz + nz * 3, 0.5)) { best = { mx, mz, nx, nz }; break; } }
+    if (best) { T.tp(best.mx + best.nx * 3, best.mz + best.nz * 3, Math.atan2(-best.nx, -best.nz)); clearAround(p.x, p.z, 8); T.hold(['KeyW', 'ShiftLeft'], 2); let dmin = 1e9; for (let i = 0; i < c.length; i += 2) { const j = (i + 2) % c.length; dmin = Math.min(dmin, Math.sqrt(W.geo.near(p.x, p.z, c[i], c[i + 1], c[j], c[j + 1])[3])); }
+      ok('真實建築的牆會擋住人', !W.geo.pip(c, p.x, p.z) && dmin < 0.7 && U.dist(p.x, p.z, best.mx, best.mz) < 3, '離牆 ' + dmin.toFixed(2) + ' m'); }
+    else ok('真實建築的牆會擋住人', false, '找不到測試用的牆');
+  }
+  T.tp(ST.x, ST.z); T.tap('Space'); let my = 0; for (let i = 0; i < 50; i++) { G.sim(1 / 60); my = Math.max(my, p.y); } ok('跳躍', my > 0.8 && p.y < 0.3, my.toFixed(2));
+
+  // 2. NPC 交談
+  fresh(); T.tp(ST.x, ST.z); G.sim(2); let n = civ('flee'); n.pause = 60; T.tp(n.x + 1.2, n.z); G.sim(0.1);
+  T.tap('KeyE'); ok('E 開啟對話', G.busy && n.state === 'talk', UI.el.dname.textContent);
+  const pickC = txt => 'Digit' + (UI.D.o.choices.findIndex(c => c.text.indexOf(txt) === 0) + 1);
+  const toEnd = () => { while (UI.D && UI.D.i < UI.D.o.lines.length - 1) T.tap('KeyE'); };
+  const hasLines = UI.D && UI.D.o.lines.length >= 1; toEnd(); T.tap(pickC('離開')); ok('選「離開」結束對話', hasLines && !G.busy);
+  G.sim(0.1); T.tap('KeyE'); toEnd(); T.tap(pickC('嗆聲')); T.tap('Digit1'); T.tap('KeyE'); G.sim(0.1); ok('嗆聲後路人逃跑或翻臉', n.state === 'flee' || n.state === 'fight', n.state);
+
+  // 3. 打人與目擊者
+  fresh(); n = civ('flee'); n.pause = 60; T.tp(n.x, n.z + 1.2, Math.PI); for (const q of G.npcs.slice()) if (q.type === 'cop' && U.dist(q.x, q.z, n.x, n.z) < 70) E.removeNPC(q); // 附近不要有員警（員警親眼看到會直接通緝，另外測）
+  G.cam.yaw = Math.atan2(n.x - p.x, n.z - p.z); let h = n.hp; T.click();
+  ok('拳頭命中', n.hp < h, Math.round(h - n.hp)); ok('打人當下還沒有通緝（要等人報警）', p.wanted === 0 && !!n.report);
+  let tc = 0; for (; tc < 40 && p.wanted === 0; tc += 0.5) G.sim(0.5);
+  ok('目擊者打完 110 → 被通緝', p.wanted === 1, tc + ' 秒'); ok('警察不會馬上到', !E.dispatched && E.polT > 10, '約 ' + Math.round(E.polT) + ' 秒後出發');
+  const Q = W.spot('home'); // 安靜的住宅區巷口
+  fresh(); E.clearWanted(); T.tp(Q.x, Q.z, 0); n = civ('flee'); clearAround(Q.x, Q.z, 70, n); n.state = 'idle'; n.x = Q.x; n.z = Q.z + 1.4; G.cam.yaw = 0; p.yaw = 0; p.atkCd = 0; T.click(); G.sim(0.2);
+  const had = !!n.report; n.state = 'hands'; n.handT = 3; G.sim(20);
+  ok('報警前被阻止 → 不會被通緝', had && !n.report && p.wanted === 0);
+  fresh(); T.tp(Q.x, Q.z, 0); n = civ('flee'); clearAround(Q.x, Q.z, 70, n); n.state = 'idle'; n.x = Q.x; n.z = Q.z + 1.4; n.hp = 5; G.cam.yaw = 0; p.yaw = 0; p.atkCd = 0; const m0 = p.money; T.click(); G.sim(0.4);
+  ok('沒有目擊者 → 不被通緝', n.hp <= 0 && p.wanted === 0);
+  for (const q of G.pickups.slice()) if (q.kind === 'money' && q.ttl !== undefined && Math.hypot(q.x - n.x, q.z - n.z) < 3) { T.tp(q.x, q.z); G.sim(0.2); }
+  ok('屍體掉錢可撿', p.money > m0, p.money - m0);
+
+  // 4. 武器（補給放在夜市、仁海宮旁邊）
+  fresh(); const pkOf = id => G.pickups.find(q => q.kind === 'weapon' && q.id === id && q.hidden <= 0);
+  let pk = pkOf('bat'); T.tp(pk.x, pk.z); G.sim(0.3); ok('在觀光夜市旁撿到球棒', !!p.weapons.bat && p.cur === 'bat');
+  pk = pkOf('pistol'); T.tp(pk.x, pk.z); G.sim(0.3); ok('在仁海宮旁撿到手槍', !!p.weapons.pistol && p.ammo.pistol === 24);
+  const shootSetup = () => { G.setWeapon('pistol'); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 30); n = mkTarget(); G.sim(0.3); };
+  const mkTarget = () => { const q = E.spawnNPC({ type: 'civ', state: 'idle', name: '測試路人', x: p.x + Math.sin(ST.yaw) * 10, z: p.z + Math.cos(ST.yaw) * 10, temp: true }); q.y = W.groundY(q.x, q.z); return q; };
+  shootSetup(); T.aimAt(n, 1.0); G.sim(0.05); T.aimAt(n, 1.0); h = n.hp; p.atkCd = 0; T.click();
+  ok('手槍命中身體 34', Math.round(h - n.hp) === 34, Math.round(h - n.hp)); ok('子彈減少', p.ammo.pistol === 23); E.removeNPC(n);
+  fresh(); shootSetup(); T.aimAt(n, 1.55); G.sim(0.05); T.aimAt(n, 1.55); h = n.hp; p.atkCd = 0; T.click();
+  ok('爆頭 2.5 倍', Math.round(h - n.hp) === 85, Math.round(h - n.hp)); E.removeNPC(n);
+
+  // 5. 車輛：找一段又長又直的真實大馬路
+  fresh(); let road = null;
+  for (const e of W.edges) { if (e.c > 4 || e.len < 260 || e.o) continue; const a0 = W.edgePt(e, 0, 0), a1 = W.edgePt(e, e.len, 0); if (U.dist(a0.x, a0.z, a1.x, a1.z) > e.len * 0.985 && U.dist(a0.x, a0.z, ST.x, ST.z) < 2500) { road = e; break; } }
+  const r0 = W.edgePt(road, 20, 0), ryaw = Math.atan2(r0.dx, r0.dz); W.ensure(r0.x, r0.z); clearAround(r0.x, r0.z, 320);
+  const car = E.spawnVehicle('sedan', r0.x, r0.z, ryaw, { fuel: 1 }); T.tp(r0.x + Math.cos(ryaw) * 2.4, r0.z - Math.sin(ryaw) * 2.4); T.tap('KeyF'); ok('F 上車', p.veh === car, W.name(W.roads[road.ri].n));
+  T.hold('KeyW', 4); ok('加速', car.speed > 20, Math.round(car.speed * 3.6) + ' km/h'); const y0 = car.yaw; T.hold(['KeyW', 'KeyD'], 0.5); ok('右轉', U.angDiff(y0, car.yaw) < -0.2 || car.yaw < y0 - 0.2, (car.yaw - y0).toFixed(2));
+  T.hold('Space', 3); ok('手煞車停住', Math.abs(car.speed) < 0.1); car.fuel = 0.0002; T.hold('KeyW', 2); ok('沒油不能開', car.fuel === 0 && car.speed < 1);
+  const gs = W.shops.find(q => q.id === 'gas'); T.place(car, gs.x, gs.z, 0); W.ensure(gs.x, gs.z); T.tap('KeyE'); T.tap('Digit1'); T.tap('KeyQ'); ok('加油站（' + gs.name + '）加滿', car.fuel === 1);
+  T.tap('KeyF'); ok('F 下車', !p.veh && !W.blocked(p.x, p.z, 0.38)); E.removeVeh(car);
+  fresh(); T.tp(ST.x, ST.z); G.sim(2); const av = G.vehicles.find(v => v.ai && !v.ai.police && v.type !== 'scooter' && v.driver !== false); T.tp(av.x + Math.cos(av.yaw) * 2.2, av.z - Math.sin(av.yaw) * 2.2); const near8 = () => G.npcs.filter(n => n.hp > 0 && U.dist(n.x, n.z, av.x, av.z) < 8).length, nn = near8(); T.tap('KeyF');
+  ok('搶車：駕駛被拉下車', p.veh === av && near8() >= nn + 1, '旁邊的人 ' + nn + ' → ' + near8()); G.exitVehicle(true);
+
+  // 6. 導航：沿真實道路
+  fresh(); T.tp(ST.x, ST.z, ST.yaw); G.waypoint = { x: SG.cx, z: SG.cz, name: 'SOGO' }; G.sim(0.3);
+  const rt = G.nav.route, straight = U.dist(p.x, p.z, SG.cx, SG.cz);
+  ok('導航算出沿道路的路線', !!rt && rt.len < straight * 2.2 && rt.len > straight, rt ? Math.round(rt.len) + ' m（直線 ' + Math.round(straight) + ' m）' : '無');
+  G.sim(0.1); ok('上方顯示轉彎提示、地上有方向箭頭', /公尺|公里/.test(UI.el.gps.textContent) && G.nav.arrow.visible, UI.el.gps.textContent.replace(/\s+/g, ' ').slice(0, 40));
+  { // 真的照著路線把車開過去（鍵盤式自動駕駛），證明路線開得過去
+    const car2 = E.spawnVehicle('sedan', p.x, p.z, ST.yaw, { fuel: 1 }); T.tp(p.x + 3, p.z); clearAround(p.x, p.z, 400); T.place(car2, ST.x, ST.z, ST.yaw); G.player.x = car2.x + 2.4; G.player.z = car2.z; T.tap('KeyF');
+    const NT = E.N_TRAFFIC, NC = E.N_CIV; E.N_TRAFFIC = 0; E.N_CIV = 0; clearAround(p.x, p.z, 2000); G.god = true;
+    G.sim(0.2); const pts = G.nav.route.pts, wps = []; let acc = 0; for (let i = 2; i < pts.length; i += 2) { acc += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]); if (acc > 9 || i === pts.length - 2) { wps.push([pts[i], pts[i + 1], i === pts.length - 2 ? 8 : 5]); acc = 0; } }
+    const dr = T.drive(car2, wps, 260); ok('照導航路線開車到 SOGO', dr.reached && U.dist(car2.x, car2.z, SG.cx, SG.cz) < 25, dr.sec + ' 秒、剩 ' + Math.round(U.dist(car2.x, car2.z, SG.cx, SG.cz)) + ' m');
+    G.sim(0.3); ok('到了之後導航點自動清除', !G.waypoint);
+    G.exitVehicle(true); E.removeVeh(car2); E.N_TRAFFIC = NT; E.N_CIV = NC; T.tp(ST.x, ST.z); E.repopulate();
+  }
+
+  // 7. 警察
+  fresh(); T.tp(ST.x, ST.z, Math.PI); G.crime(1, p.x, p.z, { alarm: true }); let t = 0; for (; t < 200 && !p.dead; t += 0.25) G.sim(0.25);
+  ok('一顆星站著不動 → 被逮捕', p.deadKind === 'busted' && p.dead, t + 's'); G.sim(5); ok('在中壢分局重生、槍被沒收', W.areaName(p.x, p.z) === '中壢分局' && !p.weapons.pistol && p.wanted === 0, W.areaName(p.x, p.z));
+  fresh(); T.tp(ST.x, ST.z, Math.PI); p.heat = 12; G.crime(1, p.x, p.z, { alarm: true }); for (t = 0; t < 220 && !p.dead; t += 0.25) G.sim(0.25);
+  ok('三顆星站著不動 → 被擊斃', p.deadKind === 'wasted' && p.dead, t + 's'); G.sim(5); ok('在' + A.hospital.label + '重生', W.areaName(p.x, p.z) === A.hospital.label && p.hp === 100, W.areaName(p.x, p.z));
+  fresh(); T.tp(ST.x, ST.z); p.heat = 4; G.crime(1, p.x, p.z, { alarm: true }); E.polT = 999; E.dispatched = true; G.god = true;
+  T.tp(Q.x, Q.z); for (t = 0; t < 40 && p.wanted > 0; t++) G.sim(1);
+  ok('逃離搜索圈且沒被看到 → 甩掉通緝', p.wanted === 0, t + 's'); E.polT = 0;
+  fresh(); T.tp(Q.x, Q.z); p.heat = 4; G.crime(1, p.x, p.z, { alarm: true }); E.polT = 999; E.dispatched = true; G.sim(20);
+  ok('待在案發現場 20 秒還沒解除通緝', p.wanted === 2, '搜索計時 ' + p.evadeT.toFixed(0) + '/' + E.evadeNeed()); E.polT = 0;
+
+  // 8. 任務（目的地都在真實地點）
+  const giver = id => MS.givers.find(g => g.id === id);
+  const runTo = (v, k) => { for (let i = 0; i < (k || 14) && MS.active && MS.target; i++) { const tg = MS.target; T.place(v, tg.x, tg.z, 0); G.sim(0.3); } };
+  fresh(); p.money = 0; let g = giver('chen'); T.startM(g.x, g.z); let c = MS.ctx; let v = c.veh; T.tp(v.x + Math.cos(v.yaw) * 2.4, v.z - Math.sin(v.yaw) * 2.4); T.tap('KeyF'); G.sim(0.1);
+  ok('運將老陳在中壢車站前', W.areaName(g.x, g.z) === '中壢車站', W.areaName(g.x, g.z));
+  runTo(v); ok('任務：排班運將（醫院→SOGO→仁海宮→中原→夜市→車站）', MS.done.m3 === 1 && p.money === 1650, '$' + p.money); G.exitVehicle(true);
+  fresh(); g = giver('zhu'); T.startM(g.x, g.z); c = MS.ctx; v = c.veh; T.tp(v.x + 1.4, v.z); T.tap('KeyF'); G.sim(0.1);
+  ok('阿珠姨在中壢觀光夜市', W.areaName(g.x, g.z) === '中壢觀光夜市', W.areaName(g.x, g.z));
+  const arrowOn = G.nav.arrow.visible && !!G.nav.route; runTo(v); ok('任務：雞排快遞（接任務後有導航箭頭）', MS.done.m1 === 1 && arrowOn); G.exitVehicle(true);
+  fresh(); p.weapons.bat = true; G.setWeapon('bat'); g = giver('bao'); T.startM(g.x, g.z); c = MS.ctx; T.tp(MS.target.x, MS.target.z, 0); G.sim(0.3); G.god = true; T.brawl(c.targets, 120); G.sim(0.3);
+  ok('任務：討債（中正公園，球棒打贏三人）', c.targets.every(q => q.hp <= 0), 'HP ' + Math.round(p.hp));
+  if (c.pk) { T.tp(c.pk.x, c.pk.z); G.sim(0.3); T.tp(g.x, g.z); G.sim(0.3); } ok('任務：討債完成', MS.done.m2 === 1);
+  const noCops = () => { E.clearPolice(); for (const q of G.npcs.slice()) if (q.type === 'cop' && U.dist(q.x, q.z, p.x, p.z) < 100) E.removeNPC(q); p.seen = false; E.polT = 999; };
+  fresh(); p.money = 3000; G.god = true; g = giver('yi'); T.startM(g.x, g.z); c = MS.ctx; v = c.veh; T.tp(MS.target.x, MS.target.z); T.tp(v.x + Math.cos(v.yaw) * 2.4, v.z - Math.sin(v.yaw) * 2.4); T.tap('KeyF'); G.sim(0.1); ok('在 SOGO 旁偷跑車觸發警報', p.veh === v && p.wanted === 2, p.wanted + ' 星');
+  const ga = W.shops.find(q => q.id === 'garage'); T.place(v, ga.x, ga.z, 0); W.ensure(ga.x, ga.z); noCops(); G.sim(0.2); T.tap('KeyE'); T.tap('Digit2'); T.tap('KeyQ'); G.sim(0.3); runTo(v, 3);
+  ok('任務：借車一用（阿義修車廠烤漆甩警察）', MS.done.m4 === 1, p.wanted + ' 星'); G.exitVehicle(true); E.polT = 0;
+  fresh(); G.god = true; g = giver('ma'); T.startM(g.x, g.z); v = E.spawnVehicle('scooter', g.x + 3, g.z, 0, { fuel: 1 }); T.tp(v.x - 1.3, v.z); T.tap('KeyF'); G.sim(0.1);
+  const cps = []; for (let i = 0; i < 12 && MS.active && MS.target; i++) { cps.push(W.areaName(MS.target.x, MS.target.z)); T.place(v, MS.target.x, MS.target.z, 0); G.sim(0.2); }
+  ok('任務：深夜飆仔（檢查點在真實大馬路路口）', MS.done.m5 === 1, cps.slice(0, 4).join('→') + '…'); G.exitVehicle(true); E.removeVeh(v);
+  fresh(); g = giver('bao'); T.startM(g.x, g.z); ok('最終任務解鎖並發槍', !!(MS.active && MS.active.id === 'm6' && p.weapons.pistol && p.ammo.pistol >= 72));
+  c = MS.ctx;
+  if (c) {
+    T.tp(MS.target.x, MS.target.z, Math.PI); G.sim(0.3); ok('鐵皮倉庫區八名敵人開始攻擊', c.targets.length === 8 && c.targets.every(q => q.state === 'fight'));
+    G.god = true; for (const q of c.targets) E.hurtNPC(q, 999, 'player', 'gun'); G.sim(0.3); T.tp(g.x, g.z); G.sim(0.3);
+  }
+  ok('任務：鐵皮屋風雲', MS.done.m6 === 1);
+
+  // 9. 商店
+  fresh(); G.clock = 18; p.money = 40000; const shop = id => W.shops.find(q => q.id === id), open = id => { const q = shop(id); UI.closeAll(); T.tp(q.x, q.z); W.ensure(q.x, q.z); G.sim(0.1); T.tap('KeyE'); return !!UI.M; };
+  p.hp = 30; p.food = 30; ok('中壢觀光夜市小吃', open('food')); T.tap('Digit1'); ok('吃雞排回血又變飽', p.hp === 70 && Math.abs(p.food - 65) < 0.5, 'HP ' + p.hp + ' 飽足 ' + p.food);
+  open('hardware'); T.tap('Digit2'); ok('五金行（' + shop('hardware').name + '）買西瓜刀', !!p.weapons.knife);
+  open('black'); T.tap('Digit2'); T.tap('Digit7'); ok('黑市買衝鋒槍與防彈衣', !!p.weapons.smg && p.armor === 100);
+  open('hospital'); T.tap('Digit1'); ok(A.hospital.name + '急診回滿血', p.hp === 100);
+  open('cvs'); const ix = lb => 'Digit' + (UI.M.items.findIndex(i => i.label.indexOf(lb) === 0) + 1); const cash = p.money; T.tap(ix('ATM：把現金')); ok('ATM 存款', p.money === 0 && p.bank === cash); T.tap(ix('ATM：提領')); ok('ATM 提款', p.money === 1000);
+  open('cloth'); const sh = p.look.shirt; T.tap('Digit1'); ok('換衣服', p.look.shirt !== sh);
+  open('claw'); T.tap('Digit1'); while (!(UI.T.x >= 0.47 && UI.T.x <= 0.55)) { G.tick(1 / 60); Input.endFrame(); } const mm = p.money; T.tap('KeyE'); ok('夾娃娃機', p.money === mm + 250);
+  UI.closeAll(); p.money = 2000; T.tp(A.hospital.cx, A.hospital.cz); T.tap('KeyT'); const tl = UI.M && UI.M.items[0] ? UI.M.items[0].label : ''; const m1 = p.money; T.tap('Digit1'); G.sim(0.2);
+  ok('叫計程車到車站（跳表計費）', W.areaName(p.x, p.z) === '中壢車站' && m1 - p.money >= 85, tl + '　$' + (m1 - p.money));
+
+  // 10. 世界
+  fresh(); G.god = true; T.tp(ST.x, ST.z); let off = 0, tot = 0; for (let k = 0; k < 60; k++) { G.sim(1); for (const q of G.vehicles) if (q.ai && !q.ai.police) { tot++; if (!W.onRoad(q.x, q.z)) off++; } }
+  ok('車流 60 秒都在真實道路上', off / Math.max(1, tot) < 0.01 && G.vehicles.filter(q => q.ai).length >= 20, G.vehicles.filter(q => q.ai).length + ' 台，離開路面 ' + off + '/' + tot + ' 次');
+  ok('路人數量維持', G.npcs.filter(q => q.type === 'civ').length >= 50, G.npcs.filter(q => q.type === 'civ').length);
+  G.clock = 12; G.sim(0.1); const dDay = G.dayF; G.clock = 0; G.sim(0.1); ok('日夜變化', dDay === 1 && G.dayF === 0 && W.facMats[0].emissiveIntensity > 0.8);
+  G.raining = true; G.sim(7); ok('下雨', G.rain === 1); G.raining = false; G.sim(7);
+  const d0 = G.day; G.clock = 23.95; G.sim(4); ok('過午夜換日', G.day === d0 + 1 && G.clock < 1, G.life.dateStr());
+
+  // 11. 日常生活
+  fresh(); G.god = false; p.money = 5000; p.food = 50; G.sim(30); ok('肚子會餓', p.food < 48 && p.food > 44, p.food.toFixed(1));
+  G.clock = 22; p.energy = 30; p.items.paper = 1; T.tp(Q.x, Q.z); const dd = G.day; T.tap('KeyZ'); G.sim(3.2);
+  ok('鋪報紙在路邊睡到隔天', p.energy > 60 && p.items.paper === 0 && G.day === dd + 1 && G.clock >= 5.9 && G.clock < 8, G.life.dateStr() + ' ' + G.life.hhmm() + ' 精神 ' + Math.round(p.energy));
+  T.tp(ST.x, ST.z); let ho = W.shops.find(q => q.id === 'hotel');
+  if (!ho) { const hp = W.pois.filter(q => q.c === 'hotel').sort((x, y) => U.dist(x.x, x.z, ST.x, ST.z) - U.dist(y.x, y.z, ST.x, ST.z))[0]; if (hp) { T.tp(hp.x, hp.z); ho = W.shops.find(q => q.id === 'hotel'); } }
+  p.energy = 40; p.clean = 20; G.clock = 21; UI.closeAll(); let hm = false; if (ho) { T.tp(ho.x, ho.z); G.sim(0.1); T.tap('KeyE'); hm = !!UI.M; T.tap('Digit2'); G.sim(3.2); }
+  ok('旅館住一晚：精神、清潔全滿，早上 8 點', hm && p.energy > 99 && p.clean > 99 && Math.abs(G.clock - 8) < 0.2, ho ? ho.name + ' ' + G.life.hhmm() : '找不到旅館');
+  let bs = null, bd2 = 1e18; for (const b of W.busStops) { const d = U.dist(b.x, b.z, A.hospital.x, A.hospital.z); if (d < bd2) { bd2 = d; bs = b; } }
+  UI.closeAll(); T.tp(bs.x, bs.z); G.sim(0.1); T.tap('KeyE'); const bm = UI.M && UI.M.o.title === '公車站'; T.tap('Digit1'); G.sim(3.2);
+  ok('從' + bs.name + '站搭公車到車站', bm && W.areaName(p.x, p.z) === '中壢車站', W.areaName(p.x, p.z));
+  // 機車被汽車撞 → 翻倒、騎士摔出去（在測試用的直路上）
+  fresh(); G.god = true; const r1 = W.edgePt(road, 60, 0); W.ensure(r1.x, r1.z); clearAround(r1.x, r1.z, 120);
+  const sc = E.spawnVehicle('scooter', r1.x + Math.sin(ryaw) * 12, r1.z + Math.cos(ryaw) * 12, ryaw, { fuel: 1 });
+  const look = E.randLook(); look.helmetColor = 0xffffff; const rh = E.makeHuman(look); rh.g.position.set(0, 0.03, -0.2); sc.g.add(rh.g); sc.rider = rh;
+  const cr = E.spawnVehicle('sedan', r1.x, r1.z, ryaw, { fuel: 1 }); T.tp(cr.x + Math.cos(ryaw) * 2.4, cr.z - Math.sin(ryaw) * 2.4); T.tap('KeyF'); const nn0 = G.npcs.length; T.hold('KeyW', 1.8); G.sim(0.3);
+  const rider = G.npcs.find(q => q.name === '機車騎士' && U.dist(q.x, q.z, sc.x, sc.z) < 15); ok('機車被汽車撞到立刻翻倒、騎士摔出去', !!sc.fallen && !sc.rider && !!rider, 'fallen=' + !!sc.fallen + (rider ? '，騎士 HP ' + Math.round(rider.hp) : '')); G.exitVehicle(true); E.removeVeh(cr); E.removeVeh(sc);
+  // 路人對話是隨機組出來的，熟了會叫你的名字
+  fresh(); T.tp(ST.x, ST.z); G.sim(1); const tn = civ(); const seen = new Set(); for (let k = 0; k < 30; k++) seen.add(G.talk.topic(tn)); T.tp(tn.x + 1.2, tn.z); G.sim(0.1); E.talkTo(tn);
+  ok('路人對話隨機、顯示個性與心情', seen.size >= 8 && UI.D && /・/.test(UI.el.dname.textContent), seen.size + ' 種話題　' + UI.el.dname.textContent); UI.closeAll();
+
+  // 13. 這一版新增：死後恢復、紅綠燈、吃的店、店內擺設、民宅、大樓頂樓、廟、第一人稱
+  fresh(); T.tp(ST.x, ST.z); p.food = 8; p.energy = 5; p.clean = 3; G.die('wasted'); G.sim(5);
+  ok('掛掉後所有狀態恢復', p.hp === 100 && p.food > 99 && p.energy > 99 && p.clean > 99 && !p.dead, '飽足 ' + Math.round(p.food) + ' 精神 ' + Math.round(p.energy) + ' 清潔 ' + Math.round(p.clean));
+  { const need = W.junctions.filter(q => q.arms >= 3), lit = need.filter(q => q.sig).length; ok('每個路口都有紅綠燈', lit === need.length && need.length > 1500, lit + ' / ' + need.length + ' 個路口'); }
+  fresh(); T.tp(ST.x, ST.z); G.sim(0.5);
+  { const FR = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, cvs: 1 }, near = (x, z) => U.dist(x, z, ST.x, ST.z) < 500;
+    const rooms = W.rooms.filter(r => FR[r.type] && near(r.x, r.z)).length, stalls = W.shops.filter(s => s.stall && near(s.x, s.z)).length;
+    ok('車站附近 500 公尺內吃的地方夠多', rooms + stalls >= 150, '店面 ' + rooms + '、攤子 ' + stalls);
+    const sl = W.shops.filter(s => s.id === 'stall' && s.stall !== 'convenience' && near(s.x, s.z))[0]; G.clock = 12; p.food = 20; p.money = 2000; UI.closeAll(); T.tp(sl.x, sl.z); G.sim(0.1); T.tap('KeyE'); const mn = !!UI.M; T.tap('Digit1');
+    ok('小吃攤買得到東西吃', mn && p.food > 20, sl.name + '　飽足 ' + Math.round(p.food)); UI.closeAll(); }
+  { T.tp(A.market.cx, A.market.cz); G.sim(0.3); const ns = W.shops.filter(s => s.id === 'nstall' && U.dist(s.x, s.z, A.market.x, A.market.z) < 250).length; ok('中壢觀光夜市整排攤子', ns >= 10, ns + ' 攤'); }
+  fresh(); T.tp(ST.x, ST.z); G.sim(0.2);
+  { const byT = {}; for (const r of W.rooms) if (U.dist(r.x, r.z, ST.x, ST.z) < 500) byT[r.type] = (byT[r.type] || 0) + 1;
+    ok('能進去的民宅變多、大樓有大廳', (byT.home || 0) >= 150 && (byT.lobby || 0) >= 20, '民宅 ' + byT.home + '、大廳 ' + byT.lobby);
+    const kinds = ['eatery', 'breakfast', 'drinks', 'cvs', 'grocery', 'clothes', 'scooter', 'netcafe', 'laundry', 'home', 'lobby', 'shop'], verts = [];
+    for (const k of kinds) { const r = W.rooms.find(q => q.type === k && !q.fm); if (!r) { verts.push(k + ':無'); continue; } r.furnish(); let v = 0; for (const m of r.fm) v += m.geometry.attributes.position.count; verts.push(k + ':' + v); W.unfurnish(r); }
+    ok('每種店裡面都有擺設（不是空的）', verts.every(s => /:\d+$/.test(s) && +s.split(':')[1] > 300), verts.join(' '));
+    const hm = W.rooms.find(q => q.type === 'home' && U.dist(q.x, q.z, ST.x, ST.z) < 300); T.tp(hm.dx, hm.dz); const tx = hm.x - p.x, tz = hm.z - p.z; G.cam.yaw = Math.atan2(tx, tz); T.hold('KeyW', 1.2);
+    ok('走得進民宅客廳', p.room && p.room.type === 'home', p.room ? p.room.name : W.areaName(p.x, p.z));
+    const lb = W.rooms.find(q => q.type === 'lobby' && q.b && q.b.h > 20); T.tp(lb.ex, lb.ez); G.sim(0.1); const lab = UI._c._p || ''; T.tap('KeyE'); G.sim(0.2);
+    const up = !!p.roof && Math.abs(p.y - lb.b.h) < 0.2; T.hold(['KeyW', 'ShiftLeft'], 4); const stay = !!p.roof && W.geo.pip(lb.b.p, p.x, p.z) && Math.abs(p.y - lb.b.h) < 0.2;
+    p.x = p.roof.dx + 1.8; p.z = p.roof.dz; G.sim(0.1); T.tap('KeyE'); G.sim(0.2);
+    ok('大樓搭電梯上頂樓、在頂樓走不會掉下去、再搭下來', /頂樓/.test(lab) && up && stay && !p.roof && p.room && p.room.type === 'lobby', lab.replace('[E] ', '') + '　頂樓 ' + lb.b.h.toFixed(1) + ' m'); }
+  { const tb = W.blds.find(b => b.n >= 0 && W.name(b.n) === '仁海宮'); T.tp(A.temple.cx, A.temple.cz); ok('仁海宮蓋成廟（紅牆、燕尾脊、匾額）', !!tb.tf && tb.tH > 4 && W.signDebug().keys.includes('h仁海宮')); }
+  fresh(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 30); p.weapons.pistol = true; p.ammo.pistol = 30; G.setWeapon('pistol'); T.tap('KeyV');
+  { const fpOn = G.fpv.active() && !p.h.g.visible && Math.abs(G.camera.position.y - p.y - 1.6) < 0.2;
+    const fx = Math.sin(ST.yaw), fz = Math.cos(ST.yaw), tgt = E.spawnNPC({ type: 'civ', state: 'idle', name: '靶', x: p.x + fx * 10, z: p.z + fz * 10, temp: true }); tgt.y = W.groundY(tgt.x, tgt.z);
+    const aim = hh => { const d = U.dist(tgt.x, tgt.z, p.x, p.z); G.cam.yaw = Math.atan2(tgt.x - p.x, tgt.z - p.z); G.cam.pitch = Math.atan2(p.y + 1.6 - (tgt.y + hh), d - 0.12); };
+    const shot = hh => { for (let i = 0; i < 3; i++) { aim(hh); G.tick(1 / 60); Input.endFrame(); } aim(hh); const h0 = tgt.hp; p.atkCd = 0; T.click(); return Math.round(h0 - tgt.hp); };
+    const body = shot(1.1); tgt.hp = 100; const head = shot(1.6); E.removeNPC(tgt);
+    ok('第一人稱（V）：鏡頭在眼睛、拿槍打身體 34／爆頭 85', fpOn && body === 34 && head === 85, '身體 ' + body + '、爆頭 ' + head);
+    T.tap('KeyV'); ok('再按 V 回到第三人稱', !G.fpv.active() && p.h.g.visible); }
+
+  // 12. 角色與存檔（第 9 格）
+  fresh(); const keep = { char: p.char, pname: p.pname, look: p.look };
+  const ch = G.CHARS[2]; G.newGame(ch, '測試員', 9); TestKit(); const s9 = G.readSlot(9);
+  ok('選角色開新遊戲', p.char === ch.id && p.pname === '測試員' && p.armor === 100 && p.money === ch.money && W.areaName(p.x, p.z) === '中壢車站', ch.name + '・' + p.pname);
+  ok('新遊戲寫入存檔格', !!s9 && s9.pname === '測試員' && s9.meta.area === '中壢車站');
+  T.tp(SG.cx, SG.cz); p.money = 7777; G.save(); T.tp(ST.x, ST.z); p.money = 1;
+  G.loadSlot(9); TestKit();
+  ok('讀檔：位置、錢、角色、名字都還原', U.dist(p.x, p.z, SG.cx, SG.cz) < 2 && p.money === 7777 && p.char === ch.id && p.pname === '測試員', W.areaName(p.x, p.z) + ' $' + p.money);
+  G.deleteSlot(9); ok('刪除存檔格', !G.readSlot(9));
+  G.slot = slot0; if (keep.char && G.charOf(keep.char)) G.applyChar(G.charOf(keep.char)); p.pname = keep.pname; if (keep.look) { p.look = keep.look; E.relook(p.h, p.look); }
+  fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
+  } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
+  const fails = out.filter(q => q[0] === '✘').length;
+  out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
+  return out.join('\n');
+};

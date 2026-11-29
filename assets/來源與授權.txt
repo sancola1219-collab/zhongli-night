@@ -1,0 +1,6 @@
+這個資料夾裡的人物模型（people/*.fbx、*.png）與動作（anim.json）
+取自 Microsoft Rocketbox Avatar Library，採 MIT 授權。
+來源：https://github.com/microsoft/Microsoft-Rocketbox
+貼圖由原本的 2048 TGA 縮成 1024 PNG；動作由 FBX 轉成 JSON 並去掉原地位移。
+
+Copyright (c) Microsoft Corporation. Licensed under the MIT License.

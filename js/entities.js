@@ -1,0 +1,1314 @@
+'use strict';
+/* 特效、人物、NPC、車輛、交通 AI、警察、掉落物 */
+(function () {
+const W = G.world;
+const E = G.ent = { N_CIV: 110, N_TRAFFIC: 55, polT: 0, tickT: 0, respawnQ: [] };
+const FX = G.fx = {};
+let scene;
+
+/* ================= 特效 ================= */
+FX.init = function (sc) {
+  scene = sc;
+  const g = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+  FX.mats = {
+    spark: new THREE.MeshBasicMaterial({ color: 0xffd27a }),
+    blood: new THREE.MeshBasicMaterial({ color: 0x9c1010 }),
+    smoke: new THREE.MeshBasicMaterial({ color: 0x3c3c3c, transparent: true, opacity: 0.5, depthWrite: false }),
+    fire: new THREE.MeshBasicMaterial({ color: 0xff7a1a }),
+  };
+  FX.pool = []; FX.pi = 0;
+  for (let i = 0; i < 200; i++) { const m = new THREE.Mesh(g, FX.mats.spark); m.visible = false; scene.add(m); FX.pool.push({ m, life: 0, vx: 0, vy: 0, vz: 0, kind: 'spark' }); }
+  FX.tr = []; FX.ti = 0;
+  for (let i = 0; i < 24; i++) {
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+    const l = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xfff2b0 })); l.visible = false; l.frustumCulled = false; scene.add(l);
+    FX.tr.push({ l, life: 0 });
+  }
+  FX.booms = []; FX.markers = [];
+  FX.boomGeo = new THREE.SphereGeometry(1, 12, 8);
+};
+FX.part = function (x, y, z, kind, n, spd) {
+  for (let i = 0; i < n; i++) {
+    const p = FX.pool[FX.pi = (FX.pi + 1) % FX.pool.length];
+    const up = kind === 'smoke' || kind === 'fire';
+    p.kind = kind; p.m.material = FX.mats[kind]; p.m.visible = true; p.m.position.set(x, y, z);
+    p.m.scale.setScalar(kind === 'smoke' ? U.rand(2.5, 5) : kind === 'fire' ? U.rand(1.5, 3.5) : 1);
+    p.vx = U.rand(-1, 1) * spd; p.vz = U.rand(-1, 1) * spd; p.vy = up ? U.rand(1, 2.6) : U.rand(0.2, 1) * spd;
+    p.life = kind === 'smoke' ? U.rand(0.8, 1.6) : U.rand(0.25, 0.6);
+  }
+};
+FX.tracer = function (ax, ay, az, bx, by, bz) {
+  const t = FX.tr[FX.ti = (FX.ti + 1) % FX.tr.length], a = t.l.geometry.attributes.position;
+  a.setXYZ(0, ax, ay, az); a.setXYZ(1, bx, by, bz); a.needsUpdate = true; t.l.visible = true; t.life = 0.07;
+};
+FX.explosion = function (x, z) {
+  const m = new THREE.Mesh(FX.boomGeo, new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.9, depthWrite: false }));
+  m.position.set(x, 1.2, z); scene.add(m);
+  const l = new THREE.PointLight(0xffa040, 3, 60); l.position.set(x, 4, z); scene.add(l);
+  FX.booms.push({ m, l, t: 0 });
+  FX.part(x, 1.2, z, 'fire', 26, 7); FX.part(x, 1.5, z, 'smoke', 16, 3); FX.part(x, 1, z, 'spark', 20, 9);
+  Sfx.boom(Sfx.vol(x, z) * 1.6 + 0.1);
+  const p = G.player; G.shake = Math.max(G.shake, 1.2 / (1 + U.dist(x, z, p.x, p.z) / 12));
+};
+FX.marker = function (x, z, color, r, beam) {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.3, 28, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
+  ring.position.y = 0.75; g.add(ring);
+  if (beam !== false) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 70, 8, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+    b.position.y = 35; g.add(b);
+  }
+  g.position.set(x, 0, z); scene.add(g); FX.markers.push(g);
+  return g;
+};
+FX.unmark = function (g) {
+  if (!g) return; scene.remove(g);
+  const i = FX.markers.indexOf(g); if (i >= 0) FX.markers.splice(i, 1);
+  g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+};
+FX.update = function (dt) {
+  for (const p of FX.pool) {
+    if (p.life <= 0) continue;
+    p.life -= dt; const m = p.m;
+    m.position.x += p.vx * dt; m.position.y += p.vy * dt; m.position.z += p.vz * dt;
+    if (p.kind === 'spark' || p.kind === 'blood') { p.vy -= 12 * dt; if (m.position.y < 0.05) { m.position.y = 0.05; p.vx = p.vz = 0; } }
+    else m.scale.multiplyScalar(1 + dt * 0.8);
+    if (p.life <= 0) m.visible = false;
+  }
+  for (const t of FX.tr) if (t.life > 0) { t.life -= dt; if (t.life <= 0) t.l.visible = false; }
+  for (let i = FX.booms.length - 1; i >= 0; i--) {
+    const b = FX.booms[i]; b.t += dt; const k = b.t / 0.5;
+    b.m.scale.setScalar(1 + k * 9); b.m.material.opacity = Math.max(0, 0.9 * (1 - k)); b.l.intensity = Math.max(0, 3 * (1 - k));
+    if (k >= 1) { scene.remove(b.m); scene.remove(b.l); b.m.material.dispose(); FX.booms.splice(i, 1); }
+  }
+  const s = 1 + Math.sin(G.t * 4) * 0.06;
+  for (const g of FX.markers) { g.children[0].scale.set(s, 1, s); g.children[0].rotation.y += dt; }
+};
+
+/* ================= 人物模型（實作在 models.js） ================= */
+const MD = G.models;
+const geoCache = new Map();
+function cGeo(key, build) { let g = geoCache.get(key); if (!g) { const b = new Batch(); build(b); g = b.geo(); geoCache.set(key, g); } return g; }
+const SKIN = [0xf1c9a5, 0xe6b98a, 0xd9a574, 0xc68642];
+E.SHIRTS = MD.SHIRTS;
+E.randLook = MD.randLook;
+E.makeHuman = MD.makeHuman;
+E.relook = MD.relook;
+E.setHeld = MD.setHeld;
+E.pose = MD.pose;
+
+/* ================= NPC ================= */
+const PERSONAS = [
+  { id: 'abei', look: () => ({ female: false, old: true, hairStyle: U.pick(['bald', 'bald', 'short', 'buzz']), hair: 0xb8b8b8, top: U.pick(['tank', 'tee']), shirt: U.pick([0xf2f2f2, 0xd8d8d8, 0x8fa8c0]), bottom: 'shorts', shoes: 'slipper', bag: null, hat: null, mask: false, glasses: Math.random() < 0.3 ? 'clear' : null }), names: ['林阿伯', '陳阿伯', '黃伯伯'], hair: 0xcccccc, react: 'flee', lines: ['少年欸，呷飽未？', '今仔日天氣袂䆀，適合去老街溪散步。', '這附近以前攏是田啦，現在都蓋大樓了。', '欸，騎車要戴安全帽捏！'], nice: '好啦好啦，有閒來泡茶。', mean: '夭壽喔！現在的年輕人！' },
+  { id: 'ayi', look: () => ({ female: true, old: Math.random() < 0.5, hairStyle: U.pick(['short', 'bun', 'perm', 'perm']), top: 'tee', bottom: U.pick(['pants', 'skirt']), bag: null, logo: null }), names: ['王阿姨', '美玉姨', '秀琴姨'], react: 'flee', lines: ['夜市那間雞排要排很久，但是真的好吃。', '弟弟你有沒有女朋友？阿姨幫你介紹。', '最近菜價又漲了，日子難過喔。', '仁海宮的媽祖很靈，有空去拜拜。'], nice: '乖～路上小心喔。', mean: '你這囝仔怎麼這樣講話！' },
+  { id: 'student', look: () => ({ top: U.pick(['tee', 'long']), bag: 'backpack', bottom: U.pick(['pants', 'shorts']), shoes: 'sneaker', hairStyle: undefined, hat: null }), names: ['小安', '阿哲', '宜庭', '柏翰'], react: 'flee', lines: ['等等還要去補習班，好累。', '中壢夜市的地瓜球你吃過沒？', '期中考爆了啦……', '欸你知道哪裡有賣好喝的珍奶嗎？'], nice: '哈哈好喔，掰掰！', mean: '蛤？你有事嗎？' },
+  { id: 'office', look: () => { const c = U.pick([0x1c2230, 0x2a2a2e, 0x3a3f4a]); return { top: 'suit', shirt: c, pants: c, inner: U.pick([0xc0392b, 0x2980b9, 0x1c1c1e]), shoes: 'leather', bag: null, hat: null, logo: null }; }, names: ['張先生', '李小姐', '吳經理'], react: 'flee', lines: ['加班加到懷疑人生。', '火車又誤點了，我要遲到了。', '中壢的房價越來越誇張。', '不好意思，我趕時間。'], nice: '謝謝，你也加油。', mean: '神經病……我要報警了喔。' },
+  { id: 'tough', look: () => ({ female: false, top: U.pick(['tank', 'tee', 'jacket']), shirt: 0x151515, inner: 0xb5451d, pants: U.pick([0x1c1c1e, 0x2c3e50]), chain: Math.random() < 0.6, glasses: Math.random() < 0.4 ? 'sun' : null, hairStyle: U.pick(['buzz', 'short', 'spiky']), face: U.pick([4, 4, 5]), carry: null, bag: null, mask: false, logo: null, shoes: U.pick(['slipper', 'sneaker']) }), names: ['阿猴仔', '大頭', '黑仔', '小胖'], shirt: 0x151515, react: 'fight', lines: ['看三小？', '欸，你哪裡混的？', '這條街是我們豹哥在顧的啦。', '要不要買檳榔？算你便宜。'], nice: '算你識相。', mean: '你是在大聲什麼啦！' },
+  { id: 'tourist', look: () => ({ bag: 'backpack', hat: 'cap', hatColor: U.pick([0xffffff, 0xc0392b, 0x2980b9]), top: 'tee', bottom: 'shorts', shoes: 'sneaker', glasses: Math.random() < 0.4 ? 'sun' : null }), names: ['觀光客', '背包客'], react: 'flee', lines: ['請問中壢車站怎麼走？', '聽說這裡的客家菜很有名。', '我在找機場捷運……好像走錯了。', '這裡的招牌好多好熱鬧！'], nice: '謝謝你！你人真好！', mean: '好、好可怕……' },
+  { id: 'delivery', look: () => ({ carry: null, top: 'vest', inner: 0xe91e63, bag: 'delivery', bagColor: 0xe91e63, hat: 'cap', hatColor: 0xe91e63, bottom: 'pants', shoes: 'sneaker', mask: Math.random() < 0.5 }), names: ['外送小哥', '外送員阿凱'], shirt: 0xe91e63, react: 'flee', lines: ['借過借過，餐點要涼了！', '這單送完就下班。', '樓下管理員又不讓我上去。'], nice: '感恩啦！記得五星好評喔。', mean: '我沒時間跟你吵！' },
+  { id: 'ama', look: () => ({ female: true, old: true, hairStyle: U.pick(['bun', 'perm']), hair: 0xd8d8d8, top: 'long', shirt: U.pick([0x8e2a6a, 0x2a6a8e, 0x6a8e2a, 0xb5651d]), bottom: 'pants', shoes: 'slipper', hat: Math.random() < 0.35 ? 'conical' : null, bag: null, logo: null, scale: 0.88 }), names: ['阿嬤', '林陳阿嬤'], hair: 0xdddddd, react: 'flee', lines: ['阿弟仔，幫阿嬤看一下這個手機怎麼用。', '我孫子在台北上班，很少回來。', '呷飽未？來來來，阿嬤這裡有橘子。'], nice: '真乖，阿嬤惜惜。', mean: '夭壽死囝仔！' },
+];
+const COP_PERSONA = { id: 'cop', react: 'cop', lines: ['先生，有什麼需要幫忙的嗎？', '最近這一帶不太平靜，晚上小心一點。', '騎車記得戴安全帽，不然我要開單了。'], nice: '好，注意安全。', mean: '講話客氣一點！跟我回分局一趟！' };
+E.PERSONAS = PERSONAS;
+
+/* 行人走路的位置：沿著某段路、在右側或左側的人行道上 */
+function walkOff(e) { const r = W.roads[e.ri]; return r.sw ? r.w / 2 + 1.3 : Math.max(1, r.w / 2 - 0.45); }
+function walkPt(n) { const w = n.pw; return W.edgePt(w.e, w.s, w.side * walkOff(w.e) * (w.fwd ? 1 : -1)); }
+/* 把人放到玩家附近某條路的人行道上（far：至少離玩家多遠） */
+function placeLane(n, far) {
+  const p = G.player;
+  for (let t = 0; t < 30; t++) {
+    const a = Math.random() * Math.PI * 2, d = (far || 0) + Math.random() * (190 - (far || 0) * 0.7), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+    const ne = W.nearestEdge(x, z, 50); if (!ne) continue;
+    n.pw = { e: ne.e, s: ne.s, fwd: Math.random() < 0.5, side: Math.random() < 0.5 ? 1 : -1 };
+    const q = walkPt(n); if (W.hitsSolid(q.x, q.z, 0.4)) { n.pw.side = -n.pw.side; const q2 = walkPt(n); if (W.hitsSolid(q2.x, q2.z, 0.4)) continue; }
+    const q3 = walkPt(n); if (t < 29 && far && U.dist(q3.x, q3.z, p.x, p.z) < far) continue;
+    n.x = q3.x; n.z = q3.z; n.yaw = Math.atan2(q3.dx * (n.pw.fwd ? 1 : -1), q3.dz * (n.pw.fwd ? 1 : -1));
+    return true;
+  }
+  n.pw = null; return false;
+}
+/* 走到這段路的盡頭：選下一段（多半直走，偶爾轉彎、回頭） */
+function nextWalk(n) {
+  const w = n.pw, J = W.junctions[w.fwd ? w.e.b : w.e.a], opts = (J.e || []).map(id => W.edges[id]).filter(o => o !== w.e);
+  if (!opts.length || Math.random() < 0.05) { w.fwd = !w.fwd; return; }
+  const o = U.pick(opts); w.fwd = o.a === (w.fwd ? w.e.b : w.e.a); w.e = o; w.s = w.fwd ? 0 : o.len;
+}
+E.spawnNPC = function (o) {
+  const n = Object.assign({
+    type: 'civ', name: '路人', x: 0, z: 0, y: 0.12, yaw: 0, hp: 100, state: 'walk',
+    speed: U.rand(1.2, 1.8), phase: U.rand(6), cd: U.rand(0.4, 1), vx: 0, vz: 0, vy: 0, air: false,
+    atkT: 0, pause: 0, weapon: null, axis: 'z', lane: 0, dir: 1, deadT: 0, losT: 0, sees: false,
+    hitT: 0, mood: 0, aw: {}, sayT: 0, say: '', awT: Math.random() * 0.3, nearT: 0,
+  }, o);
+  const look = n.look || E.randLook();
+  n.look = look; n.maxhp = n.hp; n.h = E.makeHuman(look);
+  if (n.umb === undefined) n.umb = n.type === 'civ' && !n.weapon && Math.random() < 0.62; // 下雨時會不會撐傘
+  if (n.weapon) E.setHeld(n.h, n.weapon);
+  n.h.g.position.set(n.x, n.y, n.z); n.h.g.rotation.y = n.yaw;
+  scene.add(n.h.g); G.npcs.push(n);
+  return n;
+};
+E.removeNPC = function (n) { scene.remove(n.h.g); MD.freeHuman(n.h); const i = G.npcs.indexOf(n); if (i >= 0) G.npcs.splice(i, 1); n.removed = true; };
+/* 個性：膽小、熱血、愛看熱鬧、親切、暴躁、淡定。同一件事每種人反應不一樣 */
+const TRAITS = { abei: ['grumpy', 'friendly', 'nosy', 'chill'], ayi: ['friendly', 'nosy', 'nosy', 'timid'], student: ['timid', 'nosy', 'chill', 'friendly'], office: ['timid', 'grumpy', 'chill'], tough: ['brave', 'grumpy', 'brave', 'chill'], tourist: ['friendly', 'timid', 'nosy'], delivery: ['chill', 'grumpy', 'brave'], ama: ['friendly', 'nosy', 'timid'] };
+const SAY = {
+  bump: { timid: ['啊、對不起對不起！', '嚇我一跳……'], grumpy: ['欸！走路不看路喔！', '撞三小啦！'], brave: ['欸，小心一點。', '你是沒長眼睛喔？'], friendly: ['哎唷，沒事吧？', '小心一點啦～'], nosy: ['哎唷喂！', '你趕時間喔？'], chill: ['喔。', '沒事沒事。'] },
+  stare: { timid: ['你…你要幹嘛？', '我、我身上沒錢喔。'], grumpy: ['看三小？', '有事嗎？一直站我旁邊。'], brave: ['有事？', '想怎樣直接講。'], friendly: ['你好啊，需要幫忙嗎？', '嗨～在找路嗎？'], nosy: ['欸你哪裡人？', '你也是來逛的喔？'], chill: ['嗯？', '……'] },
+  armed: { timid: ['他、他手上有東西！', '不要過來！'], grumpy: ['拿那個想嚇誰？', '神經病喔。'], brave: ['把東西收起來喔。', '你敢動手試試看。'], friendly: ['年輕人，不要衝動啦。', '有話好好講嘛。'], nosy: ['哇，他拿那個要幹嘛？', '欸欸欸快看。'], chill: ['……我什麼都沒看到。', '跟我沒關係。'] },
+  gun: ['有槍！！', '快跑啊！', '救命！他有槍！', '不要開槍！'],
+  sprint: ['跑那麼快趕投胎喔。', '欸！借過也不講一聲。', '後面有鬼在追喔？', '年輕人體力真好。'],
+  car: ['開車不長眼喔！！', '夭壽喔！會不會開車！', '人行道是給你開的嗎！', '差點被你撞死！'],
+  horn: ['按什麼按啦！', '吵死了！', '好啦好啦我走！'],
+  fight: { timid: ['不要打了啦……', '好可怕！'], grumpy: ['要打去別的地方打！'], brave: ['住手！欺負人算什麼！', '欸！你夠了喔！'], friendly: ['不要打架啦！', '快叫警察！'], nosy: ['打起來了打起來了！', '快拍快拍，上傳爆料公社！'], chill: ['嘖嘖，又在打架。'] },
+  body: ['有人倒在地上！！', '快叫救護車！', '天啊……死人了？', '我不敢看……'],
+  wanted: ['就是他！警察在找的人！', '那個人是通緝犯！', '警察先生！他在這裡！'],
+  hi: ['嗨！又是你～', '欸，剛剛那個年輕人。', '今天也辛苦了喔。'],
+  avoid: ['……離我遠一點。', '又是你？別過來。', '我不想跟你講話。'],
+  swing: ['發什麼神經？', '你在跟空氣打架喔？', '這人怪怪的……'],
+  ouch: ['啊！', '好痛！', '救命啊！', '你幹嘛打我！'],
+  welcome: ['歡迎光臨～', '裡面請，慢慢看。', '人客來坐喔！'],
+  tres: ['你誰啊？怎麼跑進我家！', '欸欸欸！出去出去！', '夭壽！有人闖進來！'],
+  tres2: ['再不走我報警了！', '我已經在打 110 了！'],
+};
+const CHAT = [['晚餐吃什麼？', '夜市那攤雞排啦。'], ['你昨天有看那齣嗎？', '有啊，結局超扯。'], ['最近菜價漲好多。', '對啊，薪水都沒漲。'], ['等一下要不要去喝飲料？', '好啊，我要半糖少冰。'], ['聽說站前又要蓋大樓。', '房價只會更貴啦。'], ['我老闆今天又發神經。', '辭職啦，哈哈。'], ['你機車停哪？', '就騎樓那邊啊。'], ['下雨天最討厭了。', '還好我有帶傘。'], ['那家新開的拉麵好吃嗎？', '普通啦，排隊排半小時。'], ['週末要不要去石門水庫？', '好啊，吃活魚。'], ['欸你有沒有零錢？', '沒有，我都用手機付。'], ['最近治安好像不太好。', '晚上少出門啦。'], ['我媽叫我去相親。', '哈哈哈那你要去嗎？'], ['捷運到底什麼時候通車？', '問了十年了啦。'], ['這個月電費嚇死人。', '冷氣不要開整天啊。'], ['我阿嬤說這附近以前都是田。', '現在連停車位都找不到。']];
+const tl = (n, k) => { const s = SAY[k]; return U.pick(Array.isArray(s) ? s : (s[n.trait] || s.chill)); };
+E.say = function (n, text, sec) { n.say = text; n.sayT = G.t + (sec || 2.6); };
+const cdOK = (n, k, sec) => { if (G.t - (n.aw[k] === undefined ? -99 : n.aw[k]) < sec) return false; n.aw[k] = G.t; return true; };
+function mkCiv(o) {
+  const ps = U.pick(PERSONAS), look = E.randLook();
+  if (ps.look) { const ov = ps.look(); for (const k in ov) if (ov[k] !== undefined) look[k] = ov[k]; }
+  return E.spawnNPC(Object.assign({ type: 'civ', persona: ps, name: U.pick(ps.names), look, trait: U.pick(TRAITS[ps.id] || ['chill']) }, o));
+}
+/* 生成路人：約三成結伴同行（兩三個人並肩走、邊走邊聊），一成多是站在路邊圍一圈聊天的 */
+E.spawnCiv = function (far) {
+  const n = mkCiv(); placeLane(n, far); n.y = W.groundY(n.x, n.z);
+  const r = Math.random();
+  if (r < 0.32) {
+    const k = r < 0.1 ? 2 : 1; n.group = true; n.gabT = U.rand(2, 8); n.speed = Math.min(n.speed, 1.5);
+    for (let i = 1; i <= k; i++) mkCiv({ leader: n, state: 'follow', slot: i, x: n.x + U.rand(-0.6, 0.6), z: n.z + U.rand(-0.6, 0.6), yaw: n.yaw, y: n.y });
+  } else if (r < 0.45) {
+    if (n.pw) { const w = n.pw, q = W.edgePt(w.e, w.s, w.side * (walkOff(w.e) + 0.9) * (w.fwd ? 1 : -1)); if (!W.hitsSolid(q.x, q.z, 1.2)) { n.x = q.x; n.z = q.z; } }
+    const c = { x: n.x, z: n.z }, T = U.rand(25, 70), k = Math.random() < 0.35 ? 3 : 2;
+    for (let i = 0; i < k; i++) {
+      const m = i === 0 ? n : mkCiv({ leader: n, slot: i }), a = i / k * TAU + 0.5;
+      m.state = 'chat'; m.circle = c; m.chatT = T; m.gabT = U.rand(1, 7); m.x = c.x + Math.cos(a) * 0.72; m.z = c.z + Math.sin(a) * 0.72; m.y = n.y; m.yaw = Math.atan2(c.x - m.x, c.z - m.z);
+    }
+  }
+  return n;
+};
+/* 目擊者報警：先跑開一段距離，再拿出手機打 110；電話講完之前被打倒、被嚇到舉手，就報不成 */
+const CALL1 = ['喂？110 嗎？', '喂，警察局嗎？我要報案！', '喂喂？警察先生嗎？'];
+const CALLK = { hit: ['這裡有人在打人！', '有人在街上打架！'], kill: ['有人被打死了！', '快來！有人倒在地上不動了！'], gun: ['有人開槍！好多聲！', '這裡有人在開槍啦！'], rob: ['有人在搶劫！', '我被搶了！'], car: ['有人在搶車！', '我的車被搶了！'],
+  boom: ['有車子爆炸了！', '剛剛很大一聲爆炸！'], trespass: ['有陌生人闖進我家！'], body: ['這裡有人倒在地上，好像死了！'], carhit: ['有人開車撞人！', '有車子撞到人了！'], steal: ['有人在偷東西！'] };
+const DIRN = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+E.dirName = (dx, dz) => DIRN[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
+function callTick(n, dP, dt) {
+  const r = n.report, inc = r.inc, s = n.state, p = G.player;
+  if (inc.done) { n.report = null; if (s === 'call') { n.state = 'return'; n.rt = null; } return; }         // 別人已經報了
+  if (s === 'hands' || (s === 'down' && r.started) || n.air) { E.cancelCall(n, r.started ? '（手機掉到地上）' : null); return; }
+  if (s === 'fight' || s === 'down' || s === 'talk' || s === 'call') return;
+  r.ft += dt; if (r.started) r.t += dt * 0.6;                                                                 // 邊跑邊講
+  if (n.indoor) { n.state = 'call'; return; }                                                              // 店員躲在櫃台後面直接打
+  if (s !== 'flee' && dP < 9) { n.state = 'flee'; n.fleeT = 3.5; n.fx = p.x; n.fz = p.z; return; }
+  if ((dP > 11 || r.ft > 4.5) && dP > 4.5) n.state = 'call';
+}
+E.cancelCall = function (n, line) {
+  const r = n.report; if (!r) return; n.report = null; r.inc.callers--;
+  if (line) E.say(n, line, 2);
+  if (r.started && r.inc.callers <= 0 && !r.inc.done && U.dist(n.x, n.z, G.player.x, G.player.z) < 40) UI.sub('目擊者沒能報警。', 2.2);
+  if (n.state === 'call') { n.state = 'flee'; n.fleeT = 5; n.fx = G.player.x; n.fz = G.player.z; }
+};
+/* 一群人輪流講一句、另一個人接話 */
+function gab(n, dP, dt) {
+  n.gabT -= dt; if (n.gabT > 0) return;
+  n.gabT = U.rand(6, 13); if (dP > 30) return;
+  const mates = G.npcs.filter(m => m !== n && m.hp > 0 && (m.leader === n || (n.leader && (m === n.leader || m.leader === n.leader))) && (m.state === 'follow' || m.state === 'chat' || m.state === 'walk'));
+  if (!mates.length) return;
+  const o = U.pick(mates), pr = E.chatPair ? E.chatPair(n, o) : U.pick(CHAT); E.say(n, pr[0], 2.6); o.reply = { text: pr[1], t: G.t + 2.5 };
+}
+/* 察覺：路人會注意玩家在做什麼，並依個性反應 */
+function aware(n, dP) {
+  const p = G.player, pv = p.veh, ps = pv ? Math.abs(pv.speed) : p.speed, t = n.trait || 'chill';
+  const face = (sec, st) => { if (n.state === 'follow' || n.state === 'chat') { n.lookT = G.t + sec; return; } n.prevS = n.state === 'react' ? n.prevS : n.state; n.state = st || 'react'; n.reactT = sec; };
+  const flee = sec => { n.state = 'flee'; n.fleeT = sec; n.fx = p.x; n.fz = p.z; };
+  if (n.reply && G.t > n.reply.t) { E.say(n, n.reply.text, 2.4); n.reply = null; }
+  if (p.dead) return;
+  if (n.room && n.room.type === 'home') { // 住戶：有人闖進家裡
+    if (p.room === n.room) {
+      n.tres = (n.tres || 0) + 0.3;
+      if (cdOK(n, 'tres', 8)) { E.say(n, tl(n, n.tres > 5 ? 'tres2' : 'tres'), 3); face(3); }
+      if (n.tres > 8 && cdOK(n, 'call', 40)) { if (t === 'brave' || t === 'grumpy') { n.state = 'fight'; n.aggr = true; E.say(n, '給我出去！！', 2.5); } else { if (!n.report) { G.crime(2, n.x, n.z, { kind: 'trespass', caller: n }); UI.sub('住戶拿起電話要報警了！', 3); } } }
+    } else n.tres = Math.max(0, (n.tres || 0) - 0.1);
+    return;
+  }
+  if (n.keeper) { if (p.room === n.room && cdOK(n, 'welcome', 25)) { E.say(n, tl(n, 'welcome'), 2.5); n.waveT = G.t + 1.2; } if (dP > 6) return; }
+  if (pv) { // 車子衝著人來（尤其開上人行道）
+    if (dP < 7 && ps > 4) {
+      const fx = Math.sin(pv.yaw) * Math.sign(pv.speed), fz = Math.cos(pv.yaw) * Math.sign(pv.speed), dx = n.x - pv.x, dz = n.z - pv.z;
+      if ((dx * fx + dz * fz) / (dP || 1) > 0.75 && !W.onRoad(n.x, n.z) && cdOK(n, 'car', 4)) { E.say(n, tl(n, 'car'), 2.6); n.mood--; flee(2.2); }
+    }
+    return;
+  }
+  const armed = p.cur !== 'fist', gun = armed && !WEAPONS[p.cur].melee;
+  if (p.wanted >= 2 && dP < 14 && p.seen !== false && cdOK(n, 'wanted', 20) && Math.random() < 0.5) { E.say(n, tl(n, 'wanted'), 3); if (t === 'brave') face(3); else if (t === 'nosy') face(4, 'watch'); else flee(6); return; }
+  if (gun && dP < 9 && cdOK(n, 'gun', 12)) { E.say(n, tl(n, 'gun'), 2.2); if (n.indoor) n.cowerT = G.t + 5; else if (t === 'brave') face(3); else flee(7); return; }
+  if (armed && !gun && dP < 5.5 && cdOK(n, 'armed', 14)) { E.say(n, tl(n, 'armed'), 2.8); if (t === 'timid') flee(5); else face(2.5, t === 'nosy' ? 'watch' : 'react'); return; }
+  if (dP < 0.85 && ps > 0.5 && cdOK(n, 'bump', 3.5)) { // 被撞到
+    E.say(n, tl(n, 'bump'), 2.4); n.hitT = 0.7; n.x += (n.x - p.x) / (dP || 1) * 0.25; n.z += (n.z - p.z) / (dP || 1) * 0.25; n.mood -= ps > 5 ? 1 : 0.4;
+    if (t === 'grumpy' || t === 'brave') { face(2.2); if (n.mood <= -3 && n.persona && n.persona.react === 'fight') { n.state = 'fight'; n.aggr = true; E.say(n, '你是在找碴嗎！', 2.5); } } else n.lookT = G.t + 2;
+    return;
+  }
+  if (dP < 2.4 && (p.clean === undefined ? 100 : p.clean) < 25 && cdOK(n, 'smell', 25)) { E.say(n, U.pick(['（捏鼻子）什麼味道……', '你多久沒洗澡了？', '好臭喔……', '哇，這味道……']), 2.6); n.lookT = G.t + 2; n.mood -= 0.3; if (t === 'timid' || t === 'friendly' || t === 'nosy') flee(2.5); return; }
+  if (dP < 1.7 && ps < 0.5) { n.nearT += 0.3; if (n.nearT > 3.2 && cdOK(n, 'stare', 14)) { E.say(n, tl(n, 'stare'), 3); face(3); if (t === 'timid' && n.nearT > 8) flee(4); } } else n.nearT = Math.max(0, n.nearT - 0.3);
+  if (ps > 6 && dP < 2.6 && cdOK(n, 'sprint', 18) && Math.random() < 0.4) { E.say(n, tl(n, 'sprint'), 2.6); n.lookT = G.t + 2; return; }
+  if (dP < 5 && dP > 1.5 && n.mood >= 1 && cdOK(n, 'hi', 40)) { E.say(n, tl(n, 'hi'), 2.6); n.waveT = G.t + 1.6; n.lookT = G.t + 2.5; return; }                                 // 記得你對他好
+  if (dP < 4 && n.mood <= -2 && cdOK(n, 'avoid', 30)) { E.say(n, tl(n, 'avoid'), 2.6); if (t === 'timid' || t === 'friendly' || t === 'nosy') flee(3); else n.lookT = G.t + 2.5; return; } // 也記得你對他壞
+  if (dP < 16 && cdOK(n, 'scan', 2)) for (const b of G.npcs) { // 發現有人倒在地上
+    if (b.hp > 0 || b.found || Math.abs(b.x - n.x) > 10 || Math.abs(b.z - n.z) > 10) continue;
+    b.found = true; E.say(n, tl(n, 'body'), 3); n.wx = b.x; n.wz = b.z;
+    if (t === 'timid') { n.state = 'flee'; n.fleeT = 6; n.fx = b.x; n.fz = b.z; } else { face(6, 'watch'); if (t !== 'chill' && U.dist(p.x, p.z, b.x, b.z) < 12) G.crime(0.5, b.x, b.z, { kind: 'body', caller: n }); }
+    break;
+  }
+}
+/* 玩家做了某件引人注意的事（對空揮拳、按喇叭…） */
+E.notice = function (kind, x, z, r) {
+  for (const n of G.npcs) {
+    if (n.type !== 'civ' || n.hp <= 0 || n.air || n.mission) continue;
+    if (Math.abs(n.x - x) > r || Math.abs(n.z - z) > r || !cdOK(n, kind, 8)) continue;
+    if (Math.random() < 0.6) { E.say(n, tl(n, kind), 2.5); n.lookT = G.t + 2.5; if (kind === 'swing' && n.trait === 'timid') { n.state = 'flee'; n.fleeT = 3; n.fx = x; n.fz = z; } }
+  }
+};
+/* 店員、住戶、店裡的客人：玩家走近才生成，走遠就收掉 */
+const KEEP = {
+  grocery: { names: ['雜貨店老闆', '老闆娘'], lines: ['要買什麼自己拿，算你便宜。', '今天雞蛋又缺貨了。', '發票要不要？'], nice: '謝謝光臨，再來喔！', mean: '不買東西就出去啦！' },
+  eatery: { names: ['麵店老闆', '小吃店阿姨'], lines: ['內用還是外帶？', '今天的滷肉滷得特別入味喔。', '加麵不加價啦。'], nice: '呷飽再來！', mean: '嫌東嫌西，不要吃啦！' },
+  clothes: { names: ['服飾店店員'], lines: ['這件是新款，可以試穿喔。', '全館五折，買到賺到。', '你穿這個顏色一定好看。'], nice: '謝謝～歡迎再來。', mean: '不買不要亂摸好嗎。' },
+  scooter: { names: ['機車行老闆', '黑手師傅'], lines: ['機油該換了喔。', '煞車皮磨到沒了才來？', '這台我看一下，等等。'], nice: '騎車小心啦。', mean: '嫌貴去別家修啦！' },
+  pharmacy: { names: ['藥師'], lines: ['哪裡不舒服？', '這個一天三次，飯後吃。', '口罩買一送一。'], nice: '保重身體喔。', mean: '請你出去，不要影響其他客人。' },
+  drinks: { names: ['飲料店店員'], lines: ['你好～今天想喝什麼？', '甜度冰塊？', '集點卡有帶嗎？'], nice: '謝謝～飲料請搖一搖。', mean: '後面還有客人，不點請讓一下。' },
+  hotel: { names: ['旅館櫃台', '櫃台小姐', '老闆娘'], lines: ['休息還是住宿？', '熱水二十四小時都有。', '身分證借我登記一下。'], nice: '祝你好眠～', mean: '不住就別擋在櫃台前面。' },
+  lottery: { names: ['彩券行老闆娘', '彩券行老闆'], lines: ['今天頭獎累積好幾億喔！', '刮刮樂新的一批剛到。', '要不要包牌？'], nice: '祝你中大獎！', mean: '不買就不要擋著。' },
+  netcafe: { names: ['網咖櫃台', '網咖店員'], lines: ['開機嗎？一小時三十。', '包夜比較划算喔。', '泡麵要加蛋嗎？'], nice: '玩得開心～', mean: '不開機就出去啦。' },
+  laundry: { names: ['洗衣店阿姨'], lines: ['投幣式的，自己洗喔。', '烘衣要另外算。', '下雨天大家都來烘衣服。'], nice: '衣服記得拿走喔。', mean: '這裡不是讓你閒晃的。' },
+  cvs: { names: ['超商店員', '大夜班店員', '店長'], lines: ['歡迎光臨～', '需要袋子嗎？', '集點卡要不要？', '咖啡第二杯半價喔。'], nice: '謝謝光臨，歡迎再來～', mean: '不買東西不要一直站在這裡。' },
+  breakfast: { names: ['早餐店阿姨', '老闆娘', '早餐店老闆'], lines: ['帥哥要吃什麼？', '蛋餅要加起司嗎？', '奶茶大杯中杯？', '美女早安～'], nice: '慢走喔～', mean: '後面還有人在排隊啦。' },
+  lobby: { names: ['管理員', '保全伯伯', '管理員阿姨'], lines: ['你找哪一戶？', '包裹放這裡就好。', '訪客要登記喔。', '電梯在後面。'], nice: '慢走～', mean: '你不是住戶吧？不要亂晃。' },
+  shop: { names: ['店員', '老闆', '老闆娘'], lines: ['歡迎參觀，有需要再叫我。', '這個是今天剛到的貨。', '可以算你便宜一點啦。'], nice: '謝謝光臨～', mean: '不買不要一直摸好嗎。' },
+  home: { names: ['住戶', '屋主'], lines: ['你到底是誰？', '我家不是觀光景點！', '門沒關不代表可以進來好嗎。'], nice: '……好啦，沒事就快出去。', mean: '你再不走試試看！' },
+};
+for (const k in KEEP) { KEEP[k].id = k; KEEP[k].react = 'flee'; }
+/* 營業時間（24 小時制，[開, 關)，關門時間可以超過 24） */
+E.HOURS = { stall: [7, 22], nstall: [17, 26], shop: [10, 22], cvs: [0, 24], breakfast: [5, 13], lobby: [0, 24], grocery: [7, 23], eatery: [6, 22], clothes: [11, 22], scooter: [9, 20], pharmacy: [8, 22], drinks: [9, 23], lottery: [9, 22], hotel: [0, 24], netcafe: [0, 24], laundry: [0, 24], home: [0, 24], food: [16, 25], hardware: [8, 20], cloth: [11, 22], claw: [10, 26] };
+E.isOpen = function (type, h) { const o = E.HOURS[type]; if (!o) return true; h = h === undefined ? G.clock : h; return (h >= o[0] && h < o[1]) || (h + 24 >= o[0] && h + 24 < o[1]); };
+function roomTick() {
+  const p = G.player;
+  const OPEN = E.isOpen;
+  for (const r of W.rooms) {
+    if (r.mine) continue;                                                       // 你租的房間沒有別人
+    const d = Math.abs(r.x - p.x) + Math.abs(r.z - p.z), open = OPEN(r.type);
+    if (!open && r.npc && !r.npc.removed && p.room !== r && !r.npc.h.g.visible) { E.removeNPC(r.npc); r.npc = null; if (r.cust && !r.cust.removed) E.removeNPC(r.cust); r.cust = null; continue; } // 打烊回家了
+    if (!open && !r.npc) continue;
+    if (r.npc && (r.npc.removed || r.npc.hp <= 0 || (U.dist(r.npc.x, r.npc.z, r.x, r.z) > 9 && r.npc.state !== 'talk'))) { if (!r.npc.removed) { r.npc.indoor = false; r.npc.temp = true; r.npc.room = null; } r.npc = null; r.cd = G.t + 90; }
+    if (d < 75 && !r.npc && G.t > (r.cd || 0)) {
+      const ps = KEEP[r.type], look = E.randLook(); look.carry = null; look.bag = null; if (r.type === 'eatery' || r.type === 'drinks') { look.top = 'apron'; look.inner = U.pick([0xfff3d6, 0xe84393, 0x2e7d5a]); }
+      r.npc = E.spawnNPC({ type: 'civ', persona: ps, name: r.type === 'home' ? U.pick(ps.names) : U.pick(ps.names), look, x: r.kx, z: r.kz, yaw: r.kyaw, homeYaw: r.kyaw, state: 'idle', indoor: true, keeper: r.type !== 'home', room: r, umb: false, trait: U.pick(r.type === 'home' ? ['timid', 'grumpy', 'brave', 'friendly'] : ['friendly', 'chill', 'grumpy', 'nosy']) });
+      if (r.type !== 'home' && Math.random() < 0.45) { const c = mkCiv({ x: r.x + U.rand(-0.8, 0.8), z: r.z + U.rand(-0.8, 0.8), yaw: U.rand(0, 6), state: 'idle', indoor: true, room: r, umb: false, cust: true }); c.homeYaw = c.yaw; r.cust = c; }
+    } else if (d > 105 && r.npc) { if (!r.npc.removed) E.removeNPC(r.npc); r.npc = null; if (r.cust && !r.cust.removed) E.removeNPC(r.cust); r.cust = null; }
+  }
+}
+E.bubbles = function () { // 把路人講的話畫成頭上的對話泡泡
+  const cam = G.camera; if (!cam || typeof document === 'undefined') return;
+  let els = E._bub;
+  if (!els) { const box = document.createElement('div'); box.id = 'bubbles'; document.body.appendChild(box); els = E._bub = []; for (let i = 0; i < 6; i++) { const d = document.createElement('div'); d.className = 'bubble ui'; d.style.display = 'none'; box.appendChild(d); els.push(d); } E._bv = new THREE.Vector3(); }
+  let k = 0; const p = G.player, v = E._bv, W2 = window.innerWidth, H2 = window.innerHeight;
+  if (!G.busy && !G.paused || G.simBubbles) for (const n of G.npcs) {
+    if (k >= 6) break;
+    if (!(n.sayT > G.t) || n.hp <= 0 || !n.h.g.visible) continue;
+    const dx = n.x - p.x, dz = n.z - p.z; if (dx * dx + dz * dz > 700) continue;
+    v.set(n.x, n.y + 2.02 * (n.h.look.scale || 1), n.z).project(cam); if (v.z > 1 || Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) continue;
+    const el = els[k++]; if (el._t !== n.say) { el.textContent = n.say; el._t = n.say; }
+    el.style.left = ((v.x + 1) / 2 * W2).toFixed(0) + 'px'; el.style.top = ((1 - v.y) / 2 * H2).toFixed(0) + 'px'; el.style.display = 'block';
+  }
+  for (; k < 6; k++) if (els[k].style.display !== 'none') els[k].style.display = 'none';
+};
+const COP_LOOK = () => ({ shirt: 0x1b2a4a, pants: 0x141c33, skin: U.pick(SKIN), hair: 0x141414, hairStyle: 'short', hat: 'pcap', hatColor: 0x1b2a4a, top: 'long', bottom: 'pants', shoes: 'leather', cop: true, female: Math.random() < 0.2 });
+E.spawnPatrolCop = function (far) {
+  const n = E.spawnNPC({ type: 'cop', persona: COP_PERSONA, name: '巡邏員警', weapon: 'pistol', hp: 110, look: COP_LOOK(), patrol: true });
+  placeLane(n, far === undefined ? 0 : far); n.y = W.groundY(n.x, n.z);
+  return n;
+};
+E.spawnCop = function (x, z, swat) {
+  const look = swat ? { shirt: 0x15181c, pants: 0x15181c, skin: U.pick(SKIN), hair: 0x141414, hairStyle: 'buzz', hat: 'cap', hatColor: 0x15181c, top: 'vest', inner: 0x0c0c0c, glasses: 'sun', shoes: 'leather', cop: true, build: 1.1 } : COP_LOOK();
+  return E.spawnNPC({ type: 'cop', persona: COP_PERSONA, name: swat ? '霹靂小組' : '員警', x, z, hp: swat ? 170 : 110, weapon: swat ? 'smg' : 'pistol', state: 'fight', temp: true, look, cd: U.rand(0.6, 1.2) });
+};
+
+function moveTo(n, tx, tz, sp, dt) {
+  const dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
+  if (d < 0.05) return 0;
+  const ux = dx / d, uz = dz / d;
+  n.x += ux * sp * dt; n.z += uz * sp * dt;
+  const hit = W.collide(n, 0.35);
+  if (hit) { // 沿牆滑動，偶爾換邊避免卡死
+    if (!n.side) n.side = Math.random() < 0.5 ? 1 : -1;
+    if (Math.random() < dt * 0.4) n.side = -n.side;
+    n.x += -hit.z * n.side * sp * dt * 0.9; n.z += hit.x * n.side * sp * dt * 0.9; W.collide(n, 0.35);
+  }
+  n.yaw = U.angLerp(n.yaw, Math.atan2(ux, uz), 10 * dt);
+  return sp;
+}
+/* 追逐／前往某點：直線走得到就直走，被擋住就用 A* 繞路 */
+function chase(n, tx, tz, sp, dt) {
+  n.pT = (n.pT || 0) - dt;
+  if (n.pT <= 0) {
+    n.pT = 0.7 + Math.random() * 0.5;
+    if (W.segHit(n.x, n.z, tx, tz, true)) { n.path = W.findPath(n.x, n.z, tx, tz, 5000); n.pi = 1; if (!n.path) n.pT = 2.2; } else n.path = null;
+  }
+  if (n.path) {
+    while (n.pi < n.path.length - 1 && U.dist(n.x, n.z, n.path[n.pi][0], n.path[n.pi][1]) < 1.4) n.pi++;
+    if (n.pi < n.path.length) return moveTo(n, n.path[n.pi][0], n.path[n.pi][1], sp, dt);
+  }
+  return moveTo(n, tx, tz, sp, dt);
+}
+function npcShoot(n, d) {
+  const p = G.player, w = n.weapon;
+  n.cd = w === 'smg' ? U.rand(0.12, 0.3) : w === 'shotgun' ? U.rand(1.1, 1.8) : U.rand(0.7, 1.4);
+  Sfx.shot(w, Sfx.vol(n.x, n.z));
+  const ps = p.veh ? Math.abs(p.veh.speed) : p.speed;
+  const chance = U.clamp(0.72 - d / 55 - (ps > 5 ? 0.2 : 0) - (p.veh ? 0.1 : 0), 0.08, 0.7);
+  const mx = n.x + Math.sin(n.yaw) * 0.5, mz = n.z + Math.cos(n.yaw) * 0.5, my = n.y + 1.35;
+  FX.part(mx, my, mz, 'spark', 2, 1.5);
+  if (Math.random() < chance) {
+    FX.tracer(mx, my, mz, p.x, p.y + 1.1, p.z);
+    const dmg = w === 'smg' ? 6 : w === 'shotgun' ? (d < 12 ? 20 : 8) : 9;
+    if (p.veh) E.damageVeh(p.veh, dmg * 0.6, false);
+    G.hurtPlayer(dmg, n);
+  } else FX.tracer(mx, my, mz, p.x + U.rand(-1.6, 1.6), p.y + U.rand(0.2, 2.4), p.z + U.rand(-1.6, 1.6));
+}
+function updateNPC(n, dt) {
+  const p = G.player, h = n.h;
+  n.atkT = Math.max(0, n.atkT - dt); if (n.hitT > 0) n.hitT = Math.max(0, n.hitT - dt * 2.6);
+  if (n.air) { // 被撞飛 / 炸飛
+    n.x += n.vx * dt; n.z += n.vz * dt; n.y += n.vy * dt; n.vy -= 20 * dt; W.collide(n, 0.3);
+    const gy = W.groundY(n.x, n.z);
+    if (n.y <= gy && n.vy < 0) { n.y = gy; n.air = false; n.vx = n.vz = 0; if (n.hp > 0) { n.state = 'down'; n.downT = U.rand(1.5, 3); } }
+    if (!n.rag) { E.pose(h, { dead: true }); n.rag = true; }
+    h.g.rotation.set(-1.5, n.yaw, 0); h.g.position.set(n.x, n.y + 0.25, n.z);
+    return;
+  }
+  if (n.hp <= 0) { n.deadT += dt; if (!n.rag) { E.pose(h, { dead: true }); n.rag = true; } h.g.rotation.set(-1.57, n.yaw, 0); h.g.position.set(n.x, n.y + 0.14, n.z); return; }
+  n.rag = false;
+  const dP = U.dist(n.x, n.z, p.x, p.z);
+  let sp = 0, aim = false, hands = false;
+  if (n.report) callTick(n, dP, dt);
+  if (n.type === 'civ' && !n.mission && dP < 26) { n.awT -= dt; if (n.awT <= 0) { n.awT = 0.3; const s0 = n.state; if (s0 === 'walk' || s0 === 'idle' || s0 === 'chat' || s0 === 'follow' || s0 === 'return' || s0 === 'watch' || s0 === 'react') aware(n, dP); } }
+  switch (n.state) {
+    case 'down':
+      n.downT -= dt; E.pose(h, { dead: true }); h.g.rotation.set(-1.5, n.yaw, 0); h.g.position.set(n.x, n.y + 0.14, n.z);
+      if (n.downT <= 0) {
+        if (n.type === 'civ' && !n.aggr) { n.state = 'flee'; n.fleeT = U.rand(6, 10); n.fx = p.x; n.fz = p.z; } else n.state = 'fight';
+      }
+      return;
+    case 'idle': if (n.homeYaw !== undefined && !(n.lookT > G.t)) n.yaw = U.angLerp(n.yaw, n.homeYaw, 2 * dt); else if (n.lookT > G.t) n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 5 * dt); break;
+    case 'react': // 停下來面向玩家
+      n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 7 * dt); n.reactT -= dt;
+      if (n.reactT <= 0) n.state = n.prevS && n.prevS !== 'react' && n.prevS !== 'watch' ? n.prevS : 'walk';
+      break;
+    case 'watch': { // 保持距離圍觀（愛看熱鬧的會舉手機拍）
+      const wx = n.wx === undefined ? p.x : n.wx, wz = n.wz === undefined ? p.z : n.wz, d = U.dist(n.x, n.z, wx, wz);
+      n.yaw = U.angLerp(n.yaw, Math.atan2(wx - n.x, wz - n.z), 6 * dt);
+      if (d < 5) sp = moveTo(n, n.x + (n.x - wx) / (d || 1) * 3, n.z + (n.z - wz) / (d || 1) * 3, 2.2, dt), n.yaw = Math.atan2(wx - n.x, wz - n.z);
+      n.reactT -= dt; if (n.reactT <= 0) { n.state = 'return'; n.rt = null; n.wx = undefined; }
+      break;
+    }
+    case 'follow': { // 跟著同伴並肩走
+      const L = n.leader;
+      if (!L || L.removed || L.hp <= 0) { n.leader = null; n.state = 'return'; n.rt = null; break; }
+      if (L.state === 'flee' || L.state === 'fight' || L.air) { n.state = 'flee'; n.fleeT = 6; n.fx = L.fx === undefined ? p.x : L.fx; n.fz = L.fz === undefined ? p.z : L.fz; break; }
+      if (L.state === 'chat') { n.state = 'chat'; n.circle = L.circle; n.chatT = L.chatT; break; }
+      const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), sd = n.slot === 1 ? (L.sideS || (L.sideS = Math.random() < 0.5 ? 1 : -1)) : -(L.sideS || 1), bk = n.slot === 1 ? 0.1 : 0.75, lat = n.slot === 1 ? 0.8 : 0.35;
+      const tx = L.x - fz * sd * lat - fx * bk, tz = L.z + fx * sd * lat - fz * bk, dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
+      if (d > 14) { n.x = tx; n.z = tz; }
+      else if (d > 0.12) { sp = Math.min(d > 1.2 ? 2.6 : L.speed + 0.25, d * 4); n.x += dx / d * sp * dt; n.z += dz / d * sp * dt; n.yaw = U.angLerp(n.yaw, d > 0.5 ? Math.atan2(dx, dz) : L.yaw, 7 * dt); }
+      else n.yaw = U.angLerp(n.yaw, (L.pause > 0 || L.state !== 'walk') ? Math.atan2(L.x - n.x, L.z - n.z) : L.yaw, 5 * dt);
+      break;
+    }
+    case 'chat': { // 站著圍一圈聊天
+      const c = n.circle || n; n.yaw = U.angLerp(n.yaw, n.lookT > G.t ? Math.atan2(p.x - n.x, p.z - n.z) : Math.atan2(c.x - n.x, c.z - n.z), 5 * dt);
+      gab(n, dP, dt); n.chatT -= dt;
+      if (n.chatT <= 0) { if (n.leader) n.state = 'follow'; else { n.state = 'return'; n.rt = null; n.group = true; n.gabT = 4; } }
+      break;
+    }
+    case 'call': { // 講電話報警
+      const r = n.report; if (!r) { n.state = 'return'; n.rt = null; break; }
+      if (!n.indoor && dP < 4.5) { n.state = 'flee'; n.fleeT = 3; n.fx = p.x; n.fz = p.z; break; }
+      n.yaw = U.angLerp(n.yaw, Math.atan2(r.inc.x - n.x, r.inc.z - n.z) + 1.9, 3 * dt);
+      if (!r.started) { r.started = true; E.say(n, U.pick(CALL1), 2.4); n.feel = 'anxious'; }
+      r.t += dt;
+      if (r.t > r.need * 0.33 && !r.s2) { r.s2 = true; E.say(n, U.pick(CALLK[r.inc.kind] || CALLK.hit), 2.8); }
+      if (r.t > r.need * 0.66 && !r.s3) { r.s3 = true; E.say(n, Math.random() < 0.5 ? '在' + W.areaName(r.inc.x, r.inc.z) + '這邊，你們快點來！' : '他往' + E.dirName(p.x - n.x, p.z - n.z) + '邊去了！', 2.8); }
+      if (r.t >= r.need) { n.report = null; r.inc.callers--; G.report(r.inc, n); E.say(n, U.pick(['警察說馬上派人過來。', '好，我在這邊等。', '……他們說會盡快到。']), 2.4); n.wx = r.inc.x; n.wz = r.inc.z; n.reactT = 8; n.prevS = 'walk'; n.state = n.trait === 'nosy' || n.trait === 'brave' ? 'watch' : 'return'; n.rt = null; }
+      break;
+    }
+    case 'talk':
+      n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 8 * dt);
+      if (!G.busy) n.state = n.prev || 'walk';
+      break;
+    case 'hands':
+      hands = true; n.handT -= dt; n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 8 * dt);
+      if (n.handT <= 0 || dP > 16) { n.state = 'flee'; n.fleeT = 8; n.fx = p.x; n.fz = p.z; }
+      break;
+    case 'walk': {
+      if (n.group) gab(n, dP, dt);
+      if (n.pause > 0) { n.pause -= dt; break; }
+      if (!n.pw) { n.state = 'return'; n.rt = null; break; }
+      const w = n.pw; sp = n.speed; w.s += (w.fwd ? 1 : -1) * sp * dt;
+      if (w.s > w.e.len) { w.s = w.e.len; nextWalk(n); } else if (w.s < 0) { w.s = 0; nextWalk(n); }
+      const q = W.edgePt(w.e, w.s + (w.fwd ? 1.2 : -1.2), w.side * walkOff(w.e) * (w.fwd ? 1 : -1));
+      moveTo(n, q.x, q.z, sp, dt);
+      if (U.dist(n.x, n.z, q.x, q.z) > 6) { n.state = 'return'; n.rt = null; }                                   // 被擋住走偏了
+      if (Math.random() < dt * 0.02) n.pause = U.rand(2, 6);
+      break;
+    }
+    case 'flee': {
+      n.fleeT -= dt;
+      const dx = n.x - n.fx, dz = n.z - n.fz, d = Math.hypot(dx, dz) || 1;
+      sp = moveTo(n, n.x + dx / d * 10, n.z + dz / d * 10, n.fast || 5.2, dt);
+      if (n.fleeT <= 0) { n.state = 'return'; n.rt = null; }
+      break;
+    }
+    case 'return': { // 回到最近的人行道
+      if (!n.rt) {
+        const ne = W.nearestEdge(n.x, n.z, 80); n.rtT = 0;
+        if (!ne) { n.rt = { x: n.x, z: n.z }; n.pw = null; }
+        else { const side = ((n.x - ne.x) * -W.edgePt(ne.e, ne.s, 0).dz + (n.z - ne.z) * W.edgePt(ne.e, ne.s, 0).dx) >= 0 ? 1 : -1; n.pw = { e: ne.e, s: ne.s, fwd: true, side }; const q = walkPt(n); n.rt = { x: q.x, z: q.z }; }
+      }
+      if (U.dist(n.x, n.z, n.rt.x, n.rt.z) < 1.2) { if (n.pw) { n.pw.fwd = Math.random() < 0.5; n.pw.side = n.pw.fwd ? n.pw.side : -n.pw.side; } n.state = 'walk'; n.rt = null; break; }
+      sp = chase(n, n.rt.x, n.rt.z, 1.7, dt);
+      n.rtT += dt;
+      if (n.rtT > 14) { if (dP > 60) { placeLane(n, 60); n.state = 'walk'; n.rt = null; } else { n.rt = null; } }
+      break;
+    }
+    case 'fight': {
+      const isCop = n.type === 'cop';
+      if (p.dead || (isCop && p.wanted === 0)) { n.state = 'return'; n.rt = null; n.aggr = false; break; }
+      n.losT -= dt; if (n.losT <= 0) { n.losT = 0.3; n.sees = dP < 60 && !W.segHit(n.x, n.z, p.x, p.z); }
+      let tx = p.x, tz = p.z, dT = dP;
+      if (isCop && !n.sees) { // 沒看到人：往最後目擊地點搜索
+        const ls = p.lastSeen || p;
+        n.spT = (n.spT || 0) - dt;
+        if (!n.sp || n.spT <= 0 || U.dist(n.x, n.z, n.sp.x, n.sp.z) < 2) { n.sp = { x: ls.x + U.rand(-18, 18), z: ls.z + U.rand(-18, 18) }; n.spT = 6; }
+        tx = n.sp.x; tz = n.sp.z; dT = 99;
+      }
+      const wd = n.weapon ? WEAPONS[n.weapon] : null, gun = wd && !wd.melee;
+      const arrest = isCop && p.wanted <= 1;
+      if (n.type === 'civ' && n.hp < 30) { n.state = 'flee'; n.fleeT = 8; n.fx = p.x; n.fz = p.z; n.aggr = false; break; }
+      if (gun && !arrest && n.sees && dP < 34) {
+        aim = true; n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 10 * dt);
+        n.cd -= dt; if (n.cd <= 0) npcShoot(n, dP);
+        if (dP > 16) { const y = n.yaw; sp = chase(n, tx, tz, 2.4, dt); n.yaw = y; }
+      } else if (dT > 1.5) {
+        sp = chase(n, tx, tz, isCop ? 5.4 : n.type === 'gang' ? 4.9 : 4.5, dt);
+      } else {
+        n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 10 * dt);
+        if (arrest) { if (!p.veh || Math.abs(p.veh.speed) < 2.5) p.bustT += dt * 1.6; }
+        else {
+          n.cd -= dt;
+          if (n.cd <= 0) { n.cd = U.rand(0.9, 1.5); n.atkKind = U.pick(['jab', 'cross', 'cross', 'kick']); n.atkDur = n.atkKind === 'kick' ? 0.74 : n.atkKind === 'jab' ? 0.42 : 0.6; n.atkT = n.atkDur; Sfx.punch(0.8); G.hurtPlayer(wd && wd.melee ? wd.dmg * 0.45 : U.rand(4, 8), n); }
+        }
+      }
+      if (!isCop && dP > 90) { n.state = 'return'; n.rt = null; n.aggr = false; }
+      break;
+    }
+  }
+  n.y = W.groundY(n.x, n.z);
+  n.phase += dt * sp * 2.3;
+  const st = n.state, still = sp === 0, calm = st === 'walk' || st === 'idle' || st === 'chat' || st === 'follow' || st === 'return';
+  const umb = n.umb && G.rain > 0.25 && sp < 3 && calm && st !== 'call';
+  let look = 0; if (n.lookT > G.t || (calm && dP < 4.5 && !n.indoor) || st === 'talk') { look = Math.atan2(p.x - n.x, p.z - n.z) - n.yaw; while (look > Math.PI) look -= TAU; while (look < -Math.PI) look += TAU; if (Math.abs(look) > 1.9) look = 0; }
+  E.pose(h, { phase: n.phase, spd: sp, amp: sp > 0 ? (sp > 3 ? 1 : 0.5) : 0, attack: n.atkT / (n.atkDur || 0.3), kind: (n.weapon === 'bat' || n.weapon === 'knife') ? 'swing' : (n.atkKind || 'cross'), aim, hands, umbrella: umb, hit: n.hitT, habit: st === 'idle' || st === 'chat' || st === 'watch' || st === 'react',
+    talk: still && (n.sayT > G.t || st === 'talk'), phone: calm && !n.keeper && n.look && n.look.carry === 'phone' && (still || h.seed > 4) && !(n.sayT > G.t), film: st === 'watch' && n.trait === 'nosy', call: st === 'call' || (!!n.report && n.report.started && st === 'flee'), wave: n.waveT > G.t ? 1 : 0, cower: n.cowerT > G.t, look });
+  h.g.rotation.set(0, n.yaw, 0); h.g.position.set(n.x, n.y, n.z);
+}
+function killNPC(n, by) {
+  n.hp = 0; n.deadT = 0; n.state = 'dead'; n.aggr = false;
+  const amt = n.type === 'gang' ? U.randi(120, 400) : n.type === 'cop' ? U.randi(40, 120) : U.randi(20, 180);
+  if (!n.noDrop) E.spawnPickup('money', n.x + U.rand(-0.6, 0.6), n.z + U.rand(-0.6, 0.6), { amount: amt, ttl: 45 });
+  if (n.weapon && !WEAPONS[n.weapon].melee && Math.random() < 0.7)
+    E.spawnPickup('weapon', n.x + U.rand(-0.8, 0.8), n.z + U.rand(-0.8, 0.8), { id: n.weapon, ammo: n.weapon === 'smg' ? 40 : n.weapon === 'shotgun' ? 8 : 16, ttl: 60 });
+  E.setHeld(n.h, null);
+  if (G.missions && G.missions.onKill) G.missions.onKill(n, by);
+}
+/* 傷害 NPC。by='player' 時會依目擊者決定是否被通緝 */
+E.hurtNPC = function (n, dmg, by, kind, dirx, dirz) {
+  const p = G.player;
+  if (n.hp <= 0) return;
+  if (n.type === 'giver') {
+    if (by === 'player' && G.t - (n.sayT || -9) > 3) { n.sayT = G.t; UI.sub(n.name + '：欸欸欸！不要鬧啦！', 2); }
+    return;
+  }
+  n.hp -= dmg; n.hitT = 1; n.mood = -5; n.leader = null; if (n.hp > 0 && by === 'player' && Math.random() < 0.7) E.say(n, tl(n, 'ouch'), 1.8);
+  FX.part(n.x, n.y + 1.1, n.z, 'blood', kind === 'gun' ? 5 : 3, 2);
+  if (kind !== 'car' && dirx !== undefined && !n.air) { n.x += dirx * 0.35; n.z += dirz * 0.35; }
+  if (n.hp <= 0) killNPC(n, by);
+  else if (!n.air) {
+    if (n.type === 'civ') {
+      const tough = n.persona && n.persona.react === 'fight';
+      if (by === 'player' && (n.aggr || (tough && kind !== 'gun' && kind !== 'car'))) {
+        n.state = 'fight'; n.aggr = true;
+        if (tough && !n.weapon && Math.random() < 0.35) { n.weapon = 'knife'; E.setHeld(n.h, 'knife'); UI.sub(n.name + '：（掏出西瓜刀）你死定了！', 2); }
+      } else { n.state = 'flee'; n.fleeT = U.rand(6, 10); n.fx = p.x; n.fz = p.z; }
+    } else if (by === 'player') n.state = 'fight';
+  }
+  if (by === 'player') {
+    const ck = n.hp <= 0 ? 'kill' : kind === 'gun' ? 'gun' : kind === 'car' ? 'carhit' : 'hit';
+    if (n.type === 'civ') G.crime(n.hp <= 0 ? 4 : 1, n.x, n.z, { kind: ck, caller: n.hp > 0 ? n : null });
+    else if (n.type === 'cop') G.crime(n.hp <= 0 ? 10 : 4, n.x, n.z, { alarm: true, kind: ck });
+    E.panic(n.x, n.z, 16, n);
+  }
+};
+/* 附近路人驚慌逃跑 */
+E.panic = function (x, z, r, except, kind) {
+  kind = kind || (r >= 30 ? 'gun' : 'hit');
+  for (const n of G.npcs) {
+    if (n === except || n.type !== 'civ' || n.hp <= 0 || n.air || n.mission || n.aggr) continue;
+    const s = n.state; if (s !== 'walk' && s !== 'talk' && s !== 'return' && s !== 'idle' && s !== 'chat' && s !== 'follow' && s !== 'react' && s !== 'watch') continue;
+    const d = U.dist(n.x, n.z, x, z); if (d >= r) continue;
+    n.feel = 'anxious';
+    const t = n.trait || 'timid', flee = () => { n.state = 'flee'; n.fleeT = U.rand(5, 9); n.fx = x; n.fz = z; };
+    if (n.indoor) { if (kind !== 'gun' && W.roomAt(x, z) !== n.room) continue; n.cowerT = G.t + 6; if (cdOK(n, 'pan', 5)) E.say(n, kind === 'gun' ? tl(n, 'gun') : '不要打壞我的店啦！', 2.4); continue; }
+    if (kind === 'gun') { if (cdOK(n, 'pan', 5) && Math.random() < 0.4) E.say(n, tl(n, 'gun'), 2); flee(); continue; }
+    if (cdOK(n, 'pan', 5) && Math.random() < 0.7) E.say(n, tl(n, 'fight'), 2.6);
+    if (t === 'nosy' || (t === 'chill' && d > 7)) { n.wx = x; n.wz = z; n.prevS = 'walk'; n.state = 'watch'; n.reactT = U.rand(6, 11); }   // 圍觀、拍照
+    else if (t === 'brave' && d < 11 && Math.random() < 0.5) { n.state = 'fight'; n.aggr = true; n.cd = 0.6; }                                // 見義勇為
+    else flee();
+  }
+};
+function provoke(n) {
+  const p = G.player; if (n.hp <= 0 || n.removed) return;
+  if (n.persona.react === 'cop') { G.crime(1, n.x, n.z, { alarm: true }); n.state = 'fight'; return; }
+  if (n.persona.react === 'fight') {
+    n.state = 'fight'; n.aggr = true; n.cd = 0.4;
+    for (const m of G.npcs) if (m !== n && m.type === 'civ' && m.hp > 0 && m.state === 'walk' && m.persona && m.persona.react === 'fight' && U.dist(m.x, m.z, n.x, n.z) < 18) { m.state = 'fight'; m.aggr = true; }
+  } else { n.state = 'flee'; n.fleeT = 6; n.fx = p.x; n.fz = p.z; }
+}
+function robNPC(n) {
+  if (n.hp <= 0 || n.removed) return;
+  if (n.persona.react === 'cop') { UI.sub('員警：搶警察？你膽子不小！', 2.5); G.crime(5, n.x, n.z, { alarm: true }); n.state = 'fight'; return; }
+  if (n.persona.react === 'fight' && Math.random() < 0.6) { // 受害者反抗
+    n.weapon = 'knife'; E.setHeld(n.h, 'knife'); n.state = 'fight'; n.aggr = true; n.cd = 0.5;
+    G.crime(2, n.x, n.z, { kind: 'rob' }); UI.sub(n.name + '：想搶我？你找死！', 2.5); return;
+  }
+  E.spawnPickup('money', n.x + Math.sin(n.yaw) * 0.9, n.z + Math.cos(n.yaw) * 0.9, { amount: U.randi(60, 420), ttl: 40 });
+  n.state = 'hands'; n.handT = 2.5; n.robbed = true; n.feel = 'anxious';
+  G.crime(3, n.x, n.z, { kind: 'rob', caller: n });
+  UI.sub(n.name + '：不、不要傷害我！錢都給你！', 2.5);
+}
+E.robNPC = robNPC; E.provoke = provoke;
+/* 用槍指著路人：對方舉手投降 */
+E.intimidate = function (n) {
+  if (n.type !== 'civ' || n.hp <= 0 || n.air || n.mission || n.aggr) return false;
+  if (n.state !== 'walk' && n.state !== 'return' && n.state !== 'idle' && n.state !== 'chat' && n.state !== 'follow' && n.state !== 'react' && n.state !== 'watch') return false;
+  n.state = 'hands'; n.handT = 3; n.mood = -5; n.feel = 'anxious';
+  G.crime(1, n.x, n.z, { kind: 'gun', caller: n });
+  if (G.t - (E.intT || -9) > 3) { E.intT = G.t; UI.sub(n.name + '：不要開槍！', 1.8); }
+  return true;
+};
+E.talkTo = function (n) {
+  const p = G.player, ps = n.persona; if (!ps) return;
+  n.prev = n.state === 'talk' ? 'walk' : (n.state === 'react' || n.state === 'watch') ? 'walk' : n.state; n.state = 'talk';
+  const armed = p.cur !== 'fist' && p.cur !== 'bat', t = n.trait || 'chill';
+  const NICE = { timid: '喔…你好。', grumpy: '嗯，好啦好啦。', brave: '唷，你好。', friendly: '你好你好！吃飽沒？', nosy: '你好啊～你住附近嗎？', chill: '嗨。' };
+  const PRAISE = { timid: '真、真的嗎？謝謝……', grumpy: '少來，無事獻殷勤。', brave: '哈，算你有眼光。', friendly: '哎唷，你嘴巴真甜！', nosy: '真的假的？你再多說一點！', chill: '喔，謝啦。' };
+  const BEG = { timid: '我、我只有這些……（給你 $20）', grumpy: '有手有腳，自己去賺！', brave: '男子漢大丈夫，跟人伸手？', friendly: '來，這 $30 拿去買便當。', nosy: '你是怎麼了？被騙錢喔？', chill: '沒零錢。' };
+  const choices = [
+    { text: '打招呼', fn: () => { n.mood += 1; n.waveT = G.t + 1.5; UI.dialog({ name: n.name, lines: [n.mood >= 2 ? ps.nice : NICE[t]] }); } },
+    { text: '閒聊', fn: () => { const pr = U.pick(CHAT); n.mood += 0.5; UI.dialog({ name: n.name, lines: [U.pick(ps.lines), '（你：' + pr[0] + '）', pr[1]] }); } },
+    { text: '稱讚對方', fn: () => { n.mood += t === 'grumpy' ? 0 : 1.5; UI.dialog({ name: n.name, lines: [PRAISE[t]] }); } },
+    { text: '借點錢', fn: () => { const give = t === 'timid' ? 20 : t === 'friendly' ? 30 : 0; if (give && !n.begged) { n.begged = true; p.money += give; Sfx.cash(); } else n.mood -= 0.5; UI.dialog({ name: n.name, lines: [n.begged && !give ? '剛剛不是給過了？' : BEG[t]] }); } },
+    { text: '嗆聲', fn: () => { n.mood -= 3; UI.dialog({ name: n.name, lines: [ps.mean], onEnd: () => provoke(n) }); } },
+  ];
+  if (n.keeper && G.roomMenu) choices.unshift({ text: '買東西', fn: () => G.roomMenu(n.room, n) });
+  if (armed) choices.push({ text: '搶劫（亮出' + WEAPONS[p.cur].name + '）', fn: () => robNPC(n) });
+  choices.push({ text: '離開' });
+  UI.dialog({ name: n.name + (n.mood <= -2 ? '（對你沒好感）' : n.mood >= 2 ? '（跟你很熟）' : ''), lines: [n.mood <= -2 ? U.pick(SAY.avoid) : U.pick(ps.lines)], choices });
+};
+
+/* ================= 車輛 ================= */
+const VSPEC = {
+  sedan:   { len: 4.5,  wid: 1.8,  max: 36, acc: 11, turn: 2.1,  hp: 100, r: 1.12, name: '轎車' },
+  hatch:   { len: 4.0,  wid: 1.76, max: 34, acc: 11, turn: 2.25, hp: 95,  r: 1.08, name: '掀背車' },
+  suv:     { len: 4.65, wid: 1.92, max: 35, acc: 10, turn: 2.0,  hp: 125, r: 1.18, name: '休旅車' },
+  van:     { len: 4.7,  wid: 1.8,  max: 30, acc: 9,  turn: 1.95, hp: 120, r: 1.14, name: '廂型車' },
+  taxi:    { len: 4.5,  wid: 1.8,  max: 36, acc: 11, turn: 2.1,  hp: 100, r: 1.12, name: '計程車' },
+  police:  { len: 4.5,  wid: 1.8,  max: 43, acc: 15, turn: 2.2,  hp: 150, r: 1.12, name: '警車' },
+  truck:   { len: 4.7,  wid: 1.72, max: 27, acc: 8,  turn: 1.9,  hp: 140, r: 1.1,  name: '小發財貨車' },
+  sports:  { len: 4.4,  wid: 1.92, max: 54, acc: 19, turn: 2.3,  hp: 95,  r: 1.16, name: '跑車' },
+  scooter: { len: 1.85, wid: 0.7,  max: 27, acc: 13, turn: 2.9,  hp: 55,  r: 0.55, name: '機車' },
+};
+E.VSPEC = VSPEC;
+const CCOL = [0xe6e8ea, 0xa9adb3, 0x1c1c1e, 0x2b4c7e, 0x8b1e1e, 0x4a5a3a, 0xc9b28a, 0x5a6470, 0x3a2a22];
+const SCOL = [0xd8342a, 0x2f7fd0, 0xf1c40f, 0xecf0f1, 0x2ecc71, 0x34495e, 0xff8fb1, 0x1c1c1e, 0x8e44ad];
+const LIGHT_GEO = () => E._lg || (E._lg = new THREE.BoxGeometry(0.44, 0.08, 0.26));
+E.spawnVehicle = function (type, x, z, yaw, o) {
+  o = o || {}; const spec = VSPEC[type];
+  const color = o.color !== undefined ? o.color : type === 'taxi' ? 0xf2c40f : type === 'police' ? 0xf4f4f4 : type === 'truck' ? 0x2a5fa8 : type === 'scooter' ? U.pick(SCOL) : type === 'sports' ? U.pick([0xc0182a, 0xf39c12, 0x1abc9c, 0xf4f4f4]) : U.pick(CCOL);
+  const gopt = { cargo: type === 'truck' ? U.randi(0, 3) : 0, box: o.box };
+  const g = new THREE.Mesh(MD.vehGeo(type, color, gopt), G.mat.pbr); g.castShadow = true; g.rotation.order = 'YXZ';
+  const v = {
+    type, spec, x, z, y: W.groundY(x, z), yaw, vdir: yaw, speed: 0, steer: 0, hp: spec.hp,
+    fuel: o.fuel !== undefined ? o.fuel : U.rand(0.45, 1), color, g, driver: null, ai: null,
+    police: type === 'police', dead: false, burn: 0, inp: null, wreckT: 0, home: o.home || null, gopt, spin: 0,
+  };
+  if (MD.vehInfo(type).glass) { const gl = new THREE.Mesh(MD.glassGeo(type), G.mat.glass); gl.renderOrder = 2; g.add(gl); v.glass = gl; }
+  if (type === 'police') {
+    const r = new THREE.Mesh(LIGHT_GEO(), new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false })), bl = new THREE.Mesh(LIGHT_GEO(), new THREE.MeshBasicMaterial({ color: 0x2a5cff, toneMapped: false }));
+    const ry = MD.vehInfo(type).roof + 0.09; r.position.set(0.37, ry, -0.2); bl.position.set(-0.37, ry, -0.2); r.visible = bl.visible = false; g.add(r); g.add(bl); v.lights = [r, bl];
+  }
+  g.position.set(x, v.y, z); g.rotation.y = yaw; scene.add(g); G.vehicles.push(v);
+  return v;
+};
+E.removeVeh = function (v) {
+  if (G.player.veh === v) return false;
+  if (v.rider) { MD.freeHuman(v.rider); v.rider = null; }
+  scene.remove(v.g); const i = G.vehicles.indexOf(v); if (i >= 0) G.vehicles.splice(i, 1); v.removed = true;
+  if (v.home && !v.noRespawn) E.respawnQ.push({ spot: v.home, type: v.homeType || v.type, t: G.t + 60 });
+  return true;
+};
+E.recolor = function (v, color) { v.color = color; v.lodCur = 0; v.g.geometry = MD.vehGeo(v.type, color, v.gopt); };
+/* 駕駛座上的人：null=沒人、數字=路人、'c'=員警、'p色碼'=玩家 */
+E.setDriver = function (v, kind) {
+  v.drvCur = kind;
+  if (kind === null || kind === undefined) { if (v.drv) v.drv.visible = false; return; }
+  const geo = MD.driverGeo(v.type, kind);
+  if (!v.drv) { v.drv = new THREE.Mesh(geo, G.mat.pbr); v.g.add(v.drv); } else v.drv.geometry = geo;
+  v.drv.visible = true;
+};
+function addRider(v) {
+  const look = E.randLook(); look.hat = null; look.helmetColor = U.pick([0x222222, 0xe8e8e8, 0xc0392b, 0x2980b9, 0xf1c40f, 0xff8fb1]);
+  if (v.gopt.box !== undefined) { look.top = 'vest'; look.inner = v.gopt.box; look.bag = null; }
+  const h = E.makeHuman(look); h.g.position.set(0, MD.SEAT.y, MD.SEAT.z); E.pose(h, { sit: true, helmet: true }); v.g.add(h.g); v.rider = h;
+}
+/* 駕駛被拉下車：多數人逃跑，少數人會反抗 */
+E.ejectDriver = function (v) {
+  const p = G.player; let look = null;
+  if (v.rider) { look = v.rider.look; v.g.remove(v.rider.g); MD.freeHuman(v.rider); v.rider = null; }
+  else if (typeof v.drvKind === 'number') { // 下車的人要跟駕駛座上看到的那個人長得一樣
+    const d = MD.DRV[v.drvKind % 5];
+    look = Object.assign(E.randLook(), { female: false, face: 0, shirt: d[0], hair: d[1], skin: MD.SKIN[v.drvKind % 4], hairStyle: 'short', top: 'tee', bottom: 'pants', hat: null, logo: null, mask: false, glasses: 'sun' });
+  }
+  v.drvKind = undefined;
+  const ps = U.pick(PERSONAS);
+  const side = v.spec.wid / 2 + 0.9, x = v.x + Math.cos(v.yaw) * side, z = v.z - Math.sin(v.yaw) * side;
+  const n = E.spawnNPC({ type: 'civ', persona: ps, name: U.pick(ps.names), look: look || E.randLook(), x, z, temp: true, state: 'flee', fleeT: 10, fx: v.x, fz: v.z, trait: U.pick(TRAITS[ps.id] || ['chill']) });
+  if (ps.react === 'fight' && Math.random() < 0.6) { n.state = 'fight'; n.aggr = true; UI.sub(n.name + '：敢搶我的車？給我下來！', 2.5); }
+  else UI.sub('駕駛：' + U.pick(['搶劫啊！！', '我的車！！', '救命喔！有人搶車！']), 2.2);
+  W.collide(n, 0.35);
+  return n;
+};
+
+const ZERO = { thr: 0, st: 0, hb: false };
+function staticCollide(v) {
+  const s = v.spec, sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
+  const offs = v.type === 'scooter' ? [0] : [s.len * 0.28, -s.len * 0.28];
+  let hn = null;
+  for (const off of offs) {
+    const q = { x: v.x + sn * off, z: v.z + cs * off }, n = W.collide(q, s.r);
+    if (n) { v.x = q.x - sn * off; v.z = q.z - cs * off; hn = n; }
+  }
+  if (hn) {
+    const vx = Math.sin(v.vdir) * v.speed, vz = Math.cos(v.vdir) * v.speed, vn = vx * hn.x + vz * hn.z;
+    if (vn < 0) {
+      const imp = -vn, sp = Math.abs(v.speed);
+      if (imp > 7) {
+        E.damageVeh(v, (imp - 5) * 1.5, false);
+        Sfx.crash(Sfx.vol(v.x, v.z) * Math.min(1, imp / 20));
+        FX.part(v.x + sn * 2, 0.7, v.z + cs * 2, 'spark', 6, 4);
+        if (v.driver === 'player') { G.shake = Math.max(G.shake, Math.min(1, imp / 25)); if (v.type === 'scooter' && imp > 14) G.hurtPlayer((imp - 10) * 1.5, null); }
+      }
+      v.speed *= Math.max(0, 1 - (imp / (sp + 0.01)) * 0.85);
+    }
+  }
+  v.y = W.groundY(v.x, v.z);
+}
+/* 玩家／追逐警車用的街機式物理（含甩尾、油量、雨天打滑） */
+E.physDrive = function (v, thr, st, hb, dt) {
+  const s = v.spec;
+  if (v.fuel <= 0 && thr > 0) thr = 0;
+  v.steer = U.lerp(v.steer, st, Math.min(1, 8 * dt));
+  const max = s.max * (v.hp < s.hp * 0.3 ? 0.6 : 1);
+  if (thr > 0) { v.speed += (v.speed < 0 ? 28 : s.acc * Math.max(0, 1 - v.speed / max)) * dt; v.fuel = Math.max(0, v.fuel - dt * 0.0016 * (0.4 + Math.abs(v.speed) / s.max)); }
+  else if (thr < 0) { if (v.speed > 0.5) v.speed -= 26 * dt; else { v.speed -= s.acc * 0.5 * dt; if (v.speed < -9) v.speed = -9; } }
+  else v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (2 + Math.abs(v.speed) * 0.25) * dt);
+  if (hb) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), 16 * dt);
+  const tr = s.turn / (1 + Math.abs(v.speed) / 22) * (hb ? 1.5 : 1);
+  v.yaw -= v.steer * tr * U.clamp(v.speed / 5, -1, 1) * dt;
+  const wet = (G.rain || 0) > 0.3 ? 0.6 : 1;
+  v.vdir = U.angLerp(v.vdir, v.yaw, (hb ? 1.8 : v.type === 'scooter' ? 12 : 7) * wet * dt);
+  v.x += Math.sin(v.vdir) * v.speed * dt; v.z += Math.cos(v.vdir) * v.speed * dt;
+  staticCollide(v);
+};
+function blockedAhead(v) {
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), p = G.player, reach = 4 + v.speed * 0.9;
+  for (const o of G.vehicles) {
+    if (o === v) continue;
+    const dx = o.x - v.x, dz = o.z - v.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
+    const fd = dx * fx + dz * fz; if (fd <= 0 || fd > reach + o.spec.len / 2 + v.spec.len / 2) continue;
+    if (Math.abs(dx * fz - dz * fx) < (v.spec.wid + o.spec.wid) / 2 + 0.25) return (o.ai && o.ai.mode !== 'free') ? 'ai' : 'obst';
+  }
+  if (!p.veh && !p.dead) {
+    const dx = p.x - v.x, dz = p.z - v.z, fd = dx * fx + dz * fz;
+    if (fd > 0 && fd < reach + 2.5 && Math.abs(dx * fz - dz * fx) < v.spec.wid / 2 + 0.6) return 'obst';
+  }
+  for (const n of G.npcs) {
+    if (n.hp <= 0) continue;
+    const dx = n.x - v.x, dz = n.z - v.z; if (Math.abs(dx) > 20 || Math.abs(dz) > 20) continue;
+    const fd = dx * fx + dz * fz;
+    if (fd > 0 && fd < reach + 2 && Math.abs(dx * fz - dz * fx) < v.spec.wid / 2 + 0.5) return 'ped';
+  }
+  return null;
+}
+/* 車流在路網上：ai = { e 路段, fwd 方向, s 從路段 a 端算起的距離, off 往右偏的車道位置 } */
+const laneOff = (v, e) => { const sc = v.type === 'scooter'; if (e.o) return sc ? Math.max(0, e.w / 2 - 1) : 0; return sc ? Math.max(1.2, e.w / 2 - 0.9) : Math.max(1.4, Math.min(e.w / 4, 3.4)); };
+const edgeDir = (e, fromJ) => { const r = W.roads[e.ri], p = r.p; let i = e.a === fromJ ? e.i0 : e.i1, j = e.a === fromJ ? e.i0 + 1 : e.i1 - 1; const dx = p[2 * j] - p[2 * i], dz = p[2 * j + 1] - p[2 * i + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+const allowed = (e, fwd) => !(e.o === 1 && !fwd) && !(e.o === -1 && fwd);
+/* 在路段盡頭選下一段：多半直走或走大路；警車往目標方向 */
+function chooseNext(v) {
+  const ai = v.ai, jEnd = ai.fwd ? ai.e.b : ai.e.a, J = W.junctions[jEnd], inD = edgeDir(ai.e, jEnd);
+  const din = [-inD[0], -inD[1]];
+  let best = null, bs = -1e9;
+  const tg = ai.police && G.player.wanted > 0 ? (ai.sees ? G.player : (G.player.lastSeen || G.player)) : ai.goal || null;
+  for (const id of J.e || []) {
+    const o = W.edges[id]; if (o === ai.e && (J.e || []).length > 1) continue;
+    const fwd = o.a === jEnd; if (!allowed(o, fwd)) continue;
+    const d = edgeDir(o, jEnd), straight = d[0] * din[0] + d[1] * din[1];
+    let sc = straight * 1.6 + (10 - o.c) * 0.25 + Math.random() * 1.8;
+    if (tg) { const tx = tg.x - J.x, tz = tg.z - J.z, tl = Math.hypot(tx, tz) || 1; sc = (d[0] * tx + d[1] * tz) / tl * 4 + Math.random() * 0.8; }
+    if (sc > bs) { bs = sc; best = { e: o, fwd, turn: straight < 0.7 }; }
+  }
+  ai.next = best || { e: ai.e, fwd: !ai.fwd, turn: true };
+  return true;
+}
+/* 一般車流：沿車道行駛、路口轉彎減速、紅燈停、遇障礙煞車或繞過 */
+function laneDrive(v, dt) {
+  const ai = v.ai;
+  if (!ai.next) chooseNext(v);
+  let tgt = ai.cruise * (ai.e.c <= 4 ? 1.15 : ai.e.c <= 5 ? 1 : ai.e.c <= 7 ? 0.72 : 0.5);
+  const blk = blockedAhead(v);
+  if (blk && !(ai.police && blk === 'ai')) {
+    tgt = 0; ai.stuck += dt;
+    if (ai.stuck > 8) tgt = 2.5;
+    if (ai.stuck > 1.5 && !ai.honked && blk === 'obst') { Sfx.horn(Sfx.vol(v.x, v.z) * 0.8); ai.honked = true; }
+    if (ai.stuck > 2.5 && blk !== 'ai' && !(ai.dodge > 0)) ai.dodge = 7;
+  } else { ai.stuck = 0; ai.honked = false; }
+  const rem = ai.fwd ? ai.e.len - ai.s : ai.s, J = W.junctions[ai.fwd ? ai.e.b : ai.e.a];
+  if (ai.next.turn && rem < 18) tgt = Math.min(tgt, 4.5 + rem * 0.35);
+  if (J.sig && !(ai.police && G.player.wanted > 0)) { // 紅綠燈
+    const d = edgeDir(ai.e, ai.fwd ? ai.e.b : ai.e.a), lt = W.lightState(W.lightGroup(J, d[0], d[1])), ds = rem - (J.r + 4.4) - v.spec.len / 2;
+    if (lt !== 'g' && ds > -1.2 && ds < 5 + v.speed * 1.3 && (lt === 'r' || ds > 5)) { tgt = 0; ai.stuck = 0; }
+  }
+  v.speed += U.clamp(tgt - v.speed, -24 * dt, 5 * dt); if (v.speed < 0) v.speed = 0;
+  ai.s += (ai.fwd ? 1 : -1) * v.speed * dt;
+  if (ai.s > ai.e.len || ai.s < 0) { // 進入下一段
+    const over = ai.s > ai.e.len ? ai.s - ai.e.len : -ai.s, n = ai.next;
+    ai.e = n.e; ai.fwd = n.fwd; ai.s = n.fwd ? Math.min(over, n.e.len) : Math.max(0, n.e.len - over); ai.next = null; ai.dodge = 0; ai.off = laneOff(v, ai.e);
+  }
+  let off = ai.off; if (ai.dodge > 0) { ai.dodge -= dt; off -= 3.2; tgt = blk ? 1.5 : Math.min(tgt, 6); }
+  const q = W.edgePt(ai.e, ai.s, off * (ai.fwd ? 1 : -1)), k = Math.min(1, dt * (v.speed > 8 ? 5 : 7));
+  const ox = v.x, oz = v.z; v.x += (q.x - v.x) * k; v.z += (q.z - v.z) * k;
+  const mx = v.x - ox, mz = v.z - oz; if (mx * mx + mz * mz > 1e-5) v.yaw = U.angLerp(v.yaw, Math.atan2(mx, mz), Math.min(1, 9 * dt));
+  v.vdir = v.yaw; v.y = W.groundY(v.x, v.z);
+}
+/* 在某段路上放一台會跑的車 */
+function makeAIOn(type, e, fwd, s, extra) {
+  const off0 = type === 'scooter' ? 2 : 1.6, q = W.edgePt(e, s, off0 * (fwd ? 1 : -1));
+  for (const o of G.vehicles) if (Math.abs(o.x - q.x) < 9 && Math.abs(o.z - q.z) < 9) return null;
+  const yaw = Math.atan2(q.dx * (fwd ? 1 : -1), q.dz * (fwd ? 1 : -1));
+  const v = E.spawnVehicle(type, q.x, q.z, yaw, Object.assign({ fuel: U.rand(0.5, 1) }, extra || {}));
+  v.ai = { e, fwd, s, off: 0, cruise: 11, next: null, stuck: 0, mode: 'lane' }; v.ai.off = laneOff(v, e);
+  const q2 = W.edgePt(e, s, v.ai.off * (fwd ? 1 : -1)); v.x = q2.x; v.z = q2.z; v.g.position.set(v.x, v.y, v.z);
+  return v;
+}
+function randomEdgeNear(cx, cz, rMin, rMax, filter) {
+  for (let t = 0; t < 25; t++) {
+    const a = Math.random() * Math.PI * 2, d = rMin + Math.random() * (rMax - rMin), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    const ne = W.nearestEdge(x, z, 40, filter); if (!ne) continue;
+    if (U.dist(ne.x, ne.z, cx, cz) < rMin) continue;
+    return ne;
+  }
+  return null;
+}
+E.spawnTraffic = function (far) {
+  const p = G.player;
+  const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 7 && e.len > 12); if (!ne) return null;
+  const r = Math.random(), type = r < 0.42 ? 'scooter' : r < 0.6 ? 'sedan' : r < 0.69 ? 'hatch' : r < 0.77 ? 'suv' : r < 0.83 ? 'van' : r < 0.92 ? 'taxi' : r < 0.98 ? 'truck' : 'sports';
+  let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd;
+  const box = (type === 'scooter' && Math.random() < 0.22) ? U.pick([0xe91e63, 0x2ecc71, 0xf39c12]) : undefined;
+  const v = makeAIOn(type, ne.e, fwd, ne.s, { box }); if (!v) return null;
+  v.ai.cruise = type === 'scooter' ? U.rand(10, 14) : U.rand(10, 14);
+  if (type === 'scooter') addRider(v);
+  return v;
+};
+function circlesOf(v) {
+  if (v.type === 'scooter') return [{ x: v.x, z: v.z }];
+  const o = v.spec.len * 0.28, sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
+  return [{ x: v.x + sn * o, z: v.z + cs * o }, { x: v.x - sn * o, z: v.z - cs * o }];
+}
+function vehCollisions() {
+  const V = G.vehicles;
+  for (let i = 0; i < V.length; i++) {
+    const a = V[i], aLane = !!(a.ai && a.ai.mode !== 'free');
+    const aAct = a.driver === 'player' || !!a.ai || Math.abs(a.speed) > 0.3;
+    for (let j = i + 1; j < V.length; j++) {
+      const b = V[j], ddx = b.x - a.x, ddz = b.z - a.z;
+      if (Math.abs(ddx) > 7 || Math.abs(ddz) > 7) continue;
+      const bLane = !!(b.ai && b.ai.mode !== 'free');
+      if (aLane && bLane) continue;
+      const bAct = b.driver === 'player' || !!b.ai || Math.abs(b.speed) > 0.3;
+      if (!aAct && !bAct) continue;
+      let best = 0, bn = null;
+      for (const pa of circlesOf(a)) for (const pb of circlesOf(b)) {
+        const dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz), pen = a.spec.r + b.spec.r - d;
+        if (pen > best && d > 1e-4) { best = pen; bn = { x: dx / d, z: dz / d }; }
+      }
+      if (!bn) continue;
+      const mass = v => (v.dead ? 3 : 1) * (v.type === 'scooter' ? 0.25 : 1) * (v.ai && v.ai.mode !== 'free' ? 2 : 1);
+      const ma = mass(a), mb = mass(b), sa = mb / (ma + mb), sb = ma / (ma + mb);
+      a.x -= bn.x * best * sa; a.z -= bn.z * best * sa; b.x += bn.x * best * sb; b.z += bn.z * best * sb;
+      const va = { x: Math.sin(a.vdir) * a.speed, z: Math.cos(a.vdir) * a.speed }, vb = { x: Math.sin(b.vdir) * b.speed, z: Math.cos(b.vdir) * b.speed };
+      const rel = (va.x - vb.x) * bn.x + (va.z - vb.z) * bn.z;
+      if (rel > 1) {
+        if (va.x * bn.x + va.z * bn.z > 0 && !aLane) a.speed *= 1 - 0.45 * sa - 0.1;
+        if (vb.x * bn.x + vb.z * bn.z < 0 && !bLane) b.speed *= 1 - 0.45 * sb - 0.1;
+        if (rel > 3) { // 機車被撞：立刻翻倒，騎士摔出去
+          if (b.type === 'scooter' && (a.type !== 'scooter' || rel > 8)) E.knockScooter(b, bn.x, bn.z, rel, a.driver === 'player');
+          if (a.type === 'scooter' && (b.type !== 'scooter' || rel > 8)) E.knockScooter(a, -bn.x, -bn.z, rel, b.driver === 'player');
+        }
+        if (rel > 7) {
+          const byP = a.driver === 'player' || b.driver === 'player', dmg = (rel - 5) * 1.3;
+          E.damageVeh(a, dmg * (a.type === 'scooter' ? 1.5 : 1), b.driver === 'player');
+          E.damageVeh(b, dmg * (b.type === 'scooter' ? 1.5 : 1), a.driver === 'player');
+          Sfx.crash(Sfx.vol(a.x, a.z) * Math.min(1, rel / 20));
+          FX.part((a.x + b.x) / 2, 0.8, (a.z + b.z) / 2, 'spark', 8, 4);
+          if (byP) {
+            G.shake = Math.max(G.shake, Math.min(1, rel / 25));
+            const pv = a.driver === 'player' ? a : b;
+          }
+        }
+      }
+      for (const v of [a, b]) { const q = { x: v.x, z: v.z }; if (W.collide(q, v.spec.r * 0.9)) { v.x = q.x; v.z = q.z; } }
+    }
+  }
+}
+function pushOut(q, r, v) {
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), dx = q.x - v.x, dz = q.z - v.z;
+  let lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
+  const hl = v.spec.len / 2 + r, hw = v.spec.wid / 2 + r;
+  if (Math.abs(lz) >= hl || Math.abs(lx) >= hw) return false;
+  if (hw - Math.abs(lx) < hl - Math.abs(lz)) lx = (lx >= 0 ? 1 : -1) * hw; else lz = (lz >= 0 ? 1 : -1) * hl;
+  q.x = v.x + fx * lz - fz * lx; q.z = v.z + fz * lz + fx * lx;
+  return true;
+}
+E.pushOut = pushOut;
+/* 機車翻倒：車身往被撞的方向倒下滑行，騎士（路人或玩家）被甩出去 */
+E.knockScooter = function (v, dx, dz, rel, byP) {
+  if (v.dead || v.fallen) return;
+  const rx = -Math.cos(v.yaw), rz = Math.sin(v.yaw);
+  v.fallen = true; v.fallK = v.fallK || 0; v.fallSide = (dx * rx + dz * rz) >= 0 ? 1 : -1;
+  const sl = Math.min(9, rel * 0.55); v.slx = dx * sl + Math.sin(v.yaw) * v.speed * 0.5; v.slz = dz * sl + Math.cos(v.yaw) * v.speed * 0.5; v.speed = 0; v.steer = 0;
+  if (v.ai) { v.ai = null; v.derelict = true; v.cleanup = true; }
+  if (v.rider) {
+    const look = v.rider.look; v.g.remove(v.rider.g); MD.freeHuman(v.rider); v.rider = null;
+    const ps = U.pick(PERSONAS), n = E.spawnNPC({ type: 'civ', persona: ps, name: '機車騎士', look, x: v.x, z: v.z, y: 0.6, temp: true, trait: U.pick(TRAITS[ps.id] || ['chill']), umb: false });
+    n.vx = dx * (3 + rel * 0.45); n.vz = dz * (3 + rel * 0.45); n.vy = 3 + rel * 0.12; n.air = true; n.feel = 'annoyed';
+    E.hurtNPC(n, 8 + rel * 2.2, byP ? 'player' : null, 'car');
+  }
+  if (v.driver === 'player' && G.throwPlayer) G.throwPlayer(dx, dz, rel);
+  Sfx.crash(Sfx.vol(v.x, v.z)); FX.part(v.x, 0.5, v.z, 'spark', 10, 4);
+};
+function vehHitPeds(v) {
+  const sp = Math.abs(v.speed), p = G.player, byP = v.driver === 'player';
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), hl = v.spec.len / 2 + 0.3, hw = v.spec.wid / 2 + 0.3;
+  for (const n of G.npcs) {
+    if (n.air || n.hp <= 0) continue;
+    const dx = n.x - v.x, dz = n.z - v.z; if (dx * dx + dz * dz > 14) continue;
+    const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
+    if (Math.abs(lz) > hl || Math.abs(lx) > hw) continue;
+    if (sp > 3.5 && n.type !== 'giver') {
+      const sd = lx >= 0 ? 1 : -1;
+      n.vx = Math.sin(v.vdir) * v.speed * 0.8 - fz * sd * 1.5; n.vz = Math.cos(v.vdir) * v.speed * 0.8 + fx * sd * 1.5;
+      n.vy = 3 + sp * 0.16; n.air = true; n.y += 0.05;
+      E.hurtNPC(n, sp * 4.2, byP ? 'player' : null, 'car');
+      v.speed *= 0.93; Sfx.punch(Sfx.vol(n.x, n.z) * 1.4);
+      if (byP) G.shake = Math.max(G.shake, 0.3);
+    } else pushOut(n, 0.3, v);
+  }
+  if (!p.veh && !p.dead && !byP) {
+    const dx = p.x - v.x, dz = p.z - v.z;
+    if (dx * dx + dz * dz < 14) {
+      const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
+      if (Math.abs(lz) < hl && Math.abs(lx) < hw) {
+        if (sp > 4 && G.t - (p.hitT || -9) > 0.8) {
+          p.hitT = G.t; G.hurtPlayer(sp * 2.6, null);
+          p.x += Math.sin(v.vdir) * Math.sign(v.speed) * 1.5; p.z += Math.cos(v.vdir) * Math.sign(v.speed) * 1.5;
+          Sfx.punch(1); G.shake = Math.max(G.shake, 0.6); v.speed *= 0.8;
+        }
+        pushOut(p, 0.4, v);
+      }
+    }
+  }
+}
+E.damageVeh = function (v, d, byPlayer) {
+  if (v.dead) return;
+  v.hp -= d; if (byPlayer) v.blame = true;
+  if (v.hp <= 0 && v.burn <= 0) {
+    v.burn = 4.5;
+    if (v.ai) {
+      if (v.ai.police) { const c = E.spawnCop(v.x + Math.cos(v.yaw) * 1.9, v.z - Math.sin(v.yaw) * 1.9, false); W.collide(c, 0.35); }
+      else E.ejectDriver(v);
+      v.ai = null;
+    }
+  }
+};
+function explode(v) {
+  const p = G.player;
+  v.dead = true; v.burn = 0; v.speed = 0; v.hp = 0; v.wreckT = 0; v.ai = null;
+  if (v.rider) { v.g.remove(v.rider.g); MD.freeHuman(v.rider); v.rider = null; }
+  v.lodCur = 0; v.g.geometry = MD.vehGeo(v.type, 0x232325, { wreck: true, cargo: v.gopt.cargo, box: v.gopt.box });
+  if (v.glass) v.glass.visible = false; // 玻璃炸碎
+  E.setDriver(v, null);
+  if (v.lights) v.lights.forEach(l => { l.visible = false; });
+  FX.explosion(v.x, v.z);
+  // 機車油箱小，爆炸威力與範圍都比汽車小（不然一整排機車會連環爆）
+  const sm = v.type === 'scooter', R = sm ? 5 : 9, hd = sm ? 90 : 170, pd = sm ? 60 : 110, vd = sm ? 40 : 80;
+  if (p.veh === v) { G.exitVehicle(true); G.hurtPlayer(500, null); }
+  else if (!p.dead) { const d = U.dist(v.x, v.z, p.x, p.z); if (d < R) G.hurtPlayer((1 - d / R) * pd, null); }
+  for (const n of G.npcs.slice()) {
+    if (n.hp <= 0) continue;
+    const d = U.dist(v.x, v.z, n.x, n.z);
+    if (d < R) {
+      const k = 1 - d / R;
+      if (n.type !== 'giver') { n.vx = (n.x - v.x) / (d + 0.1) * 9 * k; n.vz = (n.z - v.z) / (d + 0.1) * 9 * k; n.vy = 4 + 5 * k; n.air = true; }
+      E.hurtNPC(n, k * hd, v.blame ? 'player' : null, 'car');
+    }
+  }
+  for (const o of G.vehicles) { if (o === v || o.dead) continue; const d = U.dist(v.x, v.z, o.x, o.z); if (d < R - 1) E.damageVeh(o, (1 - d / (R - 1)) * vd, v.blame); }
+  if (v.blame) G.crime(4, v.x, v.z, { loud: true, kind: 'boom' });
+  E.panic(v.x, v.z, 40);
+}
+E.explode = explode;
+function deployCops(v) {
+  const swat = G.player.wanted >= 4, side = v.spec.wid / 2 + 0.9;
+  for (const s of [-1, 1]) { const c = E.spawnCop(v.x + Math.cos(v.yaw) * s * side, v.z - Math.sin(v.yaw) * s * side, swat); W.collide(c, 0.35); }
+  v.ai = null; v.derelict = true; v.flash = true;
+}
+/* 警車：先沿路網逼近，接近後離開車道直接衝撞／包抄，最後員警下車 */
+function policeDrive(v, dt) {
+  const p = G.player, ai = v.ai;
+  if (p.wanted === 0 || p.dead) {
+    if (ai.mode === 'free') { v.ai = null; v.derelict = true; } else { ai.cruise = 11; laneDrive(v, dt); }
+    return;
+  }
+  const d = U.dist(v.x, v.z, p.x, p.z);
+  ai.losT = (ai.losT || 0) - dt;
+  if (ai.losT <= 0) { ai.losT = 0.3; ai.sees = d < 75 && !W.segHit(v.x, v.z, p.x, p.z); }
+  const tg = ai.sees ? p : (p.lastSeen || p), dT = U.dist(v.x, v.z, tg.x, tg.z);
+  if (ai.mode !== 'free') {
+    ai.cruise = 21; laneDrive(v, dt);
+    if (v.removed) return;
+    if (dT < 42 && (ai.sees || dT < 20)) { ai.mode = 'free'; ai.stuckT = 0; ai.rev = 0; }
+    else if (!ai.sees && dT < 75) { // 到了報案地點附近卻沒看到人：停車、下車徒步搜索
+      ai.nearT = (ai.nearT || 0) + dt;
+      if (ai.nearT > 3.5) deployCops(v);
+    } else ai.nearT = 0;
+    return;
+  }
+  if (d > 260) { E.removeVeh(v); return; }
+  const onFoot = !p.veh;
+  if (Math.abs(v.speed) < 9 && ((ai.sees && d < (onFoot ? 15 : 7) && (onFoot || Math.abs(p.veh.speed) < 3)) || (!ai.sees && dT < 10))) { deployCops(v); return; }
+  let thr = 1;
+  const diff = U.angDiff(v.yaw, Math.atan2(tg.x - v.x, tg.z - v.z));
+  let st = U.clamp(-diff * 2.2, -1, 1);
+  if (Math.abs(diff) > 1.3 && v.speed > 9) thr = -1;
+  if (dT < 14 && v.speed > 8) thr = -1;
+  if (ai.rev > 0) { ai.rev -= dt; thr = -1; st = -st; }
+  else if (Math.abs(v.speed) < 1.2) { ai.stuckT += dt; if (ai.stuckT > 1.4) { ai.rev = 1.3; ai.stuckT = 0; } }
+  else ai.stuckT = 0;
+  E.physDrive(v, thr, st, false, dt);
+}
+function spawnPoliceCar() {
+  // 警方只知道「最後目擊地點」：沒看到人的時候，增援是往那裡派，而不是憑空出現在玩家身邊
+  const p = G.player, tg = p.seen ? p : (p.lastSeen || p);
+  for (let t = 0; t < 6; t++) {
+    const ne = randomEdgeNear(tg.x, tg.z, 80, 150, e => e.c <= 7); if (!ne) continue;
+    if (U.dist(ne.x, ne.z, p.x, p.z) < 65) continue;
+    const d0 = W.edgePt(ne.e, ne.s, 0); let fwd = (d0.dx * (tg.x - ne.x) + d0.dz * (tg.z - ne.z)) >= 0; if (!allowed(ne.e, fwd)) fwd = !fwd;
+    const v = makeAIOn('police', ne.e, fwd, ne.s); if (!v) continue;
+    v.ai.police = true; v.ai.cruise = 21;
+    return v;
+  }
+  return null;
+}
+E.spawnPoliceCar = spawnPoliceCar;
+function updateVehicle(v, dt) {
+  if (v.fallen) { // 倒在地上：滑行、磨出火花，慢慢停下來
+    const k = Math.min(1, dt * 4); v.slx -= v.slx * k * 0.6; v.slz -= v.slz * k * 0.6;
+    v.x += v.slx * dt; v.z += v.slz * dt; const q = { x: v.x, z: v.z }; if (W.collide(q, 0.45)) { v.x = q.x; v.z = q.z; v.slx *= -0.2; v.slz *= -0.2; }
+    if (Math.hypot(v.slx, v.slz) > 1.5 && Math.random() < dt * 30) FX.part(v.x, 0.15, v.z, 'spark', 1, 1.5);
+    v.fallK = Math.min(1, (v.fallK || 0) + dt * 5); v.y = W.groundY(v.x, v.z);
+    v.g.rotation.y = v.yaw; v.g.rotation.z = v.fallSide * 1.42 * v.fallK; v.g.position.set(v.x, v.y + 0.2 * v.fallK, v.z);
+    if (v.dead) { v.wreckT += dt; return; }
+  }
+  if (v.fallen) { if (v.burn > 0) { v.burn -= dt; if (v.burn <= 0) explode(v); } return; }
+  if (v.dead) { v.wreckT += dt; if (Math.random() < dt * 3) FX.part(v.x, 1.4, v.z, 'smoke', 1, 0.5); return; }
+  if (v.burn > 0) {
+    v.burn -= dt;
+    if (Math.random() < dt * 25) FX.part(v.x + Math.sin(v.yaw) * 1.2, 1.1, v.z + Math.cos(v.yaw) * 1.2, 'fire', 1, 0.8);
+    if (Math.random() < dt * 10) FX.part(v.x, 1.6, v.z, 'smoke', 1, 0.6);
+    if (v.burn <= 0) { explode(v); return; }
+  } else if (v.hp < v.spec.hp * 0.35 && Math.random() < dt * 6) FX.part(v.x + Math.sin(v.yaw) * 1.4, 1.0, v.z + Math.cos(v.yaw) * 1.4, 'smoke', 1, 0.4);
+  if (v.driver === 'player') { const i = v.inp || ZERO; E.physDrive(v, i.thr, i.st, i.hb, dt); }
+  else if (v.ai) { if (v.ai.police) policeDrive(v, dt); else laneDrive(v, dt); }
+  else if (Math.abs(v.speed) > 0.05) E.physDrive(v, 0, 0, true, dt);
+  else v.speed = 0;
+  if (v.removed) return;
+  if (Math.abs(v.speed) > 0.4) vehHitPeds(v);
+  v.g.position.set(v.x, v.y, v.z); v.g.rotation.y = v.yaw;
+  if (v.type === 'scooter') v.g.rotation.z = v.steer * Math.min(1, Math.abs(v.speed) / 10) * 0.32;
+}
+
+/* ================= 警察系統 ================= */
+E.clearWanted = function () { const p = G.player; p.wanted = 0; p.heat = 0; p.evadeT = 0; p.seen = false; p.lastSeen = null; E.dispatched = false; };
+E.clearPolice = function () {
+  for (const n of G.npcs) if (n.report) { n.report = null; if (n.state === 'call') { n.state = 'return'; n.rt = null; } }
+  for (const v of G.vehicles.slice()) if (v.police && (v.ai || v.derelict)) E.removeVeh(v);
+  for (const n of G.npcs.slice()) if (n.type === 'cop' && n.temp) E.removeNPC(n);
+};
+E.updatePolice = function (dt) {
+  const p = G.player;
+  let seen = false, sirenD = 1e9, cars = 0, cops = 0;
+  for (const v of G.vehicles.slice()) {
+    if (!v.police || v.dead) continue;
+    const d = U.dist(v.x, v.z, p.x, p.z), act = !!(v.ai && v.ai.police && p.wanted > 0);
+    if (act) { cars++; if (d < sirenD) sirenD = d; if (v.ai.sees) seen = true; }
+    if (v.lights) { const on = act || (v.flash && p.wanted > 0), ph = Math.floor(G.t * 6) % 2; v.lights[0].visible = on && ph === 0; v.lights[1].visible = on && ph === 1; }
+    if (v.derelict && d > 130) E.removeVeh(v);
+  }
+  for (const n of G.npcs) if (n.type === 'cop' && n.hp > 0 && n.state === 'fight') { cops++; if (n.sees) seen = true; }
+  if (p.wanted > 0 && !p.dead) {
+    for (const n of G.npcs) // 附近巡邏員警加入
+      if (n.type === 'cop' && n.hp > 0 && !n.air && (n.state === 'walk' || n.state === 'return') && U.dist(n.x, n.z, p.x, p.z) < 45 && !W.segHit(n.x, n.z, p.x, p.z)) { n.state = 'fight'; n.losT = 0; }
+    p.seen = seen;
+    if (seen) { p.lastSeen = { x: p.x, z: p.z, t: G.t }; p.seenVeh = p.veh; p.evadeT = 0; }
+    else if (E.dispatched || cops > 0) { // 警察到了才開始找人；還在路上的時候不會「甩掉」
+      const ls = p.lastSeen || p, R = E.searchRadius();
+      let rate = 1;
+      const dl = U.dist(p.x, p.z, ls.x, ls.z);
+      if (dl > R) rate = 2.2;                                 // 離開搜索圈
+      else if (dl < 30) rate = 0.4;                           // 還待在案發現場附近：警察正往這裡趕，沒那麼容易沒事
+      if (p.veh && p.veh !== p.seenVeh) rate *= 1.4;          // 換了一台車
+      p.evadeT += dt * rate;
+      if (p.evadeT > E.evadeNeed()) { E.clearWanted(); UI.sub('你甩掉警察了。', 3); }
+    }
+    E.polT -= dt;
+    if (E.polT <= 0 && cars < [0, 1, 2, 2, 3, 4][p.wanted] && cops < 2 + p.wanted * 2) { E.polT = p.wanted >= 3 ? 7 : 11; if (spawnPoliceCar()) E.dispatched = true; }
+    if (cops > 0) E.dispatched = true;
+  } else p.seen = false;
+  Sfx.siren(p.wanted > 0 && sirenD < 120, 1 / (1 + sirenD / 45));
+};
+E.searchRadius = function () { return 55 + G.player.wanted * 22; };
+E.evadeNeed = function () { return 18 + 6 * G.player.wanted; };
+
+/* ================= 掉落物 ================= */
+const HALO = { money: 0x4dff88, health: 0xff5a5a, armor: 0x5ab0ff, weapon: 0xffd24d };
+E.spawnPickup = function (kind, x, z, o) {
+  const pk = Object.assign({ kind, x, z, t: U.rand(6), hidden: 0, taken: false }, o || {});
+  let geo;
+  if (kind === 'money') geo = cGeo('pk_money', b => { b.box(0, 0, 0, 0.5, 0.22, 0.28, { color: 0x3fae5a, bottom: true }); b.box(0, 0, 0, 0.14, 0.23, 0.29, { color: 0xf0f0d0, bottom: true }); });
+  else if (kind === 'health') geo = cGeo('pk_health', b => { b.box(0, 0, 0, 0.5, 0.5, 0.2, { color: 0xffffff, bottom: true }); b.box(0, 0, 0, 0.34, 0.12, 0.22, { color: 0xd22a2a, bottom: true }); b.box(0, 0, 0, 0.12, 0.34, 0.22, { color: 0xd22a2a, bottom: true }); });
+  else if (kind === 'armor') geo = cGeo('pk_armor', b => { b.box(0, 0, 0, 0.5, 0.6, 0.24, { color: 0x2a5fa8, bottom: true }); b.box(0, 0.1, 0, 0.3, 0.2, 0.26, { color: 0x1b3f78, bottom: true }); });
+  else geo = MD.weaponGeo(pk.id);
+  const g = new THREE.Group(), m = new THREE.Mesh(geo, G.mat.vc);
+  if (kind === 'weapon') { m.scale.setScalar(1.5); m.position.set(0, 0.95, 0); }
+  g.add(m);
+  const halo = new THREE.Mesh(E._hg || (E._hg = new THREE.CylinderGeometry(0.55, 0.55, 1.6, 14, 1, true)), new THREE.MeshBasicMaterial({ color: HALO[kind], transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+  g.add(halo);
+  pk.by = W.groundY(x, z) + 0.9; g.position.set(x, pk.by, z); scene.add(g); pk.g = g; G.pickups.push(pk);
+  return pk;
+};
+E.removePickup = function (pk) { scene.remove(pk.g); const i = G.pickups.indexOf(pk); if (i >= 0) G.pickups.splice(i, 1); pk.removed = true; };
+function updatePickups(dt) {
+  const p = G.player;
+  for (let i = G.pickups.length - 1; i >= 0; i--) {
+    const pk = G.pickups[i];
+    if (pk.hidden > 0) { pk.hidden -= dt; if (pk.hidden <= 0) pk.g.visible = true; continue; }
+    pk.t += dt; pk.g.rotation.y = pk.t * 1.6; pk.g.position.y = pk.by + Math.sin(pk.t * 2.2) * 0.12;
+    if (pk.ttl !== undefined) { pk.ttl -= dt; if (pk.ttl <= 0) { E.removePickup(pk); continue; } }
+    if (p.veh || p.dead || U.dist(pk.x, pk.z, p.x, p.z) > 1.4) continue;
+    if (pk.kind === 'money') { if (pk.amount > 0) { p.money += pk.amount; UI.sub('+$' + pk.amount, 1.5); } Sfx.cash(); }
+    else if (pk.kind === 'health') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 50); UI.sub('生命恢復', 1.5); Sfx.pickup(); }
+    else if (pk.kind === 'armor') { if (p.armor >= 100) continue; p.armor = 100; UI.sub('穿上防彈衣', 1.5); Sfx.pickup(); }
+    else {
+      const first = !p.weapons[pk.id]; p.weapons[pk.id] = true;
+      if (pk.ammo && p.ammo[pk.id] !== undefined) p.ammo[pk.id] += pk.ammo;
+      UI.sub('取得 ' + WEAPONS[pk.id].name + (pk.ammo ? '（+' + pk.ammo + ' 發）' : ''), 2); Sfx.pickup();
+      if (first && p.cur === 'fist') G.setWeapon(pk.id);
+    }
+    pk.taken = true;
+    if (pk.respawn) { pk.hidden = pk.respawn; pk.g.visible = false; } else E.removePickup(pk);
+  }
+}
+
+/* ================= 人口與車流管理 ================= */
+const PARKT = ['sedan', 'sedan', 'hatch', 'hatch', 'suv', 'van', 'truck', 'sedan', 'hatch', 'taxi'];
+/* 路邊停車：區塊產生時只登記停車位，玩家走近（汽車 170 公尺、機車 100 公尺內）才真的放車，走遠了沒被動過的車再收掉 */
+const PARK = E.parkSpots = [];
+W.onTile.push(T => {
+  for (const s of T.parkCars) PARK.push({ x: s.x, z: s.z, yaw: s.yaw, car: true, T, v: null });
+  for (const s of T.parkScooters) PARK.push({ x: s.x, z: s.z, yaw: s.yaw, car: false, T, v: null });
+});
+const untouched = v => !v.removed && G.player.veh !== v && !v.ai && !v.mission && !v.dead && U.dist(v.x, v.z, v.home0.x, v.home0.z) < 3;
+W.onUntile.push(T => { // 區塊卸載：沒被動過的停車一起收掉；店裡的人也收掉
+  for (let i = PARK.length - 1; i >= 0; i--) { const s = PARK[i]; if (s.T !== T) continue; if (s.v && untouched(s.v)) E.removeVeh(s.v); PARK.splice(i, 1); }
+  for (const r of T.rooms) { if (r.npc && !r.npc.removed) E.removeNPC(r.npc); if (r.cust && !r.cust.removed) E.removeNPC(r.cust); r.npc = r.cust = null; }
+});
+function parkTick(max) {
+  const p = G.player; let made = 0; max = max || 6; // 平常每次最多放 6 台（一次放太多會卡）
+  for (const s of PARK) {
+    const d = Math.abs(s.x - p.x) + Math.abs(s.z - p.z), R = s.car ? 210 : 125;
+    if (s.v) {
+      if (s.v.removed || !untouched(s.v)) { s.v = null; s.gone = true; continue; } // 被開走、撞爛的就不再補
+      if (d > R + 60 && !s.v.g.visible) { E.removeVeh(s.v); s.v = null; }
+    } else if (!s.gone && d < R && made < max) {
+      if (G.vehicles.some(o => Math.abs(o.x - s.x) < (s.car ? 4 : 0.8) && Math.abs(o.z - s.z) < (s.car ? 4 : 0.8))) continue;
+      const v = E.spawnVehicle(s.car ? PARKT[Math.floor(W.hash(Math.round(s.x * 3), Math.round(s.z * 3)) * PARKT.length)] : 'scooter', s.x, s.z, s.yaw);
+      v.home0 = { x: v.x, z: v.z }; v.parked = true; s.v = v; made++;
+    }
+  }
+}
+E.parkTick = parkTick;
+function populateLocal() {
+  for (let k = 0; k < 15; k++) parkTick(40);
+  for (let i = 0; i < E.N_TRAFFIC; i++) E.spawnTraffic(0);
+  for (let i = 0; i < E.N_CIV; i++) E.spawnCiv(0);
+  for (let i = 0; i < 9; i++) E.spawnPatrolCop(0);
+}
+/* 傳送（讀檔、坐車、重生）之後：把原地的路人、車流收掉，在新位置附近重新安排 */
+E.repopulate = function () {
+  const p = G.player;
+  for (const n of G.npcs.slice()) if (!n.mission && !n.keep && !n.indoor && !n.room && U.dist(n.x, n.z, p.x, p.z) > 150) E.removeNPC(n);
+  for (const v of G.vehicles.slice()) if (v !== p.veh && !v.mission && !v.keep && (v.ai ? !v.ai.police : true) && U.dist(v.x, v.z, p.x, p.z) > 150) E.removeVeh(v);
+  for (const s of PARK) if (s.v && s.v.removed) s.v = null;
+  let civ = 0, tr = 0; for (const n of G.npcs) if (n.type === 'civ' && !n.indoor) civ++; for (const v of G.vehicles) if (v.ai && !v.ai.police) tr++;
+  for (let k = 0; k < 15; k++) parkTick(40);
+  for (let i = tr; i < E.N_TRAFFIC; i++) E.spawnTraffic(0);
+  for (let i = civ; i < E.N_CIV; i++) E.spawnCiv(0);
+};
+E.populate = function () {
+  populateLocal();
+  if (W.placePickups) W.placePickups();
+  for (const s of (W.policePark || [])) { const v = E.spawnVehicle('police', s.x, s.z, s.yaw); v.keep = true; } // 分局門口的警車
+  for (const s of W.shops) if (!s.noMarker) s.marker = FX.marker(s.x, s.z, new THREE.Color(s.color).getHex(), s.veh ? 3.4 : 1.1, false);
+};
+function spawnerTick() {
+  const p = G.player;
+  let civ = 0, traffic = 0, patrol = 0;
+  for (const n of G.npcs.slice()) {
+    const d = U.dist(n.x, n.z, p.x, p.z);
+    if (n.hp <= 0) { if (n.deadT > 25 && !n.keep) E.removeNPC(n); continue; }
+    if (n.temp && !n.mission) {
+      const calm = n.state === 'walk' || n.state === 'return';
+      if ((calm && d > 70) || d > 130) { E.removeNPC(n); continue; }
+    }
+    if (!n.mission && !n.indoor && !n.keep && d > 240 && !n.h.g.visible) { for (const f of G.npcs.slice()) if (f.leader === n) E.removeNPC(f); E.removeNPC(n); continue; } // 離玩家太遠的人收掉
+    if (n.mission) continue;
+    if (n.type === 'civ' && !n.temp && !n.indoor) civ++;
+    if (n.type === 'cop' && n.patrol) patrol++;
+  }
+  for (const v of G.vehicles.slice()) {
+    if (v.dead) { if (v.wreckT > 45 && !v.mission) E.removeVeh(v); continue; }
+    if (v.cleanup && p.veh !== v && U.dist(v.x, v.z, p.x, p.z) > 110) { E.removeVeh(v); continue; }
+    if (v.ai && !v.ai.police && U.dist(v.x, v.z, p.x, p.z) > 280 && !v.g.visible) { E.removeVeh(v); continue; }
+    if (v.ai && !v.ai.police) traffic++;
+  }
+  // 深夜街上人車少、傍晚最熱鬧；多出來的人在看不到的地方慢慢散去
+  const hr = G.clock, popF = hr < 1 ? 0.6 : hr < 5 ? 0.3 : hr < 7 ? 0.55 : hr < 10 ? 0.85 : hr < 17 ? 0.8 : hr < 22 ? 1 : 0.75, trF = hr < 5 ? 0.4 : hr < 7 ? 0.65 : 1;
+  const cT = Math.round(E.N_CIV * popF), tT = Math.round(E.N_TRAFFIC * trF);
+  for (let k = 0; k < 3 && civ < cT; k++) { E.spawnCiv(70); civ += 2; }
+  for (let k = 0; k < 3 && traffic < tT; k++) { E.spawnTraffic(85); traffic++; }
+  if (civ > cT + 8) { let rm = 0; for (const n of G.npcs.slice()) { if (rm >= 4) break; if (n.type !== 'civ' || n.temp || n.indoor || n.mission || n.leader || n.report || n.state !== 'walk' || n.h.g.visible) continue; if (U.dist(n.x, n.z, p.x, p.z) < 60) continue; for (const f of G.npcs.slice()) if (f.leader === n) E.removeNPC(f); E.removeNPC(n); rm++; } }
+  if (traffic > tT + 4) { let rm = 0; for (const v of G.vehicles.slice()) { if (rm >= 2) break; if (!v.ai || v.ai.police || v.g.visible || U.dist(v.x, v.z, p.x, p.z) < 90) continue; E.removeVeh(v); rm++; } }
+  roomTick();
+  if (patrol < 9) E.spawnPatrolCop(90);
+  E.respawnQ.length = 0;
+  for (let i = E.respawnQ.length - 1; i >= 0; i--) {
+    const q = E.respawnQ[i]; if (G.t < q.t) continue;
+    if (U.dist(q.spot.x, q.spot.z, p.x, p.z) < 90) continue;
+    if (G.vehicles.some(o => Math.abs(o.x - q.spot.x) < 4 && Math.abs(o.z - q.spot.z) < 4)) continue;
+    const v = E.spawnVehicle(q.type, q.spot.x, q.spot.z, q.spot.yaw); v.home = q.spot; v.homeType = q.type;
+    E.respawnQ.splice(i, 1);
+  }
+}
+E.update = function (dt) {
+  const V = G.vehicles; for (let i = V.length - 1; i >= 0; i--) if (V[i]) updateVehicle(V[i], dt);
+  vehCollisions();
+  const N = G.npcs; for (let i = N.length - 1; i >= 0; i--) if (N[i]) updateNPC(N[i], dt);
+  updatePickups(dt);
+  E.updatePolice(dt);
+  E.tickT -= dt; if (E.tickT <= 0) { E.tickT = 1; spawnerTick(); }
+  E.parkT = (E.parkT || 0) - dt; if (E.parkT <= 0) { E.parkT = 0.2; parkTick(2); } // 路邊停車慢慢放，不要一次放一堆
+  // 距離裁切
+  const p = G.player, R2 = 185 * 185;
+  const HI2 = 28 * 28, LO2 = 34 * 34, pk = 'p' + p.look.shirt, PP = G.people;
+  for (const n of N) {
+    const dx = n.x - p.x, dz = n.z - p.z, d2 = dx * dx + dz * dz; let vis = d2 < 19600 && !(n.indoor && d2 > 3600);
+    // 50 公尺外、站著或走著的人改畫成合併的簡化人形（不佔繪製次數）
+    if (vis && (n.farOn ? d2 > 2025 : d2 > 2700) && n.hp > 0 && !n.air && n.state !== 'down' && !n.indoor) { n.farOn = true; if (MD.farAdd(n.x, n.y, n.z, n.yaw, n.h.look)) vis = false; } else n.farOn = false;
+    n.h.g.visible = vis;
+    if (vis && PP) PP.want(n.h, d2, n.type === 'cop' ? 'cop' : n.persona ? (n.persona.id === 'office' ? 'office' : n.persona.id === 'delivery' ? 'delivery' : (n.persona.id === 'eatery' || n.persona.id === 'drinks') ? 'cook' : null) : null);
+    if (vis) { MD.setLOD(n.h, d2 < HI2 ? 1 : d2 > LO2 ? 0 : n.h.lod); const sh = d2 < 1100; if (n.h.shOn !== sh) { n.h.shOn = sh; n.h.g.traverse(o => { if (o.isMesh) o.castShadow = sh; }); } } // 靠近才換成高精細模型；33 公尺外不投影
+  }
+  for (const v of V) {
+    const dx = v.x - p.x, dz = v.z - p.z, d2 = dx * dx + dz * dz, vis = d2 < ((v.ai || v.driver) ? 25600 : v.type === 'scooter' ? 8100 : 14400); v.g.visible = vis; // 停著的車近一點才畫
+    if (v.rider) { const rv = vis && d2 < 12100; v.rider.g.visible = rv; if (rv && PP) PP.want(v.rider, d2 + 200, null); if (rv) { MD.setLOD(v.rider, d2 < HI2 ? 1 : d2 > LO2 ? 0 : v.rider.lod); const sh = d2 < 1100; if (v.rider.shOn !== sh) { v.rider.shOn = sh; v.rider.g.traverse(o => { if (o.isMesh) o.castShadow = sh; }); } } }
+    if (vis && !v.dead) { // 遠處換簡化車殼、收起玻璃與駕駛、不投影
+      const lod = (v.lodCur ? d2 > 2500 : d2 > 3600) ? 1 : 0;
+      if (lod !== v.lodCur) { v.lodCur = lod; v.g.geometry = MD.vehGeo(v.type, v.color, Object.assign({}, v.gopt, { lod })); if (v.glass) v.glass.visible = !lod; v.g.castShadow = !lod; }
+      if (v.drv) v.drv.visible = !lod && v.drvCur !== null && v.drvCur !== undefined;
+    }
+    if (v.type !== 'scooter') {
+      let want = null;
+      if (!v.dead) { if (v.ai) { if (v.drvKind === undefined) v.drvKind = v.ai.police ? 'c' : U.randi(0, 4); want = v.drvKind; } else if (v.driver === 'player') want = pk; }
+      if (want !== v.drvCur) E.setDriver(v, want);
+    }
+  }
+  if (PP) { if (p.h.g.visible) PP.want(p.h, 0, 'player'); PP.update(dt); }
+  MD.farFlush(); MD.updateWheels(dt);
+};
+/* 射線打人／車。回傳 {t, npc, head, veh} */
+function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {
+  const mx = ox - cx, my = oy - cy, mz = oz - cz, b = mx * dx + my * dy + mz * dz, c = mx * mx + my * my + mz * mz - r * r;
+  if (c > 0 && b > 0) return -1;
+  const disc = b * b - c; if (disc < 0) return -1;
+  return -b - Math.sqrt(disc);
+}
+E.fireRay = function (ox, oy, oz, dx, dy, dz, range, minT, ignoreVeh) {
+  let hit = { t: W.rayHit(ox, oy, oz, dx, dy, dz, range, false) };
+  for (const n of G.npcs) {
+    if (n.hp <= 0) continue;
+    const ex = n.x - ox, ez = n.z - oz; if (ex * dx + ez * dz < -2) continue;
+    for (let k = 0; k < 3; k++) {
+      const t = raySphere(ox, oy, oz, dx, dy, dz, n.x, n.y + (k === 0 ? 0.5 : k === 1 ? 1.05 : 1.55), n.z, k === 2 ? 0.24 : 0.45);
+      if (t > minT && t < hit.t) hit = { t, npc: n, head: k === 2 };
+    }
+  }
+  for (const v of G.vehicles) {
+    if (v === ignoreVeh) continue;
+    for (const c of circlesOf(v)) {
+      const t = raySphere(ox, oy, oz, dx, dy, dz, c.x, v.y + 0.8, c.z, v.spec.r + 0.2);
+      if (t > minT && t < hit.t) hit = { t, veh: v };
+    }
+  }
+  return hit;
+};
+})();

@@ -1,0 +1,174 @@
+'use strict';
+/* 真人模型：Microsoft Rocketbox（MIT 授權）的人物與動作捕捉。
+   近處的人換成有骨架的真人模型，走、跑、站、講話等用動作捕捉；打鬥、瞄準、舉手這些資料庫裡沒有的動作，
+   用原本程式算出來的關節角度疊到真人骨架上。載入失敗（例如直接雙擊 index.html）時，遊戲照舊用拼裝人物。 */
+(function () {
+const PP = G.people = { ready: false, avs: {}, clips: {}, active: new Map(), pool: {}, MAX: 26, R2: 50 * 50 };
+const MEN = ['Male_Adult_01', 'Male_Adult_03', 'Male_Adult_06', 'Male_Adult_09', 'Male_Adult_12'], WOMEN = ['Female_Adult_01', 'Female_Adult_03', 'Female_Adult_06', 'Female_Adult_09', 'Female_Adult_12'];
+const ALL = MEN.concat(WOMEN, ['Business_Male_01', 'Business_Female_01', 'Police_Male_01', 'Delivery_Male_01']);
+const CLIPS = { idle: 'm_idle_neutral_01', idle2: 'm_idle_look_around_01', idle3: 'm_idle_breathe_02', idleF: 'f_idle_neutral_01', walk: 'm_walk_neutral_01', walk2: 'm_walk_stroll_01', walkF: 'f_walk_neutral_01', run: 'm_run_neutral_01', run2: 'm_run_fast_01',
+  talk: 'm_gestic_talk_neutral_01', talk2: 'm_gestic_talk_relaxed_01', listen: 'm_gestic_listen_neutral_01', phone: 'm_cell_phone_textmessage', wave: 'm_wave_01', film: 'm_take_picture', crouch: 'm_crouch_idle', angry: 'm_idle_angry_01' };
+const BN = { spine: 'Bip01_Spine1', head: 'Bip01_Head', armL: 'Bip01_L_UpperArm', armR: 'Bip01_R_UpperArm', foreL: 'Bip01_L_Forearm', foreR: 'Bip01_R_Forearm', legL: 'Bip01_L_Thigh', legR: 'Bip01_R_Thigh', shinL: 'Bip01_L_Calf', shinR: 'Bip01_R_Calf', handR: 'Bip01_R_Hand' };
+const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), QT = new THREE.Quaternion(), QA = new THREE.Quaternion(), QR = new THREE.Quaternion(), QX = new THREE.Quaternion(), QY = new THREE.Quaternion(), QZ = new THREE.Quaternion(), EU = new THREE.Euler(), V1 = new THREE.Vector3();
+
+/* ---------- 載入 ---------- */
+PP.load = function () {
+  if (!THREE.FBXLoader || !THREE.SkeletonUtils || location.protocol === 'file:') return;
+  fetch('assets/anim.json').then(r => r.json()).then(js => {
+    for (const k in CLIPS) if (js[CLIPS[k]]) { const c = PP.clips[k] = THREE.AnimationClip.parse(js[CLIPS[k]]); c.tracks = c.tracks.filter(t => t.name.indexOf('Bip01') === 0); } // 只留骨架本身的軌道
+    if (!PP.clips.idle || !PP.clips.walk) return;
+    const L = new THREE.FBXLoader(), TL = new THREE.TextureLoader(), first = PP.first || [], list = first.concat(ALL.filter(n => first.indexOf(n) < 0)); // 可選角色先載
+    const next = () => {
+      const name = list.shift(); if (!name) return;
+      L.load('assets/people/' + name + '.fbx', fbx => { try { prep(name, fbx, TL); PP.ready = true; } catch (e) { console.warn('avatar', name, e); } setTimeout(next, 30); }, undefined, () => setTimeout(next, 30));
+    };
+    next();
+  }).catch(() => {});
+};
+function prep(name, fbx, TL) {
+  let mesh = null; fbx.traverse(o => { if (o.isSkinnedMesh) mesh = o; });
+  for (const c of fbx.children.slice()) if (c.isLight || c.isCamera) fbx.remove(c); // 檔案裡附的燈不要
+  const tex = k => { const t = TL.load('assets/people/' + name + '_' + k + '.png'); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
+  mesh.material = [].concat(mesh.material).map(m => {
+    const nm = m.name || '';
+    if (/opacity/i.test(nm)) return new THREE.MeshLambertMaterial({ map: tex('opacity'), alphaTest: 0.45, side: THREE.DoubleSide });
+    return new THREE.MeshLambertMaterial({ map: tex(/head/i.test(nm) ? 'head' : 'body') });
+  });
+  mesh.frustumCulled = false; mesh.castShadow = true;
+  fbx.animations = [];
+  // 量身高、確認面向，並記下「雙手自然下垂站好」時各骨頭的方向當基準
+  const bb = new THREE.Box3().setFromObject(fbx), female = /Female/.test(name), sc = (female ? 1.63 : 1.74) / (bb.max.y - bb.min.y);
+  const mixer = new THREE.AnimationMixer(fbx); mixer.clipAction(PP.clips.idle).play(); mixer.setTime(0.01); fbx.updateMatrixWorld(true);
+  const bones = {}; for (const k in BN) bones[k] = fbx.getObjectByName(BN[k]);
+  const toe = fbx.getObjectByName('Bip01_L_Toe0'), foot = fbx.getObjectByName('Bip01_L_Foot');
+  const flip = toe.getWorldPosition(new THREE.Vector3()).z < foot.getWorldPosition(new THREE.Vector3()).z; // 臉朝 -z 的話要轉半圈
+  const ref = {}; QR.setFromAxisAngle(V1.set(0, 1, 0), flip ? Math.PI : 0);
+  for (const k in bones) { bones[k].getWorldQuaternion(Q1); ref[k] = QR.clone().multiply(Q1); }
+  const hp = bones.head.getWorldPosition(new THREE.Vector3()).multiplyScalar(sc);
+  mixer.stopAllAction(); mixer.uncacheRoot(fbx);
+  PP.avs[name] = { name, fbx, sc, flip, ref, female, headY: hp.y };
+  PP.pool[name] = [];
+}
+function make(av) {
+  const root = new THREE.Group(), inner = THREE.SkeletonUtils.clone(av.fbx);
+  inner.scale.setScalar(av.sc); inner.rotation.set(0, av.flip ? Math.PI : 0, 0); root.add(inner);
+  const bones = {}; for (const k in BN) bones[k] = inner.getObjectByName(BN[k]);
+  let mesh = null; inner.traverse(o => { if (o.isSkinnedMesh) mesh = o; });
+  const hand = new THREE.Group(), head = new THREE.Group(); root.add(hand); root.add(head);
+  return { av, root, inner, bones, mesh, hand, head, mixer: new THREE.AnimationMixer(inner), acts: {}, cur: null, wU: 0, wL: 0, wR: 0 };
+}
+/* 這個人該用哪個真人模型（決定後就固定） */
+PP.pick = function (h, hint) {
+  if (h.avFix) return PP.avs[h.avFix] ? (h.av = h.avFix) : null; // 玩家選的角色：還沒載入就先用拼裝模型
+  if (h.av && PP.avs[h.av]) return h.av;
+  const L = h.look, have = a => a.filter(n => PP.avs[n]);
+  let c = hint === 'cop' ? ['Police_Male_01'] : hint === 'office' ? [L.female ? 'Business_Female_01' : 'Business_Male_01'] : hint === 'delivery' ? ['Delivery_Male_01'] : hint === 'player' ? ['Male_Adult_12'] : null;
+  const mine = G.player && G.player.h && G.player.h !== h ? G.player.h.avFix : null; // 路人不要跟主角撞臉
+  const notMine = a => a.filter(n => n !== mine);
+  c = have(c || []); if (!c.length) c = notMine(have(L.female ? WOMEN : MEN)); if (!c.length) c = notMine(have(ALL)); if (!c.length) return null;
+  return (h.av = c[Math.floor(h.seed * 7.3) % c.length]);
+};
+function attach(h, name) {
+  const av = PP.avs[name], inst = PP.pool[name].pop() || make(av);
+  h.g.add(inst.root); h.torso.visible = false; h.legL.visible = false; h.legR.visible = false;
+  inst.cur = null; inst.wU = inst.wL = inst.wR = 0; inst.mixer.stopAllAction(); inst.acts = {};
+  PP.active.set(h, inst); h.sk = inst;
+  if (h.umb) { inst.root.add(h.umb); h.umb.position.set(-0.19, 1.24, 0.37); }
+}
+function detach(h) {
+  const inst = PP.active.get(h); if (!inst) return;
+  if (h.held && h.held.parent === inst.hand) h.foreR.add(h.held);
+  if (h.helmet.parent === inst.head) { h.head.add(h.helmet); h.helmet.position.set(0, -0.55, 0); }
+  if (h.umb && h.umb.parent === inst.root) { h.torso.add(h.umb); h.umb.position.set(-0.19, 0.317, 0.373); }
+  h.g.remove(inst.root); h.torso.visible = true; h.legL.visible = true; h.legR.visible = true;
+  PP.active.delete(h); h.sk = null; PP.pool[inst.av.name].push(inst);
+}
+PP.release = detach;
+
+/* ---------- 每格：決定誰用真人模型 ---------- */
+let wants = [];
+PP.want = function (h, d2, hint) { if (PP.ready && d2 < PP.R2 * (h.sk ? 1.15 : 1)) wants.push({ h, d2, hint }); };
+PP.update = function (dt) {
+  if (!PP.ready) { wants.length = 0; return; }
+  wants.sort((a, b) => a.d2 - b.d2);
+  const keep = new Set();
+  for (let i = 0; i < wants.length && i < PP.MAX; i++) { const w = wants[i]; if (!w.h.sk) { const nm = PP.pick(w.h, w.hint); if (!nm) continue; attach(w.h, nm); } keep.add(w.h); w.h.sk.d2 = w.d2; }
+  for (const h of Array.from(PP.active.keys())) if (!keep.has(h)) detach(h);
+  wants.length = 0;
+  PP.active.forEach((inst, h) => sync(h, inst, dt));
+};
+
+/* ---------- 每格：動作 ---------- */
+function play(inst, key, fade) {
+  if (inst.cur === key) return;
+  const clip = PP.clips[key] || PP.clips.idle; let a = inst.acts[key]; if (!a) { a = inst.acts[key] = inst.mixer.clipAction(clip); }
+  a.reset(); a.enabled = true; a.setEffectiveWeight(1); a.time = (inst.av.sc * 7 + inst.root.id) % clip.duration; a.play();
+  const p = inst.cur && inst.acts[inst.cur]; if (p) p.crossFadeTo(a, fade, false); inst.cur = key;
+}
+/* 把某根骨頭轉到「角色座標裡的目標方向」，w 是和動作捕捉混合的比例 */
+function aim(inst, k, qChar, w) {
+  const b = inst.bones[k]; if (!b || w <= 0.01) return;
+  QX.copy(qChar); // 傳進來的可能就是下面要用的暫存變數，先抄一份
+  b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(QY); inst.root.getWorldQuaternion(QZ);
+  QY.invert().multiply(QZ).multiply(QX);
+  if (w >= 0.99) b.quaternion.copy(QY); else b.quaternion.slerp(QY, w);
+}
+function sync(h, inst, dt) {
+  const o = h.po || {}, p = h.pv, av = inst.av, hs = Math.floor(h.seed) % 3;
+  // 基本動作：動作捕捉
+  const amp = o.amp || 0, spd = o.spd || (amp > 0.75 ? 7 : amp > 0 ? 1.5 : 0);
+  let key;
+  if (o.dead || o.sit || o.hands || o.aim) key = 'idle';
+  else if (spd > 5.6) key = 'run2';
+  else if (spd > 2.3) key = 'run';
+  else if (amp > 0) key = av.female ? 'walkF' : (hs === 1 ? 'walk2' : 'walk');
+  else if (o.cower) key = 'crouch';
+  else if (o.call) key = 'idle';
+  else if (o.film) key = 'film';
+  else if (o.wave > 0) key = 'wave';
+  else if (o.talk) key = hs === 1 ? 'talk2' : 'talk';
+  else if (o.phone) key = 'phone';
+  else key = av.female ? 'idleF' : (hs === 0 ? 'idle' : hs === 1 ? 'idle2' : 'idle3');
+  play(inst, key, 0.28);
+  const a = inst.acts[inst.cur]; if (a) a.timeScale = key === 'run2' ? U.clamp(spd / 5.84, 0.8, 1.5) : key === 'run' ? U.clamp(spd / 2.9, 0.8, 1.7) : key === 'walkF' ? U.clamp(spd / 1.21, 0.7, 1.7) : key === 'walk2' ? U.clamp(spd / 0.69, 0.7, 2.2) : key === 'walk' ? U.clamp(spd / 1.01, 0.7, 1.9) : 1;
+  inst.mixer.update(dt);
+  inst.mesh.castShadow = inst.d2 < 500;
+  if (!p) return;
+  // 疊加：打鬥、瞄準、舉手投降、受擊、倒地、坐著（騎機車）用程式算的關節角度
+  const atk = o.attack > 0, full = (o.dead || o.sit) ? 1 : 0, hit = (o.hit || 0) * 0.85;
+  const tU = Math.max(full, atk || o.aim || o.hands ? 1 : 0, hit), tL = Math.max(full, atk && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
+  const k = full ? 1 : 0.4; inst.wU += (tU - inst.wU) * k; inst.wL += (tL - inst.wL) * k; inst.wR += (tR - inst.wR) * 0.3;
+  const R = av.ref, wU = inst.wU, wL = inst.wL, wR = Math.max(wU, inst.wR);
+  if (wU > 0.01 || wR > 0.01) {
+    QT.setFromEuler(EU.set(p[0], p[1], p[2], 'XYZ')); aim(inst, 'spine', Q1.copy(QT).multiply(R.spine), wU * 0.9);
+    QA.copy(QT).multiply(Q1.setFromEuler(EU.set(p[4], p[5], p[6], 'XYZ'))); const qaL = QA.clone(); aim(inst, 'armL', Q1.copy(qaL).multiply(R.armL), wU);
+    aim(inst, 'foreL', Q1.copy(qaL).multiply(Q2.setFromEuler(EU.set(p[10], 0, 0))).multiply(R.foreL), wU);
+    QA.copy(QT).multiply(Q1.setFromEuler(EU.set(p[7], p[8], p[9], 'XYZ'))); const qaR = QA.clone(); aim(inst, 'armR', Q1.copy(qaR).multiply(R.armR), wR);
+    aim(inst, 'foreR', Q1.copy(qaR).multiply(Q2.setFromEuler(EU.set(p[11], 0, 0))).multiply(R.foreR), wR);
+    aim(inst, 'head', Q1.copy(QT).multiply(Q2.setFromEuler(EU.set(p[20], p[19], p[21], 'YXZ'))).multiply(R.head), wU * 0.8);
+  }
+  if (wL > 0.01) {
+    for (const s of ['L', 'R']) { const i = s === 'L' ? 12 : 13; Q3.setFromEuler(EU.set(p[i], 0, p[i + 4], 'XYZ')); const qt = Q3.clone(); aim(inst, 'leg' + s, Q1.copy(qt).multiply(R['leg' + s]), wL); aim(inst, 'shin' + s, Q1.copy(qt).multiply(Q2.setFromEuler(EU.set(p[i + 2], 0, 0))).multiply(R['shin' + s]), wL); }
+  }
+  if (wU < 0.5 && Math.abs(o.look || 0) > 0.08) { // 沒在出招時：轉頭看人
+    const b = inst.bones.head; b.parent.updateWorldMatrix(true, false); b.getWorldQuaternion(Q1); inst.root.getWorldQuaternion(Q2);
+    Q3.copy(Q2).invert().multiply(Q1); QA.setFromAxisAngle(V1.set(0, 1, 0), U.clamp(o.look, -1.2, 1.2) * 0.7).multiply(Q3); aim(inst, 'head', QA, 1 - wU);
+  }
+  // 手上拿的東西、安全帽：跟著真人骨架的前臂與頭
+  if (h.held || (h.helmet && h.helmet.visible)) inst.inner.updateMatrixWorld(true);
+  if (h.held) {
+    if (h.held.parent !== inst.hand) inst.hand.add(h.held);
+    const b = inst.bones.foreR; b.getWorldPosition(V1); inst.root.worldToLocal(V1); inst.hand.position.copy(V1);
+    b.getWorldQuaternion(Q1); inst.root.getWorldQuaternion(Q2); inst.hand.quaternion.copy(Q2).invert().multiply(Q1).multiply(Q3.copy(R.foreR).invert());
+  }
+  if (h.helmet) {
+    if (o.helmet) {
+      if (h.helmet.parent !== inst.head) { inst.head.add(h.helmet); h.helmet.position.set(0, -0.63, 0.01); }
+      const b = inst.bones.head; b.getWorldPosition(V1); inst.root.worldToLocal(V1); inst.head.position.copy(V1);
+      b.getWorldQuaternion(Q1); inst.root.getWorldQuaternion(Q2); inst.head.quaternion.copy(Q2).invert().multiply(Q1).multiply(Q3.copy(R.head).invert());
+      inst.head.visible = true;
+    } else inst.head.visible = false;
+  }
+  if (h.umb && h.umb.parent !== inst.root) { inst.root.add(h.umb); h.umb.position.set(-0.19, 1.24, 0.37); }
+}
+})();

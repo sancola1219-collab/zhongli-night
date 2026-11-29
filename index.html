@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桃園風雲：中壢之夜</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; user-select: none;
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Heiti TC", sans-serif; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .ui { position: fixed; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+  #hud { top: 14px; right: 18px; text-align: right; width: 270px; }
+  #clock { font-size: 15px; opacity: .9; letter-spacing: 1px; white-space: nowrap; }
+  #money { font-size: 30px; font-weight: 900; color: #7dff9b; line-height: 1.15; }
+  #bank { font-size: 12px; opacity: .7; margin-bottom: 4px; }
+  .bar { height: 9px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25); border-radius: 5px; margin: 4px 0 0 auto; width: 200px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; background: #ff4d4d; transition: width .15s; }
+  .bar.ar i { background: #5ab0ff; }
+  .bar.fu { width: 120px; margin: 4px 0 0 0; } .bar.fu i { background: #ffb347; }
+  #stars { font-size: 26px; letter-spacing: 3px; margin-top: 4px; color: rgba(255,255,255,.28); height: 32px; }
+  #stars.on { color: #ffe14d; } #stars.search { color: #ffe14d; animation: blink .7s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  #weapon { font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .stat { display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 11px; margin-top: 3px; opacity: .92; }
+  .bar.sm { width: 150px; height: 6px; margin: 0; } .bar.fd i { background: #ffb347; } .bar.en i { background: #b38cff; } .bar.cl i { background: #6fd3ff; }
+  .stat.low span { color: #ff6b6b; animation: blink .8s steps(2) infinite; }
+  #callhint { font-size: 14px; font-weight: 700; color: #ff9090; margin-top: 3px; } #callhint:not(:empty) { background: rgba(0,0,0,.55); padding: 3px 8px; border-radius: 6px; display: inline-block; }
+  #callhint.blink { animation: blink .7s steps(2) infinite; }
+  #tired { inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 40%, rgba(0,0,0,.85) 100%); opacity: 0; }
+  #vehhud { right: 18px; bottom: 22px; text-align: right; font-size: 14px; display: none; }
+  #speed { font-size: 40px; font-weight: 900; }
+  #vehhud .bar.fu { margin-left: auto; }
+  #objective { top: 16px; left: 18px; max-width: 30vw; font-size: 18px; font-weight: 700; color: #ffe14d; }
+  #timer { top: 48px; left: 18px; font-size: 26px; font-weight: 900; display: none; }
+  #timer.low { color: #ff4d4d; }
+  #area { right: 18px; bottom: 96px; font-size: 22px; font-weight: 900; opacity: 0; transition: opacity .6s; font-style: italic; }
+  #sub { left: 50%; bottom: 96px; transform: translateX(-50%); max-width: 70vw; text-align: center; font-size: 19px; background: rgba(0,0,0,.5); padding: 6px 16px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
+  #prompt { left: 50%; bottom: 150px; transform: translateX(-50%); font-size: 16px; background: rgba(0,0,0,.6); padding: 5px 14px; border-radius: 16px; border: 1px solid rgba(255,255,255,.3); display: none; white-space: nowrap; }
+  #banner { left: 0; right: 0; top: 26%; text-align: center; opacity: 0; transition: opacity .4s; }
+  #b1 { font-size: 64px; font-weight: 900; letter-spacing: 6px; -webkit-text-stroke: 2px rgba(0,0,0,.6); }
+  #b2 { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  #dialog { z-index: 7; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(720px, 86vw); background: rgba(10,12,18,.86); border: 1px solid rgba(255,225,77,.5); border-radius: 12px; padding: 14px 20px; display: none; text-shadow: none; }
+  #dname { color: #ffe14d; font-weight: 900; font-size: 17px; margin-bottom: 4px; }
+  #dtext { font-size: 20px; line-height: 1.5; min-height: 30px; }
+  #dchoices div { font-size: 17px; margin-top: 6px; color: #9fe0ff; }
+  #dhint { font-size: 13px; opacity: .6; text-align: right; margin-top: 6px; }
+  #menu { z-index: 7; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(460px, 86vw); background: rgba(10,12,18,.92); border: 1px solid rgba(255,255,255,.3); border-radius: 12px; padding: 16px 22px; display: none; text-shadow: none; }
+  #menu h3 { margin: 0 0 6px; color: #ffe14d; font-size: 22px; }
+  #menu p { margin: 0 0 8px; font-size: 13px; opacity: .75; }
+  #menu .it { font-size: 17px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.1); display: flex; gap: 8px; }
+  #menu .it b { color: #9fe0ff; } #menu .it span { margin-left: auto; color: #7dff9b; font-weight: 700; }
+  #menu .it.dis { opacity: .38; }
+  #menu .foot { font-size: 13px; opacity: .7; margin-top: 10px; text-align: right; }
+  #timing { left: 50%; top: 58%; transform: translateX(-50%); width: min(420px, 80vw); background: rgba(10,12,18,.9); border-radius: 12px; padding: 14px 18px; display: none; text-align: center; text-shadow: none; border: 1px solid rgba(255,255,255,.3); }
+  #ttitle { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+  #tbar { position: relative; height: 22px; background: #333; border-radius: 6px; overflow: hidden; }
+  #tzone { position: absolute; top: 0; bottom: 0; background: #2ecc71; }
+  #tmark { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #fff; }
+  #thint { font-size: 13px; opacity: .7; margin-top: 8px; }
+  #mapwrap { left: 18px; bottom: 18px; width: 210px; height: 210px; border-radius: 50%; overflow: hidden; border: 3px solid rgba(255,255,255,.55); box-shadow: 0 0 12px rgba(0,0,0,.7); background: #1d2024; }
+  #minimap { width: 210px; height: 210px; display: block; }
+  #bigmap { left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(10,12,18,.92); padding: 12px; border-radius: 12px; display: none; border: 1px solid rgba(255,255,255,.3); text-shadow: none; }
+  #bigc { width: min(78vh, 78vw); height: min(78vh, 78vw); display: block; border-radius: 6px; }
+  #bigmap div { font-size: 13px; opacity: .75; margin-top: 6px; text-align: center; }
+  #bigmap { pointer-events: auto; z-index: 8; } #bigc { cursor: crosshair; }
+  #gps { top: 14px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; background: rgba(12,16,24,.78); border: 1px solid rgba(255,210,61,.55); border-radius: 12px; padding: 6px 16px 6px 10px; text-shadow: none; }
+  #gpsI { font-size: 38px; line-height: 1; color: #ffd23d; width: 44px; text-align: center; font-weight: 900; }
+  #gpsM { font-size: 20px; font-weight: 900; white-space: nowrap; } #gpsS { font-size: 13px; opacity: .8; white-space: nowrap; }
+  .bubble { text-shadow: none; position: fixed; transform: translate(-50%, -100%); background: rgba(255,255,255,.93); color: #1a1a1a; padding: 3px 9px; border-radius: 11px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 6; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+  #cross { left: 50%; top: 50%; width: 6px; height: 6px; margin: -4px 0 0 -4px; border: 1.5px solid rgba(255,255,255,.9); border-radius: 50%; display: none; box-shadow: 0 0 3px #000; }
+  #hurt { inset: 0; background: radial-gradient(ellipse at center, rgba(255,0,0,0) 45%, rgba(255,0,0,.6) 100%); opacity: 0; }
+  #fade { inset: 0; background: #000; opacity: 0; }
+  #overlay { position: fixed; inset: 0; background: linear-gradient(180deg, rgba(6,8,16,.55), rgba(6,8,16,.88)); display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; text-align: center; }
+  #ovtitle { font-size: clamp(40px, 8vw, 86px); font-weight: 900; letter-spacing: 8px; color: #ffe14d; text-shadow: 0 0 24px rgba(255,120,40,.8), 0 4px 0 #b3122a; }
+  #ovsub { font-size: 20px; margin: 6px 0 22px; opacity: .9; }
+  #keys { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 34px; font-size: 15px; text-align: left; background: rgba(0,0,0,.45); padding: 16px 26px; border-radius: 12px; }
+  #keys b { color: #9fe0ff; display: inline-block; min-width: 108px; }
+  #go { margin-top: 24px; font-size: 24px; font-weight: 900; animation: blink 1.2s steps(2) infinite; }
+  #ovmenu { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; min-width: min(460px, 86vw); }
+  #ovmenu button, #charsel button, #slotsel button { font-family: inherit; cursor: pointer; color: #fff; background: rgba(20,24,34,.85); border: 1px solid rgba(255,255,255,.35); border-radius: 10px; padding: 9px 18px; font-size: 19px; font-weight: 800; transition: background .15s, border-color .15s; }
+  #ovmenu button:hover, #charsel button:hover, #slotsel button:hover { background: rgba(60,50,20,.9); border-color: #ffe14d; }
+  #ovmenu button.big { font-size: 24px; border-color: #ffe14d; background: rgba(90,60,10,.75); }
+  #ovmenu button small, #charsel button small { display: block; font-size: 12px; font-weight: 400; opacity: .8; margin-top: 2px; }
+  #overlay.paused { background: rgba(6,8,16,.72); }
+  #ovcredit { position: absolute; bottom: 8px; left: 0; right: 0; font-size: 11px; opacity: .55; }
+  #charsel, #slotsel { pointer-events: auto; display: none; z-index: 9; text-shadow: none; background: rgba(10,12,18,.88); border: 1px solid rgba(255,225,77,.45); border-radius: 14px; padding: 16px 20px; }
+  #charsel { right: 3vw; top: 50%; transform: translateY(-50%); width: min(430px, 92vw); max-height: 94vh; overflow-y: auto; }
+  #slotsel { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(560px, 92vw); }
+  .cs-h { font-size: 22px; font-weight: 900; color: #ffe14d; margin-bottom: 8px; } .cs-h span { font-size: 14px; opacity: .7; color: #fff; }
+  .cs-row { display: flex; gap: 6px; margin-bottom: 10px; } #charsel .cs-chip { flex: 1; padding: 5px 2px; font-size: 15px; } #charsel .cs-chip.on { border-color: #ffe14d; background: rgba(110,80,10,.85); }
+  .cs-main { display: flex; align-items: center; gap: 10px; } .cs-who { flex: 1; text-align: center; } #charsel .cs-arr { font-size: 20px; padding: 6px 14px; }
+  .cs-name { font-size: 40px; font-weight: 900; letter-spacing: 4px; } .cs-title { font-size: 15px; color: #9fe0ff; }
+  .cs-desc { font-size: 15px; line-height: 1.55; margin: 10px 0 6px; opacity: .92; } .cs-perks { margin: 0 0 10px; padding-left: 20px; font-size: 14px; color: #7dff9b; line-height: 1.6; }
+  .cs-lab { display: block; font-size: 13px; opacity: .75; margin: 8px 0 4px; }
+  #cname { width: 100%; box-sizing: border-box; font: inherit; font-size: 22px; font-weight: 800; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.5); color: #fff; outline: none; } #cname:focus { border-color: #ffe14d; }
+  .cs-slots { display: flex; gap: 6px; } #charsel .cs-slot { flex: 1; font-size: 15px; padding: 6px 4px; } #charsel .cs-slot.on { border-color: #ffe14d; background: rgba(110,80,10,.85); } .cs-slot b { color: #ff9a9a; }
+  .cs-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; } #charsel .cs-go { background: rgba(30,120,60,.9); border-color: #7dff9b; font-size: 21px; } #charsel .cs-go.warn { background: rgba(150,40,30,.9); border-color: #ff9a9a; }
+  .cs-hint { font-size: 12px; opacity: .55; text-align: right; margin-top: 6px; }
+  .sl-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.12); font-size: 14px; line-height: 1.5; } .sl-info { flex: 1; } .sl-info b { font-size: 16px; color: #ffe14d; }
+  .sl-btn { display: flex; flex-direction: column; gap: 6px; } #slotsel .sl-btn button { font-size: 15px; padding: 5px 14px; } #slotsel button.del { border-color: rgba(255,120,120,.6); }
+  #reset { margin-top: 14px; font-size: 13px; opacity: .6; text-decoration: underline; cursor: pointer; }
+  /* 窄視窗（例如側邊面板、直立螢幕）：說明改單欄、小地圖縮小、字幕往上移，避免互相遮住 */
+  @media (max-width: 760px) {
+    #keys { grid-template-columns: 1fr; font-size: 13px; padding: 12px 16px; gap: 3px; max-width: 88vw; }
+    #keys b { min-width: 124px; }
+    #ovsub { font-size: 16px; margin-bottom: 14px; }
+    #go { font-size: 20px; margin-top: 16px; }
+    #mapwrap { transform: scale(0.7); transform-origin: left bottom; left: 10px; bottom: 10px; }
+    #sub { bottom: 172px; max-width: 92vw; font-size: 16px; }
+    #prompt { bottom: 228px; font-size: 14px; }
+    #dialog { bottom: 170px; }
+    #b1 { font-size: 40px; letter-spacing: 3px; } #b2 { font-size: 17px; }
+    #objective { max-width: 52vw; font-size: 15px; }
+    #area { bottom: 172px; font-size: 18px; }
+    #hud { width: 190px; } .bar { width: 170px; } #money { font-size: 24px; }
+    #vehhud { bottom: 172px; }
+  }
+  #err { position: fixed; left: 8px; top: 8px; color: #ff8080; font: 12px monospace; white-space: pre-wrap; z-index: 99; max-width: 90vw; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="ui">
+  <div id="clock">17:00</div>
+  <div id="money">$500</div>
+  <div id="bank"></div>
+  <div class="bar"><i id="hp"></i></div>
+  <div class="bar ar"><i id="armor" style="width:0"></i></div>
+  <div class="stat" id="st_food"><span>飽足</span><div class="bar sm fd"><i id="food"></i></div></div>
+  <div class="stat" id="st_energy"><span>精神</span><div class="bar sm en"><i id="energy"></i></div></div>
+  <div class="stat" id="st_clean"><span>清潔</span><div class="bar sm cl"><i id="clean"></i></div></div>
+  <div id="stars">☆☆☆☆☆</div>
+  <div id="callhint"></div>
+  <div id="weapon">拳頭</div>
+</div>
+<div id="vehhud" class="ui"><span id="speed">0</span> km/h<div class="bar fu"><i id="fuel"></i></div>油量</div>
+<div id="objective" class="ui"></div>
+<div id="timer" class="ui"></div>
+<div id="area" class="ui"></div>
+<div id="sub" class="ui"></div>
+<div id="prompt" class="ui"></div>
+<div id="banner" class="ui"><div id="b1"></div><div id="b2"></div></div>
+<div id="dialog" class="ui"><div id="dname"></div><div id="dtext"></div><div id="dchoices"></div><div id="dhint"></div></div>
+<div id="menu" class="ui"></div>
+<div id="timing" class="ui"><div id="ttitle"></div><div id="tbar"><div id="tzone"></div><div id="tmark"></div></div><div id="thint">指針進到綠色區域時按 [E]</div></div>
+<div id="mapwrap" class="ui"><canvas id="minimap" width="210" height="210"></canvas></div>
+<div id="bigmap" class="ui"><canvas id="bigc" width="760" height="760"></canvas><div>滾輪縮放・拖曳移動・左鍵點一下設定導航點（右鍵清除）・黃線＝建議路線　[M] 關閉地圖</div></div>
+<div id="gps" class="ui"><div id="gpsI">↑</div><div><div id="gpsM"></div><div id="gpsS"></div></div></div>
+<div id="cross" class="ui"></div>
+<div id="tired" class="ui"></div>
+<div id="hurt" class="ui"></div>
+<div id="fade" class="ui"></div>
+
+<div id="overlay">
+  <div id="ovtitle">桃園風雲</div>
+  <div id="ovsub">中壢之夜 ── 一座城市，隨你怎麼闖</div>
+  <div id="keys">
+    <div><b>W A S D</b>移動／開車</div><div><b>滑鼠</b>視角（方向鍵也可以）</div>
+    <div><b>Shift</b>奔跑</div><div><b>空白鍵</b>跳躍／手煞車</div>
+    <div><b>滑鼠左鍵 / J</b>攻擊、開槍</div><div><b>滑鼠右鍵</b>舉槍瞄準（可嚇人）</div>
+    <div><b>1–6 / Q / 滾輪</b>切換武器</div><div><b>F</b>上下車（可搶車）</div>
+    <div><b>E</b>交談、商店、接任務</div><div><b>H</b>按喇叭</div>
+    <div><b>M</b>大地圖</div><div><b>T</b>叫計程車（快速移動）</div>
+    <div><b>Z</b>睡覺（旅館、租屋處，或鋪報紙打地鋪）</div><div><b>P / Esc</b>暫停</div>
+    <div><b>O</b>開關陰影（卡頓時關掉）</div><div><b>V</b>第一人稱／第三人稱</div>
+  </div>
+  <div id="go">點擊畫面開始</div>
+  <div id="reset">清除存檔，重新開始</div>
+</div>
+<div id="err"></div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/fflate.min.js"></script>
+<script src="lib/NURBSUtils.js"></script>
+<script src="lib/NURBSCurve.js"></script>
+<script src="lib/FBXLoader.js"></script>
+<script src="lib/SkeletonUtils.js"></script>
+<script src="js/core.js"></script>
+<script src="js/models.js"></script>
+<script src="js/people.js"></script>
+<script src="js/world.js"></script>
+<script src="assets/map/zhongli.js"></script>
+<script src="js/city.js"></script>
+<script src="js/cityb.js"></script>
+<script src="js/places.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/missions.js"></script>
+<script src="js/life.js"></script>
+<script src="js/talk.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/render.js"></script>
+<script src="js/fpview.js"></script>
+<script src="js/chars.js"></script>
+<script src="js/main.js"></script>
+<script src="js/testkit.js"></script>
+<script src="js/selftest.js"></script>
+</body>
+</html>

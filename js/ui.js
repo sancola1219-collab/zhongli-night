@@ -1,0 +1,276 @@
+'use strict';
+/* 介面：HUD、字幕、對話、商店選單、小遊戲、小地圖 */
+const UI = {
+  el: {}, D: null, M: null, T: null, subT: 0, banT: 0, areaT: 0, lastArea: '', hurtA: 0, fadeA: 0, fadeTo: 0, fadeRate: 1, mapOpen: false, _c: {},
+  IDS: ['hud', 'clock', 'money', 'bank', 'hp', 'armor', 'stars', 'weapon', 'vehhud', 'speed', 'fuel', 'objective', 'timer', 'area', 'sub', 'prompt', 'banner', 'b1', 'b2',
+    'dialog', 'dname', 'dtext', 'dchoices', 'dhint', 'menu', 'timing', 'ttitle', 'tzone', 'tmark', 'minimap', 'bigmap', 'bigc', 'cross', 'hurt', 'fade', 'food', 'energy', 'clean', 'st_food', 'st_energy', 'st_clean', 'callhint', 'tired', 'overlay', 'ovtitle', 'ovsub', 'go', 'gps', 'gpsI', 'gpsM', 'gpsS'],
+  init() {
+    for (const id of this.IDS) this.el[id] = document.getElementById(id);
+    this.mm = this.el.minimap.getContext('2d'); this.bm = this.el.bigc.getContext('2d');
+  },
+  set(id, v) { if (this._c[id] !== v) { this._c[id] = v; this.el[id].textContent = v; } },
+  show(id, on, mode) { const k = '_d' + id, v = on ? (mode || 'block') : 'none'; if (this._c[k] !== v) { this._c[k] = v; this.el[id].style.display = v; } },
+  sub(text, dur) { this.el.sub.textContent = text; this.el.sub.style.opacity = 1; this.subT = dur || 2.5; this.lastSub = text; },
+  banner(t1, t2, color, dur) {
+    const e = this.el; e.b1.textContent = t1; e.b2.textContent = t2 || ''; e.b1.style.color = color || '#fff';
+    e.banner.style.opacity = 1; this.banT = dur || 3; this.lastBanner = t1;
+  },
+  objective(text) { this.set('objective', text || ''); },
+  timer(t) {
+    if (t < 0) { this.show('timer', false); return; }
+    this.show('timer', true);
+    const s = Math.ceil(t); this.set('timer', '⏱ ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'));
+    const low = t < 10 ? 'low' : ''; if (this._c._tl !== low) { this._c._tl = low; this.el.timer.className = 'ui ' + low; }
+  },
+  prompt(text) { if (this._c._p !== text) { this._c._p = text; this.el.prompt.textContent = text; this.el.prompt.style.display = text ? 'block' : 'none'; } },
+  hurt() { this.hurtA = 0.7; },
+  fade(to, dur) { this.fadeTo = to; this.fadeRate = 1 / Math.max(0.01, dur || 1); },
+  closeAll() {
+    this.D = null; this.M = null; this.T = null; G.busy = false;
+    this.el.dialog.style.display = 'none'; this.el.menu.style.display = 'none'; this.el.timing.style.display = 'none';
+  },
+
+  /* ---- 對話 ---- o: {name, lines[], choices[{text, fn}], onEnd} */
+  dialog(o) {
+    this.M = null; this.el.menu.style.display = 'none';
+    this.D = { o, i: 0, t0: G.tickN }; G.busy = true;
+    this.el.dialog.style.display = 'block'; this.renderDialog();
+  },
+  renderDialog() {
+    const D = this.D, o = D.o, e = this.el, last = D.i >= o.lines.length - 1;
+    e.dname.textContent = o.name || ''; e.dtext.textContent = o.lines[D.i];
+    if (last && o.choices) { e.dchoices.innerHTML = o.choices.map((c, k) => '<div>[' + (k + 1) + '] ' + c.text + '</div>').join(''); e.dhint.textContent = '按數字鍵選擇'; }
+    else { e.dchoices.innerHTML = ''; e.dhint.textContent = '[E] 繼續'; }
+  },
+  closeDialog() { this.D = null; this.el.dialog.style.display = 'none'; G.busy = !!(this.M || this.T); },
+  updateDialog() {
+    const D = this.D; if (!D) return;
+    if (D.t0 === G.tickN) return; // 開啟的那一格不吃按鍵
+    const o = D.o, last = D.i >= o.lines.length - 1;
+    if (last && o.choices) {
+      for (let k = 0; k < o.choices.length; k++) if (Input.hit('Digit' + (k + 1)) || Input.hit('Numpad' + (k + 1))) {
+        const c = o.choices[k]; this.closeDialog(); Sfx.click(); if (c.fn) c.fn(); return;
+      }
+    } else if (Input.hit('KeyE') || Input.hit('Enter') || Input.hit('Space')) {
+      Sfx.click();
+      if (last) { this.closeDialog(); if (o.onEnd) o.onEnd(); } else { D.i++; this.renderDialog(); }
+    }
+  },
+
+  /* ---- 選單 ---- o: {title, note, items | ()=>items}；item: {label, price, ok, why, fn, close} */
+  menu(o) {
+    this.M = { o, t0: G.tickN, items: [] }; G.busy = true;
+    this.el.menu.style.display = 'block'; this.renderMenu();
+  },
+  renderMenu() {
+    const M = this.M, o = M.o, p = G.player;
+    const items = M.items = (typeof o.items === 'function' ? o.items() : o.items);
+    let h = '<h3>' + o.title + '</h3>';
+    const note = typeof o.note === 'function' ? o.note() : o.note; if (note) h += '<p>' + note + '</p>';
+    items.forEach((it, k) => {
+      const dis = it.ok && !it.ok();
+      h += '<div class="it' + (dis ? ' dis' : '') + '"><b>[' + (k + 1) + ']</b> ' + it.label + (it.price ? '<span>$' + it.price + '</span>' : '') + '</div>';
+    });
+    h += '<div class="foot">身上現金 $' + p.money + '　　[Q] 離開</div>';
+    this.el.menu.innerHTML = h;
+  },
+  closeMenu() { this.M = null; this.el.menu.style.display = 'none'; G.busy = !!(this.D || this.T); },
+  updateMenu() {
+    const M = this.M; if (!M) return;
+    if (M.t0 === G.tickN) return;
+    if (Input.hit('KeyQ') || Input.hit('Escape') || Input.hit('Backspace')) { this.closeMenu(); return; }
+    const items = M.items, p = G.player;
+    for (let k = 0; k < items.length && k < 9; k++) if (Input.hit('Digit' + (k + 1)) || Input.hit('Numpad' + (k + 1))) {
+      const it = items[k];
+      if (it.ok && !it.ok()) { Sfx.click(); this.sub(it.why || '現在不能選這個。', 1.8); return; }
+      if (it.price && p.money < it.price) { Sfx.click(); this.sub('錢不夠！', 1.5); return; }
+      if (it.price) { p.money -= it.price; Sfx.cash(); } else Sfx.click();
+      if (it.fn) it.fn();
+      if (this.M === M) { if (it.close) this.closeMenu(); else this.renderMenu(); }
+      return;
+    }
+  },
+
+  /* ---- 時機小遊戲 ---- o: {title, zone:[a,b], speed, onDone(ok)} */
+  timing(o) {
+    this.M = null; this.el.menu.style.display = 'none';
+    this.T = { o, x: 0, dir: 1, t0: G.tickN }; G.busy = true;
+    const e = this.el; e.timing.style.display = 'block'; e.ttitle.textContent = o.title;
+    e.tzone.style.left = (o.zone[0] * 100) + '%'; e.tzone.style.width = ((o.zone[1] - o.zone[0]) * 100) + '%';
+  },
+  updateTiming(dt) {
+    const T = this.T; if (!T) return;
+    T.x += T.dir * T.o.speed * dt; if (T.x > 1) { T.x = 1; T.dir = -1; } else if (T.x < 0) { T.x = 0; T.dir = 1; }
+    this.el.tmark.style.left = (T.x * 100) + '%';
+    if (T.t0 === G.tickN) return;
+    if (Input.hit('KeyE') || Input.hit('Space') || Input.hit('Enter')) {
+      const ok = T.x >= T.o.zone[0] && T.x <= T.o.zone[1];
+      this.T = null; this.el.timing.style.display = 'none'; G.busy = !!(this.D || this.M);
+      T.o.onDone(ok);
+    }
+  },
+
+  update(dt) {
+    this.updateDialog(); this.updateMenu(); this.updateTiming(dt); this.updateGPS();
+    const p = G.player, e = this.el, W = G.world;
+    this.set('money', '$' + p.money);
+    this.set('bank', p.bank > 0 ? 'ATM 存款 $' + p.bank : '');
+    const hp = Math.max(0, Math.round(p.hp)), ar = Math.round(p.armor);
+    if (this._c._hp !== hp) { this._c._hp = hp; e.hp.style.width = hp + '%'; }
+    if (this._c._ar !== ar) { this._c._ar = ar; e.armor.style.width = ar + '%'; }
+    let s = ''; for (let i = 0; i < 5; i++) s += i < p.wanted ? '★' : '☆';
+    this.set('stars', s);
+    const sc = p.wanted > 0 ? (p.seen ? 'on' : 'search') : '';
+    if (this._c._sc !== sc) { this._c._sc = sc; e.stars.className = sc; }
+    const wd = WEAPONS[p.cur];
+    this.set('weapon', wd.name + (wd.melee ? '' : '　' + p.ammo[p.cur] + ' 發'));
+    const LF = G.life;
+    this.set('clock', LF.dateStr() + '　' + LF.tod() + ' ' + LF.hhmm() + ' ' + (G.dayF > 0.4 ? '☀' : '🌙') + (G.rain > 0.3 ? ' ☔' : ''));
+    for (const k of ['food', 'energy', 'clean']) {
+      const v = Math.round(p[k] === undefined ? 100 : p[k]); if (this._c['_' + k] !== v) { this._c['_' + k] = v; e[k].style.width = v + '%'; }
+      const low = v < 25 ? 'stat low' : 'stat'; if (this._c['_l' + k] !== low) { this._c['_l' + k] = low; e['st_' + k].className = low; }
+    }
+    const ta = p.energy !== undefined && p.energy < 25 ? (25 - p.energy) / 25 * 0.75 * (0.8 + 0.2 * Math.sin(G.t * 1.3)) : 0; if (Math.abs((this._c._ta || 0) - ta) > 0.02) { this._c._ta = ta; e.tired.style.opacity = ta; }
+    // 報警與出勤提示
+    let calling = 0; for (const n of G.npcs) if (n.report && !n.report.inc.done && n.hp > 0) calling++;
+    let ch = '';
+    if (calling) ch = '📞 有 ' + calling + ' 個目擊者正在報警！（阻止他，或快點離開）';
+    else if (p.wanted > 0 && !G.ent.dispatched) ch = '🚓 警察正從分局趕來' + (G.ent.eta ? '（約 ' + Math.max(1, Math.ceil(G.ent.eta - G.t)) + ' 秒）' : '');
+    this.set('callhint', ch); const cc = calling ? 'blink' : ''; if (this._c._cc !== cc) { this._c._cc = cc; e.callhint.className = cc; }
+    this.show('vehhud', !!p.veh);
+    if (p.veh) {
+      this.set('speed', String(Math.round(Math.abs(p.veh.speed) * 3.6)));
+      const f = Math.round(p.veh.fuel * 100); if (this._c._fu !== f) { this._c._fu = f; e.fuel.style.width = f + '%'; }
+    }
+    this.show('cross', (G.fpv && G.fpv.active()) || (!wd.melee && !p.veh && !p.dead));
+    if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) e.sub.style.opacity = 0; }
+    if (this.banT > 0) { this.banT -= dt; if (this.banT <= 0) e.banner.style.opacity = 0; }
+    if (this.hurtA > 0) { this.hurtA = Math.max(0, this.hurtA - dt * 1.4); e.hurt.style.opacity = this.hurtA; }
+    if (this.fadeA !== this.fadeTo) {
+      const d = this.fadeRate * dt; this.fadeA = this.fadeA < this.fadeTo ? Math.min(this.fadeTo, this.fadeA + d) : Math.max(this.fadeTo, this.fadeA - d);
+      e.fade.style.opacity = this.fadeA;
+    }
+    const an = W.areaName(p.x, p.z);
+    if (an !== this.lastArea) { this.lastArea = an; e.area.textContent = an; e.area.style.opacity = 1; this.areaT = 3.5; }
+    if (this.areaT > 0) { this.areaT -= dt; if (this.areaT <= 0) e.area.style.opacity = 0; }
+  },
+
+  /* ---- 地圖 ---- */
+  arrow(c, X, Y, yaw, size) {
+    const fx = Math.sin(yaw), fy = Math.cos(yaw);
+    c.beginPath(); c.moveTo(X + fx * size, Y + fy * size);
+    c.lineTo(X - fx * size * 0.7 - fy * size * 0.65, Y - fy * size * 0.7 + fx * size * 0.65);
+    c.lineTo(X - fx * size * 0.25, Y - fy * size * 0.25);
+    c.lineTo(X - fx * size * 0.7 + fy * size * 0.65, Y - fy * size * 0.7 - fx * size * 0.65);
+    c.closePath(); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = '#000'; c.lineWidth = 1.5; c.stroke();
+  },
+  /* 小地圖：真實中壢的路網，北朝上；開車越快看得越遠。黃線是導航路線 */
+  drawMaps() {
+    const W = G.world, p = G.player, MS = G.missions; if (!W.drawMini || !this.mm) return;
+    const c = this.mm, S = 210, H = S / 2, pulse = 1 + Math.sin(performance.now() / 180) * 0.25;
+    const want = p.veh ? U.clamp(150 + Math.abs(p.veh.speed) * 7, 150, 330) : 115; this.mmR = this.mmR ? U.lerp(this.mmR, want, 0.03) : want;
+    const R = this.mmR, sc = S / (R * 2);
+    c.fillStyle = '#1d2024'; c.fillRect(0, 0, S, S);
+    W.drawMini(c, p.x, p.z, R, S);
+    const toPx = (x, z) => [H + (x - p.x) * sc, H + (z - p.z) * sc];
+    if (G.nav && G.nav.route) G.nav.drawRoute(c, toPx, 4.5);
+    const B = (x, z, color, r, ch, edge) => {
+      let dx = (x - p.x) * sc, dy = (z - p.z) * sc; const d = Math.hypot(dx, dy), lim = H - 9;
+      if (d > lim) { if (!edge) return; dx *= lim / d; dy *= lim / d; }
+      const X = H + dx, Y = H + dy;
+      c.fillStyle = color; c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 1; c.stroke();
+      if (ch) { c.fillStyle = '#000'; c.font = 'bold 10px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ch, X, Y + 0.5); }
+    };
+    if (p.wanted > 0 && !p.seen && p.lastSeen) { // 警方搜索範圍
+      c.beginPath(); c.arc(H + (p.lastSeen.x - p.x) * sc, H + (p.lastSeen.z - p.z) * sc, G.ent.searchRadius() * sc, 0, 7);
+      c.fillStyle = 'rgba(255,60,60,.16)'; c.fill(); c.strokeStyle = 'rgba(255,80,80,.85)'; c.lineWidth = 2; c.stroke();
+    }
+    const FR = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, cvs: 1 };
+    for (const r of W.rooms) if (FR[r.type]) B(r.x, r.z, '#ffb347', 2.6, null, false); // 吃的店（橘色小點）
+    for (const s of W.shops) if (!s.noMarker || s.room || s.stall) B(s.x, s.z, s.color, s.stall ? 3 : s.small ? 4 : 7, s.small || s.stall ? null : s.icon, false);
+    if (G.waypoint) B(G.waypoint.x, G.waypoint.z, '#7dd3ff', 6 * pulse, '★', true);
+    if (Math.floor(performance.now() / 300) % 2) for (const n of G.npcs) if (n.report && !n.report.inc.done && n.hp > 0) B(n.x, n.z, '#ff3030', 4, null, true); // 正在報警的人
+    for (const g of MS.givers) if (MS.hasJob(g)) B(g.x, g.z, '#ffe14d', 8, g.icon, true);
+    for (const b of MS.blips()) B(b.x, b.z, b.color, b.r * (b.pulse ? pulse : 1), null, b.edge);
+    if (p.wanted > 0) {
+      const fl = Math.floor(performance.now() / 250) % 2 ? '#ff4040' : '#4080ff';
+      for (const v of G.vehicles) if (v.police && v.ai && v.ai.police && !v.dead) B(v.x, v.z, fl, 5, null, false);
+      for (const n of G.npcs) if (n.type === 'cop' && n.hp > 0 && n.state === 'fight') B(n.x, n.z, '#4080ff', 3.5, null, false);
+    }
+    c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.arc(H, 12, 9, 0, 7); c.fill(); c.fillStyle = '#fff'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', H, 12.5);
+    this.arrow(c, H, H, p.veh ? p.veh.yaw : p.yaw, 8);
+    if (this.mapOpen) this.drawBig();
+  },
+  /* 畫面上方的導航提示：下一個轉彎、路名、剩多遠 */
+  updateGPS() {
+    const N = G.nav && G.nav.info, el = this.el.gps; if (!el) return;
+    if (!N || G.busy) { this.show('gps', false); return; }
+    this.show('gps', true, 'flex');
+    const fmt = d => d >= 1000 ? (d / 1000).toFixed(1) + ' 公里' : Math.max(5, Math.round(d / 5) * 5) + ' 公尺';
+    const ICON = { '左轉': '↰', '右轉': '↱', '左前方': '↖', '右前方': '↗', '迴轉': '↶' };
+    let icon = '↑', main, sub;
+    if (N.left < 30) { icon = '◎'; main = '快到了'; sub = N.name || ''; }
+    else if (N.turn && N.d < 400) { icon = ICON[N.turn] || '↑'; main = fmt(N.d) + '後 ' + N.turn; sub = N.road ? '進入 ' + N.road : ''; }
+    else { main = (N.cur ? '沿 ' + N.cur + ' ' : '') + '直走 ' + fmt(N.turn ? N.d : N.left); sub = N.turn ? '然後' + N.turn + (N.road ? '進入 ' + N.road : '') : ''; }
+    this.set('gpsI', icon); this.set('gpsM', main); this.set('gpsS', (sub ? sub + '　' : '') + '｜目的地 ' + fmt(N.left));
+  },
+  /* 大地圖：整個中壢區。滾輪縮放、拖曳移動、左鍵點一下設導航點、右鍵清除 */
+  toggleMap(force) {
+    this.mapOpen = force === undefined ? !this.mapOpen : force;
+    this.el.bigmap.style.display = this.mapOpen ? 'block' : 'none';
+    const p = G.player;
+    if (this.mapOpen) {
+      this.bv = { cx: p.x, cz: p.z, s: 0.3 };
+      if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
+      if (!this._bigInit) this.initBig();
+    } else if (G.lock && G.started && !G.paused) G.lock();
+  },
+  initBig() {
+    this._bigInit = true; const cv = this.el.bigc, V = () => this.bv;
+    const toW = (ev) => { const r = cv.getBoundingClientRect(), k = cv.width / r.width, X = (ev.clientX - r.left) * k, Y = (ev.clientY - r.top) * k, v = V(); return { x: v.cx + (X - cv.width / 2) / v.s, z: v.cz + (Y - cv.height / 2) / v.s }; };
+    cv.addEventListener('wheel', ev => { ev.preventDefault(); const v = V(), a = toW(ev), f = ev.deltaY < 0 ? 1.25 : 0.8; v.s = U.clamp(v.s * f, 0.05, 3); const b = toW(ev); v.cx += a.x - b.x; v.cz += a.z - b.z; }, { passive: false });
+    let drag = null;
+    cv.addEventListener('mousedown', ev => { drag = { x: ev.clientX, y: ev.clientY, moved: 0, btn: ev.button }; });
+    window.addEventListener('mousemove', ev => { if (!drag || !this.mapOpen) return; const r = cv.getBoundingClientRect(), k = cv.width / r.width, v = V(); const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); v.cx -= dx * k / v.s; v.cz -= dy * k / v.s; drag.x = ev.clientX; drag.y = ev.clientY; });
+    window.addEventListener('mouseup', ev => {
+      if (!drag || !this.mapOpen) { drag = null; return; }
+      if (drag.moved < 6) { if (drag.btn === 2) G.waypoint = null; else { const w = toW(ev); G.waypoint = { x: w.x, z: w.z, name: G.world.areaName(w.x, w.z) }; Sfx.tone && Sfx.tone(660, 0.08, 0.15, 'sine'); } }
+      drag = null;
+    });
+    cv.addEventListener('contextmenu', ev => ev.preventDefault());
+  },
+  drawBig() {
+    const W = G.world, p = G.player, MS = G.missions, b = this.bm, cv = this.el.bigc, S = cv.width, v = this.bv, pulse = 1 + Math.sin(performance.now() / 180) * 0.25;
+    const bb = W.bounds; v.cx = U.clamp(v.cx, bb[0], bb[2]); v.cz = U.clamp(v.cz, bb[1], bb[3]);
+    const toPx = (x, z) => [S / 2 + (x - v.cx) * v.s, S / 2 + (z - v.cz) * v.s];
+    b.fillStyle = '#1d2024'; b.fillRect(0, 0, S, S);
+    if (v.s < 0.55) { // 遠看：整區縮圖
+      const big = W.bigMap(), ks = W.bigS, x0 = (v.cx - S / 2 / v.s - bb[0]) * ks, z0 = (v.cz - S / 2 / v.s - bb[1]) * ks, w = S / v.s * ks;
+      b.imageSmoothingEnabled = true; b.drawImage(big, x0, z0, w, w, 0, 0, S, S);
+    } else { // 近看：每 256 公尺一塊的細圖
+      b.save(); b.translate(S / 2, S / 2); b.scale(v.s, v.s); b.translate(-v.cx, -v.cz);
+      const T = W.TILE, r = S / 2 / v.s;
+      for (let i = Math.floor((v.cx - r) / T); i <= Math.floor((v.cx + r) / T); i++) for (let j = Math.floor((v.cz - r) / T); j <= Math.floor((v.cz + r) / T); j++) b.drawImage(W.mapTile(i, j), i * T, j * T, T + 0.5, T + 0.5);
+      b.restore();
+    }
+    if (G.nav && G.nav.route) G.nav.drawRoute(b, toPx, 4);
+    b.font = 'bold 13px ' + W.FONT; b.textAlign = 'center'; b.textBaseline = 'middle';
+    // 地名：地標
+    for (const k in W.anchors) { const a = W.anchors[k]; if (!a.label) continue; const q = toPx(a.x, a.z); if (q[0] < -40 || q[1] < -20 || q[0] > S + 40 || q[1] > S + 20) continue; const w = b.measureText(a.label).width + 8; b.fillStyle = 'rgba(0,0,0,.65)'; b.fillRect(q[0] - w / 2, q[1] - 9, w, 18); b.fillStyle = '#fff'; b.fillText(a.label, q[0], q[1] + 1); }
+    // 近看時標主要路名
+    if (v.s >= 0.55) { b.font = '11px ' + W.FONT; const seen = new Set(); for (const r of W.roads) { if (r.c > 5 || r.n < 0 || r.tu) continue; const nmx = W.name(r.n); if (seen.has(nmx)) continue; const m = Math.floor(r.p.length / 4) * 2, q = toPx(r.p[m], r.p[m + 1]); if (q[0] < 20 || q[1] < 20 || q[0] > S - 20 || q[1] > S - 20) continue; seen.add(nmx); b.fillStyle = 'rgba(20,20,20,.7)'; const w = b.measureText(nmx).width + 6; b.fillRect(q[0] - w / 2, q[1] - 7, w, 14); b.fillStyle = '#e8e8e8'; b.fillText(nmx, q[0], q[1] + 1); } b.font = 'bold 13px ' + W.FONT; }
+    const BB = (x, z, color, r, ch) => {
+      const q = toPx(x, z); if (q[0] < -10 || q[1] < -10 || q[0] > S + 10 || q[1] > S + 10) return;
+      b.fillStyle = color; b.beginPath(); b.arc(q[0], q[1], r, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1; b.stroke();
+      if (ch) { b.fillStyle = '#000'; b.font = 'bold 11px sans-serif'; b.fillText(ch, q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
+    };
+    for (const s of W.shops) if (!s.room) BB(s.x, s.z, s.color, 8, s.icon);
+    if (G.waypoint) BB(G.waypoint.x, G.waypoint.z, '#7dd3ff', 9 * pulse, '★');
+    for (const g of MS.givers) if (MS.hasJob(g)) BB(g.x, g.z, '#ffe14d', 10, g.icon);
+    for (const q of MS.blips()) BB(q.x, q.z, q.color, q.r * pulse, null);
+    const pp = toPx(p.x, p.z); this.arrow(b, pp[0], pp[1], p.veh ? p.veh.yaw : p.yaw, 12);
+    b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(6, S - 22, 330, 18); b.fillStyle = '#ddd'; b.font = '11px ' + W.FONT; b.textAlign = 'left'; b.fillText(W.credit || '地圖資料 © OpenStreetMap contributors', 10, S - 12); b.textAlign = 'center';
+    // 比例尺
+    const m = v.s > 1 ? 50 : v.s > 0.3 ? 200 : v.s > 0.12 ? 500 : 1000, L = m * v.s; b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(S - L - 26, S - 30, L + 20, 24); b.fillStyle = '#fff'; b.fillRect(S - L - 16, S - 12, L, 3); b.font = '11px sans-serif'; b.fillText(m >= 1000 ? m / 1000 + ' 公里' : m + ' 公尺', S - 16 - L / 2, S - 21);
+  },
+};

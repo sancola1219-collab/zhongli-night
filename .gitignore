@@ -1,0 +1,7 @@
+# 開發工具設定（本機用）
+.claude/
+node_modules/
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store

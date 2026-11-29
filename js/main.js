@@ -1,0 +1,734 @@
+'use strict';
+/* 主程式：玩家操作、鏡頭、通緝判定、商店、日夜與天氣、存檔、主迴圈 */
+(function () {
+const W = G.world, E = G.ent, FX = G.fx, MS = G.missions, MD = G.models, GX = G.gfx;
+let renderer, scene, camera, sun, hemi, plight, rain, canvas, last = 0;
+const K = c => Input.down(c);
+const TMP = new THREE.Vector3();
+const SLOT_KEY = n => 'zhongli_city_slot_' + n; // 三格存檔（真實中壢版本，舊的格子地圖存檔不相容）
+const PAINT = [0xdfe3e6, 0x1c1c1e, 0x2b4c7e, 0x8b1e1e, 0x1abc9c, 0xf39c12, 0x8e44ad, 0x2ecc71, 0xff8fb1];
+
+const P = G.player = {
+  x: 0, z: 311, y: 0.12, vy: 0, yaw: Math.PI, speed: 0, hp: 100, armor: 0, money: 500, bank: 0,
+  weapons: { fist: true }, ammo: { pistol: 0, smg: 0, shotgun: 0 }, cur: 'fist', veh: null,
+  wanted: 0, heat: 0, evadeT: 0, seen: false, lastSeen: null, seenVeh: null, bustT: 0,
+  atkCd: 0, atkT: 0, aimT: 0, intT: 0, phase: 0, dead: false, deadT: 0, deadKind: '',
+  look: { shirt: 0x2b2f38, top: 'jacket', inner: 0xf2f2f2, pants: 0x2b3a55, skin: 0xe0ac69, hair: 0x141414, hairStyle: 'short', shoes: 'sneaker', shoe: 0xf0f0f0, hat: null },
+};
+const cam = G.cam = { yaw: Math.PI, pitch: 0.24, dist: 5, cur: 5, idle: 0 };
+G.rain = 0; G.raining = false; G.dayF = 1; G.tickN = 0;
+
+/* ---------- 犯罪與報警 ----------
+   員警親眼看到：馬上成立。警鈴、防盜器：直接通報。
+   路人看到：要先跑開、拿手機打 110，電話講完警察才知道；講完之前把他打倒、嚇到舉手，就報不成。
+   通報之後，警察要從中壢分局出發，距離越遠到得越慢。 */
+let incN = 0;
+function raiseHeat(pts, x, z, t) {
+  P.heat += pts;
+  const lv = P.heat >= 42 ? 5 : P.heat >= 24 ? 4 : P.heat >= 12 ? 3 : P.heat >= 5 ? 2 : 1;
+  if (lv > P.wanted) { P.wanted = lv; Sfx.tone(880, 0.12, 0.2, 'square'); }
+  t = t === undefined ? G.t : t;
+  if (!P.lastSeen || (P.lastSeen.t || 0) <= t) { P.evadeT = 0; P.lastSeen = { x, z, t }; } // 比較舊的報案不會蓋掉警察手上比較新的線索
+}
+G.report = function (inc, by) {
+  if (inc.done || P.dead) return; inc.done = true;
+  const was = P.wanted;
+  raiseHeat(inc.pts, inc.x, inc.z, inc.t); if (P.lastSeen && P.lastSeen.t === inc.t) P.seenVeh = inc.veh;
+  if (was === 0) {
+    const ps = W.anchors.police || { x: 0, z: 0 }, d = U.dist(inc.x, inc.z, ps.x, ps.z), delay = U.clamp(14 + d / 11, 18, 48);
+    E.polT = Math.max(E.polT, delay); E.eta = G.t + delay; E.dispatched = false;
+    UI.sub(by && by.type === 'cop' ? '被員警看到了！' : inc.alarm ? '警報響了，警方已經接獲通報，正從分局出發！' : (by ? by.name : '目擊者') + '報警了！警察正從中壢分局出發。', 3.5);
+  }
+};
+G.crime = function (pts, x, z, o) {
+  o = o || {};
+  if (P.dead) return false;
+  if (x === undefined) { x = P.x; z = P.z; }
+  const kind = o.kind || (o.loud ? 'gun' : 'hit');
+  G.lastCrime = { pts, seen: false, t: G.t, x, z, kind };
+  if (P.wanted > 0 && P.seen) { raiseHeat(pts, x, z); P.seenVeh = P.veh; G.lastCrime.seen = true; return true; } // 警察正盯著你
+  if (o.alarm) { G.report({ pts, x, z, kind, veh: P.veh, alarm: true }, null); G.lastCrime.seen = true; return true; }
+  for (const n of G.npcs) { // 員警親眼看到
+    if (n.type !== 'cop' || n.hp <= 0 || n.air) continue;
+    if (Math.abs(n.x - x) > 50 || Math.abs(n.z - z) > 50 || U.dist(n.x, n.z, x, z) > 50 || W.segHit(n.x, n.z, x, z)) continue;
+    G.report({ pts, x, z, kind, veh: P.veh }, n); n.state = 'fight'; n.losT = 0; G.lastCrime.seen = true; return true;
+  }
+  const range = o.loud ? 55 : 28, cands = [];
+  for (const n of G.npcs) {
+    if (n.type !== 'civ' || n.hp <= 0 || n.air || n.mission || n.aggr) continue;
+    const d = U.dist(n.x, n.z, x, z); if (d > range) continue;
+    if (!o.loud && n !== o.caller && W.segHit(n.x, n.z, x, z)) continue;
+    cands.push({ n, d: n === o.caller ? -1 : d });
+  }
+  if (o.caller && o.caller.hp > 0 && !o.caller.air && !cands.some(c => c.n === o.caller)) cands.push({ n: o.caller, d: -1 });
+  if (!cands.length) return false;
+  G.lastCrime.seen = true; G.lastCrime.pending = true;
+  for (const c of cands) if (c.n.report && !c.n.report.inc.done) { c.n.report.inc.pts += pts; return true; } // 已經有人在打電話：一起講
+  cands.sort((a, b) => a.d - b.d);
+  const inc = { id: ++incN, pts, x, z, kind, veh: P.veh, t: G.t, callers: 0, done: false };
+  for (const c of cands) { if (inc.callers >= 2) break; c.n.report = { inc, t: 0, ft: 0, need: U.rand(7, 11) * (c.n.trait === 'timid' ? 1.3 : 1) }; inc.callers++; }
+  return true;
+};
+/* 被車撞飛：倒在地上一下才爬得起來 */
+G.throwPlayer = function (dx, dz, rel) {
+  if (P.veh) G.exitVehicle(true);
+  P.downT = 1.6 + Math.min(1.2, rel / 15); P.kx = dx * (3 + rel * 0.4); P.kz = dz * (3 + rel * 0.4); P.vy = 3 + rel * 0.1;
+  G.hurtPlayer(6 + rel * 1.8, null); G.shake = Math.max(G.shake, 0.7);
+  UI.sub(U.pick(['你被撞飛了！', '連人帶車摔出去了！']), 2);
+};
+G.hurtPlayer = function (d, src) {
+  if (P.dead || G.god) return;
+  if (P.veh && P.veh.type !== 'scooter') d *= 0.35;
+  const a = Math.min(P.armor, d * 0.8); P.armor -= a; d -= a;
+  P.hp -= d; P.flinch = 1; UI.hurt(); G.shake = Math.max(G.shake, 0.25);
+  if (P.hp <= 0) { P.hp = 0; die('wasted'); }
+};
+function die(kind) {
+  if (P.dead) return;
+  if (P.veh) G.exitVehicle(true);
+  P.dead = true; P.deadKind = kind; P.deadT = 4;
+  UI.closeAll(); UI.prompt('');
+  MS.fail(kind === 'busted' ? '你被逮捕了' : '你掛了', true);
+  if (kind === 'busted') UI.banner('被逮捕了', '警察把你帶回中壢分局', '#5ab0ff', 4);
+  else UI.banner('你掛了', '救護車把你送到' + ((W.anchors.hospital && W.anchors.hospital.name) || '醫院'), '#ff4d4d', 4);
+  Sfx.fail(); Sfx.engine(false, 0);
+  UI.fade(1, 3);
+}
+G.die = die;
+function respawn() {
+  const busted = P.deadKind === 'busted';
+  E.clearPolice(); E.clearWanted();
+  P.dead = false; P.hp = 100; P.bustT = 0; P.vy = 0; P.atkT = 0;
+  if (busted) {
+    const a = W.spot('police'); P.x = a.x; P.z = a.z; P.armor = 0;
+    for (const w of ['knife', 'pistol', 'smg', 'shotgun']) delete P.weapons[w];
+    P.ammo.pistol = P.ammo.smg = P.ammo.shotgun = 0; G.setWeapon('fist');
+    const fine = Math.min(P.money, 300 + Math.floor(P.money * 0.1)); P.money -= fine;
+    UI.sub('繳了 $' + fine + ' 保釋金，刀槍全部被沒收。', 5);
+  } else {
+    const a = W.spot('hospital'); P.x = a.x; P.z = a.z;
+    const fee = Math.min(P.money, 200 + Math.floor(P.money * 0.1)); P.money -= fee;
+    UI.sub('醫藥費 $' + fee + '。存在 ATM 裡的錢不會被扣。', 5);
+  }
+  placeAt(P.x, P.z, 0);
+  G.life.advance(6);
+  // 所有狀態恢復：生命、飽足、精神、清潔全滿，身上乾了，倒地、睡覺、受傷硬直全部清掉
+  P.hp = 100; P.food = 100; P.energy = 100; P.clean = 100; P.wet = 0; P.downT = 0; P.flinch = 0; P.skip = null; P.speed = 0;
+  P.heat = 0; P.seen = false; P.lastSeen = null; P.evadeT = 0; P.room = null; if (G.life.warned) G.life.warned = {};
+  UI.sub((busted ? '在拘留室吃了便當、睡了一覺' : '醫院幫你治好了傷，還讓你吃飽睡飽') + '：生命、飽足、精神、清潔都恢復了。' + (UI.lastSub ? '　' + UI.lastSub : ''), 6);
+  UI.fade(0, 1.5); save();
+}
+
+/* ---------- 武器 ---------- */
+G.setWeapon = function (id) { if (!P.weapons[id]) return false; P.cur = id; E.setHeld(P.h, id === 'fist' ? null : id); return true; };
+function cycleWeapon(d) { const own = WORDER.filter(w => P.weapons[w]); const i = (own.indexOf(P.cur) + d + own.length) % own.length; G.setWeapon(own[i]); }
+function attack() {
+  const wd = WEAPONS[P.cur];
+  P.atkCd = wd.cd; P.yaw = cam.yaw;
+  const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+  if (wd.melee) {
+    // 空手：刺拳 → 直拳 → 前踢 連段；球棒與刀是揮擊
+    let mul = 1, kd = 0;
+    if (P.cur === 'fist') { const combo = G.t - (P.lastAtk || -9) < 1.5 ? ((P.combo || 0) + 1) % 3 : 0; if (G.t - (P.lastAtk || -9) >= 1.5) P.combo = 0; P.combo = combo; P.atkKind = ['jab', 'cross', 'kick'][combo]; P.atkDur = [0.42, 0.6, 0.74][combo]; mul = [0.85, 1.25, 1.7][combo]; kd = combo === 2 ? 0.4 : 0; P.atkCd = [0.36, 0.52, 0.7][combo]; }
+    else { P.atkKind = 'swing'; P.atkDur = 0.72; P.atkCd = Math.max(P.atkCd, 0.6); }
+    P.lastAtk = G.t; P.atkT = P.atkDur; Sfx.swing(); let hit = false;
+    const cand = [];
+    for (const n of G.npcs) {
+      if (n.hp <= 0 || n.air) continue;
+      const dx = n.x - P.x, dz = n.z - P.z, d = Math.hypot(dx, dz);
+      if (d > wd.range || d < 0.01 || (dx * fx + dz * fz) / d < 0.3) continue;
+      cand.push({ n, d });
+    }
+    cand.sort((a, b) => a.d - b.d);
+    for (let k = 0; k < cand.length && k < (wd.cleave || 1); k++) { // 一次揮擊最多打到幾個人
+      const n = cand[k].n;
+      E.hurtNPC(n, wd.dmg * mul * U.rand(0.85, 1.15), 'player', P.cur, fx, fz); hit = true;
+      if (kd && n.hp > 0 && n.type !== 'giver' && n.state !== 'down' && Math.random() < kd) { n.state = 'down'; n.downT = U.rand(1.0, 1.8); n.x += fx * 0.6; n.z += fz * 0.6; } // 踢倒
+      if (P.cur === 'bat' && n.hp > 0 && n.type !== 'giver' && n.state !== 'down' && Math.random() < 0.22) { n.state = 'down'; n.downT = U.rand(1.0, 1.8); }
+    }
+    for (const v of G.vehicles) {
+      if (v.dead) continue;
+      const dx = v.x - P.x, dz = v.z - P.z, d = Math.hypot(dx, dz);
+      if (d > wd.range + 1.2 || (dx * fx + dz * fz) / (d || 1) < 0.3) continue;
+      E.damageVeh(v, wd.dmg * 0.2, true); FX.part(P.x + fx * 1.2, P.y + 1.1, P.z + fz * 1.2, 'spark', 3, 2); hit = true;
+    }
+    if (hit) { Sfx.punch(1); G.shake = Math.max(G.shake, 0.12); } else E.notice('swing', P.x, P.z, 5);
+    return;
+  }
+  if (P.ammo[P.cur] <= 0) { Sfx.click(); UI.sub('沒子彈了！（黑市可以補）', 1.5); P.atkCd = 0.4; return; }
+  P.ammo[P.cur]--; P.aimT = 1.3; Sfx.shot(P.cur, 1);
+  G.crime(P.wanted === 0 ? 1 : 0.2, P.x, P.z, { loud: true, kind: 'gun' });
+  E.panic(P.x, P.z, 34);
+  camera.getWorldDirection(TMP);
+  const o = camera.position, fpS = G.fpv && G.fpv.active(), mx = fpS ? o.x + TMP.x * 0.6 + Math.cos(cam.yaw) * -0.12 : P.x + fx * 0.6, my = fpS ? o.y + TMP.y * 0.6 - 0.12 : P.y + 1.35, mz = fpS ? o.z + TMP.z * 0.6 - Math.sin(cam.yaw) * -0.12 : P.z + fz * 0.6, n = wd.pellets || 1;
+  for (let k = 0; k < n; k++) {
+    let dx = TMP.x + U.rand(-1, 1) * wd.spread, dy = TMP.y + U.rand(-1, 1) * wd.spread, dz = TMP.z + U.rand(-1, 1) * wd.spread;
+    const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+    const h = E.fireRay(o.x, o.y, o.z, dx, dy, dz, wd.range, cam.cur * 0.9, null);
+    const hx = o.x + dx * h.t, hy = o.y + dy * h.t, hz = o.z + dz * h.t;
+    FX.tracer(mx, my, mz, hx, hy, hz);
+    if (h.npc) E.hurtNPC(h.npc, wd.dmg * (h.head ? 2.5 : 1), 'player', 'gun', dx, dz);
+    else if (h.veh) { E.damageVeh(h.veh, wd.dmg * 0.4, true); FX.part(hx, hy, hz, 'spark', 3, 3); }
+    else if (h.t < wd.range) FX.part(hx, hy, hz, 'spark', 2, 2);
+  }
+  FX.part(mx, my, mz, 'spark', 2, 1.5); G.shake = Math.max(G.shake, 0.14);
+  if (G.fpv && G.fpv.active()) { G.fpv.kick(); cam.pitch -= P.cur === 'shotgun' ? 0.06 : P.cur === 'smg' ? 0.012 : 0.025; }
+}
+G.attack = attack;
+
+/* ---------- 車輛 ---------- */
+function enterVehicle(v) {
+  if (v.dead || P.veh) return;
+  if (v.ai) {
+    if (v.ai.police) { G.crime(4, v.x, v.z, { alarm: true }); const c = E.spawnCop(v.x - Math.cos(v.yaw) * 1.9, v.z + Math.sin(v.yaw) * 1.9, false); W.collide(c, 0.35); }
+    else { const d = E.ejectDriver(v); G.crime(2, v.x, v.z, { kind: 'car', caller: d }); }
+    v.ai = null;
+  } else if (v.police && !v.derelict) { G.crime(5, v.x, v.z, { alarm: true }); UI.sub('警車有防盜追蹤器！警方已經知道了。', 3); }
+  if (v.fallen) { v.fallen = false; v.fallK = 0; v.g.rotation.z = 0; v.g.position.y = v.y; v.slx = v.slz = 0; UI.sub('把機車扶起來了。', 1.5); }
+  v.driver = 'player'; v.derelict = false; v.cleanup = false; v.inp = { thr: 0, st: 0, hb: false };
+  P.veh = v; P.h.g.visible = v.type === 'scooter'; cam.idle = 2;
+  if (v.fuel <= 0) UI.sub('這台車沒油了！', 2.5);
+  Sfx.click();
+}
+G.enterVehicle = enterVehicle;
+G.exitVehicle = function (force) {
+  const v = P.veh; if (!v) return;
+  const side = v.spec.wid / 2 + 0.9; let placed = false;
+  for (const s of [1, -1]) { // 先試左側（駕駛座），再試右側
+    const x = v.x + Math.cos(v.yaw) * s * side, z = v.z - Math.sin(v.yaw) * s * side;
+    if (!W.blocked(x, z, 0.4)) { P.x = x; P.z = z; placed = true; break; }
+  }
+  if (!placed) { P.x = v.x; P.z = v.z; W.collide(P, 0.4); }
+  const sp = Math.abs(v.speed);
+  v.driver = null; v.inp = null; P.veh = null;
+  P.h.g.visible = true; P.yaw = v.yaw; P.y = W.groundY(P.x, P.z); P.vy = 0; P.speed = 0;
+  Sfx.engine(false, 0);
+  if (!force && sp > 12) { UI.sub('高速跳車！', 1.5); G.hurtPlayer(sp * 0.8, null); }
+};
+
+/* ---------- 商店 ---------- */
+function heal(n) { P.hp = Math.min(100, P.hp + n); Sfx.pickup(); }
+const hungry = () => P.hp < 100;
+const eat = o => () => G.life.consume(o), canEat = () => P.food < 97 || P.hp < 100, canDrink = () => P.food < 97 || P.energy < 97 || P.hp < 100;
+const EATW = '你吃不下了。', DRW = '你喝不下了。';
+function buyGun(id, ammo) { P.weapons[id] = true; P.ammo[id] += ammo; G.setWeapon(id); Sfx.pickup(); save(); }
+function robStore() {
+  const s = { x: P.x, z: P.z };
+  if (G.t - (G.robT === undefined ? -999 : G.robT) < 150) { UI.sub('店員：剛剛才被搶過，收銀機是空的啦！', 3); return; }
+  G.robT = G.t;
+  if (P.cur === 'fist' && Math.random() < 0.5) { G.crime(3, s.x, s.z, { alarm: true, kind: 'rob' }); UI.sub('店員：空手也想搶？我按警鈴了！', 3); return; }
+  const amt = U.randi(500, 1400); P.money += amt; Sfx.cash();
+  G.crime(6, s.x, s.z, { alarm: true, kind: 'rob' }); E.panic(s.x, s.z, 25);
+  UI.sub('店員：錢都給你！不要傷害我！（搶到 $' + amt + '，警鈴響了）', 4);
+}
+function changeLook(fn) { const L = Object.assign({}, P.look); fn(L); P.look = L; E.relook(P.h, L); save(); }
+const SHOPS = {
+  food: () => ({ title: '夜市小吃攤', note: '吃飽才有力氣跑路。', items: [
+    { label: '大雞排（飽足 +35、生命 +40）', price: 80, ok: canEat, why: EATW, fn: eat({ food: 35, hp: 40 }) },
+    { label: '珍珠奶茶（飽足 +15、精神 +10、生命 +25）', price: 60, ok: canDrink, why: DRW, fn: eat({ food: 15, energy: 10, hp: 25 }) },
+    { label: '蚵仔煎（飽足 +45、生命 +60）', price: 110, ok: canEat, why: EATW, fn: eat({ food: 45, hp: 60 }) },
+    { label: '地瓜球（飽足 +12、生命 +10）', price: 40, ok: canEat, why: EATW, fn: eat({ food: 12, hp: 10 }) },
+  ] }),
+  cvs: () => ({ title: '好鄰居便利商店', note: () => 'ATM 存款 $' + P.bank + '（掛掉或被抓都不會被扣）', items: [
+    { label: '御飯糰（飽足 +20）', price: 35, ok: canEat, why: EATW, fn: eat({ food: 20, hp: 15 }) },
+    { label: '微波便當（飽足 +45）', price: 89, ok: canEat, why: EATW, fn: eat({ food: 45, hp: 30 }) },
+    { label: '美式咖啡（精神 +25）', price: 45, ok: () => P.energy < 97, why: '你現在很有精神。', fn: eat({ energy: 25 }) },
+    { label: '報紙（可以鋪在地上睡覺，[Z]）', price: 10, fn: () => { P.items.paper++; Sfx.pickup(); UI.sub('買了一份報紙。累了按 [Z] 就能鋪在地上睡。', 3); } },
+    { label: '雨傘（下雨時自動撐傘）', price: 150, ok: () => !P.items.umb, why: '你已經有傘了。', fn: () => { P.items.umb = true; Sfx.pickup(); } },
+    G.life.jobItem('cvs'),
+    { label: 'ATM：把現金全部存進去', ok: () => P.money > 0, why: '身上沒有現金。', fn: () => { P.bank += P.money; P.money = 0; Sfx.cash(); save(); } },
+    { label: 'ATM：提領 $1000', ok: () => P.bank > 0, why: '戶頭是空的。', fn: () => { const a = Math.min(1000, P.bank); P.bank -= a; P.money += a; Sfx.cash(); save(); } },
+    { label: '搶劫收銀機！', close: true, fn: robStore },
+  ] }),
+  hardware: () => ({ title: '阿土伯五金行', note: '阿土伯：少年欸，買回去不要亂來捏。', items: [
+    { label: '球棒', price: 600, ok: () => !P.weapons.bat, why: '你已經有了。', fn: () => { P.weapons.bat = true; G.setWeapon('bat'); save(); } },
+    { label: '西瓜刀', price: 1500, ok: () => !P.weapons.knife, why: '你已經有了。', fn: () => { P.weapons.knife = true; G.setWeapon('knife'); save(); } },
+  ] }),
+  black: () => ({ title: '黑市阿龍', note: '阿龍：不問來源、不問用途。', items: [
+    { label: '手槍（附 48 發）', price: 3500, ok: () => !P.weapons.pistol, why: '你已經有了，買子彈就好。', fn: () => buyGun('pistol', 48) },
+    { label: '衝鋒槍（附 120 發）', price: 9000, ok: () => !P.weapons.smg, why: '你已經有了，買子彈就好。', fn: () => buyGun('smg', 120) },
+    { label: '霰彈槍（附 24 發）', price: 7000, ok: () => !P.weapons.shotgun, why: '你已經有了，買子彈就好。', fn: () => buyGun('shotgun', 24) },
+    { label: '手槍子彈 ×48', price: 500, ok: () => !!P.weapons.pistol, why: '你沒有手槍。', fn: () => { P.ammo.pistol += 48; } },
+    { label: '衝鋒槍子彈 ×120', price: 1200, ok: () => !!P.weapons.smg, why: '你沒有衝鋒槍。', fn: () => { P.ammo.smg += 120; } },
+    { label: '霰彈 ×24', price: 900, ok: () => !!P.weapons.shotgun, why: '你沒有霰彈槍。', fn: () => { P.ammo.shotgun += 24; } },
+    { label: '防彈衣', price: 2500, ok: () => P.armor < 100, why: '你身上的防彈衣還是新的。', fn: () => { P.armor = 100; } },
+  ] }),
+  hospital: () => ({ title: ((W.anchors.hospital && W.anchors.hospital.name) || '醫院') + '急診', note: '護理師：健保卡帶了嗎？', items: [
+    { label: '掛急診（生命全滿）', price: 300, ok: hungry, why: '你很健康，不要浪費醫療資源。', fn: () => heal(100) },
+  ] }),
+  garage: () => {
+    const v = P.veh;
+    return { title: '阿義修車廠', note: '阿義：烤漆換色之後，條子就認不出這台車了。', items: [
+      { label: '修車（車體全新）', price: 500, ok: () => v.hp < v.spec.hp, why: '這台車沒有壞。', fn: () => { v.hp = v.spec.hp; v.burn = 0; } },
+      { label: '烤漆換色（洗掉通緝）', price: 1500, ok: () => !P.seen, why: '警察正盯著你，沒辦法偷偷烤漆！',
+        fn: () => { E.recolor(v, U.pick(PAINT.filter(c => c !== v.color))); if (P.wanted > 0) { E.clearWanted(); UI.sub('換了顏色，警察認不出你了。', 3); } } },
+    ] };
+  },
+  gas: () => {
+    const v = P.veh;
+    return { title: '中壢加油站', note: () => '目前油量 ' + Math.round(v.fuel * 100) + '%', items: () => [
+      { label: '加滿油', price: Math.max(20, Math.ceil((1 - v.fuel) * 40) * 10), ok: () => v.fuel < 0.97, why: '油箱是滿的。', fn: () => { v.fuel = 1; v.noFuelMsg = false; } },
+      { label: '簡易修車', price: 700, ok: () => v.hp < v.spec.hp, why: '這台車沒有壞。', fn: () => { v.hp = v.spec.hp; v.burn = 0; } },
+    ] };
+  },
+  cloth: () => ({ title: '潮流服飾店', note: '換一身行頭——沒被警察盯著時可以降低通緝。', items: [
+    { label: '換一件新上衣', price: 300, fn: () => {
+      changeLook(L => { L.shirt = U.pick(E.SHIRTS.filter(c => c !== P.look.shirt)); });
+      if (P.wanted > 0) {
+        if (P.seen) UI.sub('警察正看著你換衣服……沒用啦！', 3);
+        else if (P.wanted <= 1) { E.clearWanted(); UI.sub('換了衣服，警察認不出你了。', 3); }
+        else { P.wanted--; P.heat = [0, 1, 5, 12, 24, 42][P.wanted]; P.evadeT = 0; UI.sub('換了衣服，通緝降了一級。', 3); }
+      }
+    } },
+    { label: '戴上／脫下帽子', price: 100, fn: () => changeLook(L => { L.hat = (L.hat === null || L.hat === undefined) ? U.pick([0x111111, 0xc0392b, 0x2980b9]) : null; }) },
+  ] }),
+  claw: () => ({ title: '夾娃娃機', note: '一次 $30，夾到限量公仔可以轉賣！', items: [
+    { label: '投幣夾一次', price: 30, fn: () => UI.timing({ title: '看準時機放下爪子！', zone: [0.44, 0.58], speed: 1.5, onDone: ok => {
+      if (ok) { P.money += 250; UI.sub('夾到限量公仔！轉手賣了 $250。', 3); Sfx.win(); } else { UI.sub('爪子太鬆了……差一點點。', 2.5); Sfx.click(); }
+    } }) },
+  ] }),
+  hoop: () => ({ title: '籃球場鬥牛', note: '阿伯：投進一球，五十變一百五啦！', items: [
+    { label: '下注 $50 投一球', price: 50, fn: () => UI.timing({ title: '在綠色區域出手！', zone: [0.4, 0.56], speed: 2.1, onDone: ok => {
+      if (ok) { P.money += 150; UI.sub('唰！空心進籃！贏了 $150。', 3); Sfx.win(); } else { UI.sub('打鐵……', 2); Sfx.click(); }
+    } }) },
+  ] }),
+};
+/* 小吃攤、餐廳外帶窗口：依店名猜賣什麼。[名稱, 價錢, 飽足, 生命, 精神] */
+const STALLFOOD = [
+  [/雞排|鹽酥雞|炸|魷魚/, [['大雞排', 80, 35, 40], ['鹽酥雞', 70, 30, 30], ['甜不辣', 40, 15, 10]]],
+  [/蚵仔煎/, [['蚵仔煎', 75, 40, 35], ['蚵仔湯', 50, 15, 12]]], [/臭豆腐|鴨血/, [['臭豆腐', 60, 30, 25], ['麻辣鴨血', 60, 25, 20]]],
+  [/香腸|大腸/, [['烤香腸', 40, 15, 10], ['大腸包小腸', 65, 35, 25]]], [/滷味|鴨頭|鹽水雞/, [['滷味一盤', 90, 35, 30], ['鹽水雞', 100, 35, 30]]],
+  [/藥燉|排骨/, [['藥燉排骨', 70, 30, 40], ['排骨飯', 85, 45, 30]]], [/刈包|潤餅|蔥油餅|車輪餅|地瓜|章魚|玉米/, [['招牌小點', 50, 22, 15], ['兩份帶走', 90, 40, 28]]],
+  [/拉麵|牛肉麵|麵線|意麵|麵/, [['招牌麵', 110, 45, 40], ['乾麵', 55, 30, 20], ['貢丸湯', 35, 10, 8]]],
+  [/飯|便當|滷肉|自助|燒臘|丼/, [['便當', 90, 50, 30], ['滷肉飯', 40, 30, 20], ['味噌湯', 20, 6, 5]]],
+  [/餃|包子|饅頭|鍋貼/, [['水餃十顆', 60, 35, 20], ['鍋貼十個', 65, 35, 20], ['酸辣湯', 35, 10, 8]]],
+  [/牛排/, [['牛排套餐', 220, 60, 60], ['玉米濃湯', 30, 8, 5]]], [/火鍋|麻辣|涮/, [['個人小火鍋', 180, 55, 50]]],
+  [/漢堡|麥當勞|肯德基|摩斯|炸雞|披薩|Pizza/i, [['漢堡套餐', 160, 50, 35], ['薯條', 50, 15, 8], ['可樂', 35, 5, 3, 8]]],
+  [/咖啡|Coffee|cafe|星巴克|路易莎|伯朗|cama/i, [['美式咖啡', 60, 0, 0, 25], ['拿鐵', 80, 8, 5, 22], ['可頌', 55, 18, 10]]],
+  [/早餐|蛋餅|吐司|晨/, [['蛋餅＋奶茶', 55, 30, 15, 5], ['火腿蛋吐司', 45, 25, 12], ['蘿蔔糕', 35, 20, 10]]],
+  [/冰|豆花|甜|木瓜牛奶|果汁/, [['豆花', 40, 12, 8], ['芒果冰', 90, 18, 12], ['木瓜牛奶', 55, 12, 8, 5]]],
+  [/茶|飲|奶|50嵐|清心|迷客夏|CoCo|可不可|大苑子|珍煮丹|老賴/i, [['珍珠奶茶', 60, 15, 15, 10], ['四季春', 40, 5, 8, 8], ['冬瓜檸檬', 45, 5, 8, 8]]],
+  [/粄條|客家/, [['客家粄條', 70, 38, 30], ['客家小炒', 120, 30, 30]]],
+];
+function stallMenu(s) {
+  if (s.stall === 'convenience') return Object.assign(SHOPS.cvs(), { title: s.name });
+  const hit = STALLFOOD.find(e => e[0].test(s.name)), list = hit ? hit[1] : [['招牌套餐', 100, 45, 35], ['小菜', 40, 12, 10], ['飲料', 30, 5, 5, 5]];
+  return { title: s.name, note: s.night ? '老闆：帥哥美女，來喔！剛炸好的！' : '老闆：內用還是外帶？', items: list.map(it => ({ label: it[0] + '（飽足 +' + it[2] + (it[4] ? '、精神 +' + it[4] : '') + '）', price: it[1], ok: it[2] > 0 ? canEat : canDrink, why: it[2] > 0 ? EATW : DRW, fn: eat({ food: it[2], hp: it[3], energy: it[4] || 0 }) })) };
+}
+SHOPS.stall = stallMenu; SHOPS.nstall = stallMenu;
+/* 走進店裡跟店員買東西 */
+G.roomMenu = function (room, n) {
+  const T = {
+    grocery: { title: room.name, note: '老闆：要什麼自己拿。', items: [{ label: '茶葉蛋（飽足 +10）', price: 15, ok: canEat, why: EATW, fn: eat({ food: 10, hp: 5 }) }, { label: '便當（飽足 +50）', price: 85, ok: canEat, why: EATW, fn: eat({ food: 50, hp: 30 }) }, { label: '提神飲料（精神 +20）', price: 35, ok: () => P.energy < 97, why: '你現在很有精神。', fn: eat({ energy: 20 }) }, { label: '報紙（打地鋪用）', price: 10, fn: () => { P.items.paper++; Sfx.pickup(); } }] },
+    eatery: { title: room.name, note: G.clock < 10.5 ? '老闆：早餐有蛋餅、蘿蔔糕喔！' : '老闆：內用外帶？', items: G.clock < 10.5 ? [{ label: '蛋餅＋奶茶（飽足 +30）', price: 55, ok: canEat, why: EATW, fn: eat({ food: 30, energy: 5, hp: 15 }) }, { label: '蘿蔔糕（飽足 +20）', price: 35, ok: canEat, why: EATW, fn: eat({ food: 20, hp: 10 }) }, { label: '鐵板麵（飽足 +35）', price: 60, ok: canEat, why: EATW, fn: eat({ food: 35, hp: 15 }) }]
+      : [{ label: '招牌麵（飽足 +45）', price: 90, ok: canEat, why: EATW, fn: eat({ food: 45, hp: 40 }) }, { label: '滷肉飯（飽足 +35）', price: 55, ok: canEat, why: EATW, fn: eat({ food: 35, hp: 25 }) }, { label: '切一盤小菜（飽足 +12）', price: 40, ok: canEat, why: EATW, fn: eat({ food: 12, hp: 10 }) }] },
+    drinks: { title: room.name, note: '店員：甜度冰塊？', items: [{ label: '珍珠奶茶（飽足 +15、精神 +10）', price: 60, ok: canDrink, why: DRW, fn: eat({ food: 15, energy: 10, hp: 15 }) }, { label: '冬瓜檸檬（精神 +8）', price: 40, ok: canDrink, why: DRW, fn: eat({ food: 5, energy: 8, hp: 10 }) }] },
+    breakfast: { title: room.name, note: '阿姨：帥哥美女要吃什麼？', items: [{ label: '蛋餅＋大冰奶（飽足 +30、精神 +5）', price: 60, ok: canEat, why: EATW, fn: eat({ food: 30, energy: 5, hp: 15 }) }, { label: '火腿蛋吐司（飽足 +25）', price: 45, ok: canEat, why: EATW, fn: eat({ food: 25, hp: 12 }) }, { label: '蘿蔔糕加蛋（飽足 +25）', price: 45, ok: canEat, why: EATW, fn: eat({ food: 25, hp: 12 }) }, { label: '鐵板麵＋荷包蛋（飽足 +40）', price: 70, ok: canEat, why: EATW, fn: eat({ food: 40, hp: 20 }) }, { label: '熱豆漿（精神 +6）', price: 20, ok: canDrink, why: DRW, fn: eat({ food: 6, energy: 6, hp: 5 }) }] },
+    cvs: Object.assign(SHOPS.cvs(), { title: room.name }),
+    lobby: { title: room.name, note: '管理員：找哪一戶？要上頂樓的話電梯在後面。', items: [{ label: '問管理員今天有沒有什麼事', fn: () => UI.sub('管理員：' + U.pick(['樓上又在裝潢，吵死了。', '最近常有人來發傳單，我都趕出去。', '頂樓風景不錯喔，可以看到整個中壢。', '下個月要收管理費了。']), 3.5) }] },
+    pharmacy: { title: room.name, note: '藥師：哪裡不舒服？', items: [{ label: 'OK 繃與藥膏（生命 +30）', price: 70, ok: hungry, why: '你沒有受傷。', fn: () => heal(30) }, { label: '急救包（生命全滿）', price: 220, ok: hungry, why: '你沒有受傷。', fn: () => heal(100) }] },
+    clothes: { title: room.name, note: '店員：都可以試穿喔。', items: [{ label: '換一件上衣顏色', price: 150, fn: () => changeLook(L => { L.shirt = U.pick(E.SHIRTS.filter(c => c !== P.look.shirt)); }) }, { label: '換成連帽外套', price: 300, fn: () => changeLook(L => { L.top = 'hoodie'; }) }, { label: '換成西裝', price: 800, fn: () => changeLook(L => { L.top = 'suit'; L.inner = 0xc0392b; L.shoes = 'leather'; }) }, { label: '戴上／脫下帽子', price: 100, fn: () => changeLook(L => { L.hat = (L.hat === null || L.hat === undefined) ? 'cap' : null; L.hatColor = U.pick([0x111111, 0xc0392b, 0x2980b9]); }) }] },
+    scooter: { title: room.name, note: '老闆：車牽進來我才能修，這裡先賣你零件。', items: [{ label: '安全帽內襯與手套（護甲 +25）', price: 200, ok: () => P.armor < 100, why: '已經穿滿了。', fn: () => { P.armor = Math.min(100, P.armor + 25); Sfx.pickup(); } }] },
+  };
+  if (!E.isOpen(room.type)) { UI.sub(room.name + '已經打烊了。', 2.5); return; }
+  if (room.type === 'shop' && room.sub === 'clinic') T.shop = Object.assign({}, T.pharmacy, { note: '護理師：先掛號，醫生等一下就看你。' });
+  else if (room.type === 'shop' && room.sub === 'bank') T.shop = { title: room.name, note: () => '存款 $' + P.bank, items: SHOPS.cvs().items.filter(i => i && /^ATM/.test(i.label)) };
+  else if (room.type === 'shop' && room.sub === 'beauty') T.shop = { title: room.name, note: '設計師：今天想剪什麼樣子？', items: [{ label: '剪短髮（清潔 +15）', price: 200, fn: () => { changeLook(L => { L.hairStyle = 'short'; }); G.life.consume({ clean: 15 }); } }, { label: '理平頭（清潔 +15）', price: 150, fn: () => { changeLook(L => { L.hairStyle = 'buzz'; }); G.life.consume({ clean: 15 }); } }, { label: '洗頭（清潔 +30）', price: 250, fn: () => G.life.consume({ clean: 30 }) }] };
+  const d = T[room.type] || (G.life.menus[room.type] && G.life.menus[room.type]({ name: room.name })); if (!d) return;
+  if (Array.isArray(d.items)) d.items = d.items.filter(Boolean);
+  const job = G.life.jobItem(room.type); if (job && d.items && !d.items.some(i => i && i.label === job.label)) d.items.push(job);
+  UI.menu(d);
+};
+function openShop(s) {
+  const def = SHOPS[s.id] || G.life.menus[s.id]; if (!def) return;
+  if (s.veh && !P.veh) { UI.sub('把車開進來才能使用。', 2); return; }
+  if (!E.isOpen(s.id)) { const h = E.HOURS[s.id]; UI.sub(s.name + '已經打烊了（營業時間 ' + h[0] + ':00–' + (h[1] % 24) + ':00）。', 3); return; }
+  const d = def(s); if (Array.isArray(d.items)) d.items = d.items.filter(Boolean); UI.menu(d);
+}
+G.openShop = openShop;
+const TAXI = []; // 計程車目的地：真實地點（W.setupAnchors 之後才知道座標）
+function taxiList() {
+  if (!TAXI.length) for (const id of ['station', 'market', 'market2', 'hospital', 'temple', 'sogo', 'cycu', 'ncu', 'garage', 'river', 'gas', 'police', 'park']) { const a = W.anchors[id]; if (!a) continue; const sp = W.spot(id); TAXI.push([a.label || a.name, sp.x, sp.z]); }
+  return TAXI;
+}
+function callTaxi() {
+  if (P.veh) return;
+  // 跳表：起跳 85 元（1.25 公里），之後每 200 公尺 5 元；路程用直線距離乘 1.3 估算
+  const fare = d => { const m = U.dist(P.x, P.z, d[1], d[2]) * 1.3; return 85 + Math.max(0, Math.ceil((m - 1250) / 200)) * 5; };
+  UI.menu({ title: '叫小黃（計程車）', note: '跳表計費（起跳 85 元）。被通緝或出任務時司機不載。', items: taxiList().filter(d => U.dist(P.x, P.z, d[1], d[2]) > 60).map(d => ({
+    label: d[0] + '（約 ' + (U.dist(P.x, P.z, d[1], d[2]) * 1.3 / 1000).toFixed(1) + ' 公里）', price: fare(d), close: true, ok: () => P.wanted === 0 && !MS.active, why: '司機：我不載麻煩人物，也不耽誤你辦正事！',
+    fn: () => { const h = U.dist(P.x, P.z, d[1], d[2]) * 1.3 / 8 / 3600 + 0.08; placeAt(d[1], d[2], P.yaw); G.life.advance(h); UI.fadeA = 1; UI.fade(0, 1.2); UI.sub('司機：到囉，' + d[0] + '！', 2.5); },
+  })) });
+}
+
+/* ---------- 玩家更新 ---------- */
+function nearestInteract() {
+  for (const g of MS.givers) if (U.dist(g.npc.x, g.npc.z, P.x, P.z) < 2.8) return { label: '和' + g.name + '交談', act: () => MS.talk(g) };
+  for (const s of W.shops) if (U.dist(s.x, s.z, P.x, P.z) < s.r) return { label: s.name + (s.veh ? '（要把車開進來）' : '') + (E.isOpen(s.id) ? '' : '（打烊）'), act: () => openShop(s) };
+  for (const b of (W.busStops || [])) if (U.dist(b.x, b.z, P.x, P.z) < 2.4) return { label: '搭公車（$15）', act: () => UI.menu(G.life.menus.bus()) };
+  if (P.roof) { const r = P.roof; if (U.dist(P.x, P.z, r.dx, r.dz) < 2.2) return { label: '搭電梯下樓', act: () => leaveRoof() }; return null; }
+  const rm = P.room;
+  if (rm && rm.type === 'lobby' && U.dist(P.x, P.z, rm.ex, rm.ez) < 1.8) return { label: '搭電梯到頂樓（' + Math.max(2, Math.round((rm.b.h - 0.6) / 3.3)) + ' 樓）', act: () => goRoof(rm) };
+  if (rm && rm.type !== 'home' && rm.type !== 'lobby') return { label: (FOODT[rm.type] ? '點餐：' : '跟店員買東西：') + rm.name + (E.isOpen(rm.type) ? '' : '（打烊）'), act: () => G.roomMenu(rm) };
+  let bn = null, bd = 2.6;
+  for (const n of G.npcs) {
+    if (n.hp <= 0 || n.air || !n.persona || n.mission || (n.state !== 'walk' && n.state !== 'return' && n.state !== 'idle' && n.state !== 'chat' && n.state !== 'follow' && n.state !== 'react' && n.state !== 'watch')) continue;
+    const d = U.dist(n.x, n.z, P.x, P.z); if (d < bd) { bd = d; bn = n; }
+  }
+  if (bn) return { label: '和' + bn.name + '交談', act: () => E.talkTo(bn) };
+  return null;
+}
+/* 大樓：搭電梯上頂樓。頂樓時不跟這棟樓本身碰撞，改成不能走出屋頂邊緣（女兒牆） */
+const FOODT = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, cvs: 1 };
+function roofSpot(b) { // 屋頂上離樓梯間最近、離邊緣夠遠的點
+  const p = b.p; let best = null;
+  for (let k = 0; k < 40 && !best; k++) { const t = k / 40, x = b.cx + (W.hash(b.i, k) - 0.5) * (b.bb[2] - b.bb[0]) * (1 - t * 0.9), z = b.cz + (W.hash(b.i, k + 99) - 0.5) * (b.bb[3] - b.bb[1]) * (1 - t * 0.9); if (roofIn(b, x, z, 1.2)) best = { x, z }; }
+  return best || { x: b.cx, z: b.cz };
+}
+function roofIn(b, x, z, m) { if (!W.geo.pip(b.p, x, z)) return false; const p = b.p; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) if (W.geo.near(x, z, p[j], p[j + 1], p[i], p[i + 1])[3] < m * m) return false; return true; }
+function goRoof(rm) {
+  const b = rm.b, sp = roofSpot(b);
+  UI.fadeA = 1; UI.fade(0, 1.2); G.life.advance(0.03);
+  P.roof = { b, y: b.h + 0.02, dx: sp.x, dz: sp.z, rm }; P.room = null;
+  P.x = sp.x + 1.6; P.z = sp.z; if (!roofIn(b, P.x, P.z, 0.6)) { P.x = sp.x; P.z = sp.z; } P.y = P.roof.y; P.vy = 0;
+  if (!W.roofDoor) W.roofDoor = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 2.4), new THREE.MeshLambertMaterial({ color: 0xcfcac0 }));
+  W.roofDoor.position.set(sp.x, P.roof.y + 1.3, sp.z); scene.add(W.roofDoor);
+  UI.sub('到頂樓了。這裡看得到整個中壢。走回樓梯間（灰色小屋）按 [E] 搭電梯下樓。', 5);
+}
+function leaveRoof() {
+  const r = P.roof; if (!r) return; P.roof = null; if (W.roofDoor) scene.remove(W.roofDoor);
+  UI.fadeA = 1; UI.fade(0, 1.2); G.life.advance(0.03);
+  P.x = r.rm.ex; P.z = r.rm.ez; P.y = W.groundY(P.x, P.z); P.vy = 0; UI.sub('回到一樓大廳。', 2);
+}
+G.goRoof = goRoof; G.leaveRoof = leaveRoof;
+function updateFoot(dt, busy) {
+  const ox = P.x, oz = P.z;
+  let f = 0, s = 0;
+  if (!busy) { f = (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0); s = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0); }
+  const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
+  let dx = fx * f - fz * s, dz = fz * f + fx * s, sp = 0;
+  const m = Math.hypot(dx, dz);
+  if (m > 0) {
+    dx /= m; dz /= m; sp = (K('ShiftLeft') || K('ShiftRight')) ? (P.energy < 15 || P.food <= 0 ? 6 : 7.6) * (P.runMul || 1) : 4.3; // 太累、太餓跑不快
+    P.x += dx * sp * dt; P.z += dz * sp * dt; P.yaw = U.angLerp(P.yaw, Math.atan2(dx, dz), 14 * dt);
+  }
+  P.speed = sp;
+  if (P.roof) { // 頂樓：只能在女兒牆裡面走，樓梯間也擋人
+    const b = P.roof.b; if (!roofIn(b, P.x, P.z, 0.45)) { if (roofIn(b, P.x, oz, 0.45)) P.z = oz; else if (roofIn(b, ox, P.z, 0.45)) P.x = ox; else { P.x = ox; P.z = oz; } }
+    const ddx = P.x - P.roof.dx, ddz = P.z - P.roof.dz; if (Math.abs(ddx) < 1.6 && Math.abs(ddz) < 1.6) { if (Math.abs(ddx) > Math.abs(ddz)) P.x = P.roof.dx + Math.sign(ddx) * 1.6; else P.z = P.roof.dz + Math.sign(ddz) * 1.6; }
+  } else {
+    W.collide(P, 0.4);
+    { const rm = W.roomAt(P.x, P.z); if (rm !== P.room) { P.room = rm; if (rm) UI.sub('走進：' + rm.name, 1.6); } } // 走進店面或民宅
+    for (const v of G.vehicles) { if (Math.abs(v.x - P.x) > 5 || Math.abs(v.z - P.z) > 5) continue; if (E.pushOut(P, 0.4, v)) W.collide(P, 0.4); }
+  }
+  const gy = P.roof ? P.roof.y : W.groundY(P.x, P.z);
+  if (!busy && Input.hit('Space') && P.y <= gy + 0.02) P.vy = 5.6;
+  P.vy -= 17 * dt; P.y += P.vy * dt; if (P.y < gy) { P.y = gy; P.vy = 0; }
+
+  const wd = WEAPONS[P.cur], gun = !wd.melee;
+  if (gun && (Input.mb[2] || P.aimT > 0)) P.yaw = U.angLerp(P.yaw, cam.yaw, 20 * dt);
+  if (!busy && gun && Input.mb[2]) { // 舉槍瞄準會嚇到路人
+    P.intT -= dt;
+    if (P.intT <= 0) {
+      P.intT = 0.4;
+      for (const n of G.npcs) { const ex = n.x - P.x, ez = n.z - P.z, d = Math.hypot(ex, ez); if (d < 12 && d > 0.1 && (ex * fx + ez * fz) / d > 0.92) E.intimidate(n); }
+    }
+  }
+  if (!busy && P.atkCd <= 0 && ((wd.auto ? Input.mb[0] : Input.mpressed[0]) || Input.hit('KeyJ') || (wd.auto && K('KeyJ')))) attack();
+
+  let prompt = '';
+  if (!busy) {
+    let bv = null, bd = 3.3;
+    for (const v of G.vehicles) { if (v.dead) continue; const d = U.dist(v.x, v.z, P.x, P.z) - (v.type === 'scooter' ? 0 : 0.8); if (d < bd) { bd = d; bv = v; } }
+    const it = nearestInteract();
+    if (it) prompt = '[E] ' + it.label;
+    if (bv) prompt += (prompt ? '　　' : '') + '[F] ' + (bv.ai ? '搶' : '上') + bv.spec.name;
+    if (Input.hit('KeyF') && bv) { enterVehicle(bv); UI.prompt(''); return; }
+    if (Input.hit('KeyE') && it) it.act();
+    else if (Input.hit('KeyT')) callTaxi();
+  }
+  UI.prompt(G.busy ? '' : prompt);
+}
+function updateDriving(dt, busy) {
+  const v = P.veh, i = v.inp;
+  if (busy) { i.thr = 0; i.st = 0; i.hb = true; }
+  else {
+    i.thr = (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0); i.st = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0); i.hb = K('Space');
+    if (Input.hit('KeyH')) { Sfx.horn(1); E.notice('horn', v.x + Math.sin(v.yaw) * 7, v.z + Math.cos(v.yaw) * 7, 10); E.panic(v.x + Math.sin(v.yaw) * 6, v.z + Math.cos(v.yaw) * 6, 6, null, 'gun'); }
+  }
+  let prompt = '[F] 下車';
+  if (!busy) {
+    for (const s of W.shops) if (s.veh && U.dist(s.x, s.z, v.x, v.z) < s.r) {
+      prompt = '[E] ' + s.name + '　　[F] 下車';
+      if (Input.hit('KeyE')) { if (Math.abs(v.speed) < 4) openShop(s); else UI.sub('先把車停好。', 1.5); }
+    }
+    if (Input.hit('KeyF')) { G.exitVehicle(false); UI.prompt(''); return; }
+  }
+  UI.prompt(G.busy ? '' : prompt);
+  Sfx.engine(true, Math.abs(v.speed) / v.spec.max, v.type === 'scooter');
+  if (v.fuel <= 0 && !v.noFuelMsg) { v.noFuelMsg = true; UI.sub('沒油了！去加油站，或換一台車。', 3); }
+}
+function updatePlayer(dt) {
+  P.atkCd -= dt; P.atkT = Math.max(0, P.atkT - dt); P.flinch = Math.max(0, (P.flinch || 0) - dt * 2.6); P.aimT = Math.max(0, P.aimT - dt); P.bustT = Math.max(0, P.bustT - dt * 0.6);
+  if (P.dead) { P.deadT -= dt; if (P.deadT <= 0) respawn(); return; }
+  if (P.wanted > 0 && P.bustT > 1.6) { die('busted'); return; }
+  if (G.life.tick(dt)) { P.speed = 0; return; }                                    // 睡覺、打工、搭公車中
+  if (P.downT > 0) { // 被撞倒在地上
+    P.downT -= dt; const k = Math.min(1, dt * 3); P.x += P.kx * dt; P.z += P.kz * dt; P.kx -= P.kx * k; P.kz -= P.kz * k; W.collide(P, 0.4);
+    const gy = W.groundY(P.x, P.z); P.vy -= 17 * dt; P.y += P.vy * dt; if (P.y < gy) { P.y = gy; P.vy = 0; } P.speed = 0;
+    if (P.downT <= 0) UI.sub('慢慢爬起來……', 1.2);
+    return;
+  }
+  G.life.update(dt);
+  const busy = G.busy;
+  if (!busy) {
+    for (let i = 0; i < WORDER.length; i++) if (Input.hit('Digit' + (i + 1))) { if (!G.setWeapon(WORDER[i])) UI.sub('你還沒有' + WEAPONS[WORDER[i]].name + '。', 1.2); }
+    if (Input.wheel) cycleWeapon(Input.wheel > 0 ? 1 : -1);
+    if (Input.hit('KeyQ')) cycleWeapon(1);
+    if (Input.hit('KeyM')) UI.toggleMap();
+    if (Input.hit('KeyV') && G.fpv) G.fpv.toggle();
+    if (Input.hit('KeyZ') && !P.veh) G.life.trySleep();
+    if (Input.hit('KeyO')) { sun.castShadow = !sun.castShadow; G.userShadow = sun.castShadow; UI.sub(sun.castShadow ? '陰影：開' : '陰影：關', 1.2); }
+  }
+  if (P.veh) updateDriving(dt, busy); else updateFoot(dt, busy);
+}
+/* 車輛／NPC 更新完之後，把玩家模型對齊 */
+function syncPlayer(dt) {
+  const g = P.h.g;
+  if (P.dead) { g.visible = true; E.pose(P.h, { dead: true }); g.rotation.set(-1.57, P.yaw, 0); g.position.set(P.x, P.y + 0.14, P.z); return; }
+  const sk = P.skip && /hotel|home|netcafe|street|passout/.test(P.skip.kind);
+  if (P.downT > 0 || sk) { g.visible = !P.skip || sk; E.pose(P.h, { dead: true }); g.rotation.set(-1.5, P.yaw, 0); g.position.set(P.x, P.y + (sk ? 0.18 : 0.14), P.z); return; }
+  if (P.skip) { g.visible = false; return; }
+  const v = P.veh;
+  if (v) {
+    P.x = v.x; P.z = v.z; P.y = v.y; P.yaw = v.yaw; P.speed = Math.abs(v.speed);
+    if (v.type === 'scooter') { // 騎機車：坐姿、戴安全帽
+      g.position.set(v.x + Math.sin(v.yaw) * MD.SEAT.z, v.y + MD.SEAT.y, v.z + Math.cos(v.yaw) * MD.SEAT.z);
+      g.rotation.set(0, v.yaw, v.g.rotation.z); E.pose(P.h, { sit: true, helmet: true });
+    }
+    return;
+  }
+  P.phase += dt * P.speed * 2.3;
+  const wd = WEAPONS[P.cur], gun = !wd.melee;
+  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn });
+  g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z);
+}
+
+/* ---------- 鏡頭 ---------- */
+function updateCamera(dt) {
+  const ax = (K('ArrowLeft') ? 1 : 0) - (K('ArrowRight') ? 1 : 0), ay = (K('ArrowDown') ? 1 : 0) - (K('ArrowUp') ? 1 : 0);
+  const fp = G.fpv && G.fpv.active(), aimFp = fp && Input.mb[2] && !WEAPONS[P.cur].melee;
+  cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * (aimFp ? 0.6 : 1);
+  cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * (aimFp ? 0.6 : 1), fp ? -1.3 : -0.3, fp ? 1.3 : 1.25);
+  if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
+    if (!G.busy) P.yaw = cam.yaw;
+    const eh = 1.6 * ((P.look && P.look.scale) || 1), bob = P.speed > 0.5 ? Math.abs(Math.sin(P.phase || 0)) * 0.035 * Math.min(1, P.speed / 7) : 0;
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), ex = P.x + Math.sin(cam.yaw) * 0.12, ez = P.z + Math.cos(cam.yaw) * 0.12, ey = P.y + eh + bob;
+    let sh = 0; if (G.shake > 0) sh = (Math.random() - 0.5) * G.shake * 0.25;
+    camera.position.set(ex + sh, ey + sh, ez); camera.lookAt(ex + Math.sin(cam.yaw) * cp, ey - sp, ez + Math.cos(cam.yaw) * cp);
+    const fov = aimFp ? 42 : 72; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = U.lerp(camera.fov, fov, Math.min(1, dt * 12)); camera.updateProjectionMatrix(); }
+    cam.cur = 0.3; cam.dist = 0.3; return;
+  }
+  if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
+  if (Input.mdx || Input.mdy || ax || ay) cam.idle = 0; else cam.idle += dt;
+  const v = P.veh; let td, tx = P.x, ty, tz = P.z;
+  if (v) {
+    td = v.type === 'scooter' ? 6.5 : 9; ty = P.y + 1.7;
+    if (cam.idle > 1.2 && Math.abs(v.speed) > 2) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); }
+  } else {
+    const gun = !WEAPONS[P.cur].melee; td = gun && Input.mb[2] ? 3 : P.room ? 2.7 : 5; ty = P.y + 1.65;
+    if (gun) { tx -= Math.cos(cam.yaw) * 0.55; tz += Math.sin(cam.yaw) * 0.55; }
+  }
+  cam.dist = U.lerp(cam.dist, td, Math.min(1, 6 * dt));
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const dx = -Math.sin(cam.yaw) * cp, dy = sp, dz = -Math.cos(cam.yaw) * cp;
+  let d = cam.dist; const t = W.rayHit(tx, ty, tz, dx, dy, dz, d + 0.4, true);
+  d = Math.max(0.7, Math.min(d, t - 0.3)); cam.cur = d;
+  let cx = tx + dx * d, cy = Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
+  if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }
+  camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz);
+}
+
+/* ---------- 日夜與天氣 ---------- */
+function updateSky(dt) {
+  G.life.advance(dt / 30); // 現實 30 秒 = 遊戲 1 小時
+  GX.update(dt, P);
+}
+function makeRain() {
+  const n = 2200, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[i * 3] = U.rand(-30, 30); pos[i * 3 + 1] = U.rand(0, 28); pos[i * 3 + 2] = U.rand(-30, 30); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  rain = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xc4d8ff, size: 0.22, transparent: true, opacity: 0.6, depthWrite: false }));
+  rain.frustumCulled = false; rain.visible = false; scene.add(rain);
+}
+function updateWeather(dt) {
+  if (G.wT === undefined) G.wT = U.rand(150, 300);
+  G.wT -= dt;
+  if (G.wT <= 0) { G.raining = !G.raining; G.wT = G.raining ? U.rand(80, 140) : U.rand(240, 480); if (G.raining) UI.sub('午後雷陣雨來了，路面變滑，小心駕駛。', 4); }
+  G.rain = U.clamp(G.rain + (G.raining ? 1 : -1) * dt / 6, 0, 1);
+  rain.visible = G.rain > 0.02;
+  if (!rain.visible) return;
+  rain.material.opacity = 0.6 * G.rain; rain.position.set(camera.position.x, 0, camera.position.z);
+  const a = rain.geometry.attributes.position, arr = a.array;
+  for (let i = 1; i < arr.length; i += 3) { arr[i] -= 34 * dt; if (arr[i] < 0) arr[i] += 28; }
+  a.needsUpdate = true;
+  G.rsT = (G.rsT || 0) - dt; if (G.rsT <= 0) { G.rsT = 0.35; Sfx.noise(0.5, 0.05 * G.rain, 5000, 'highpass'); }
+}
+
+/* ---------- 存檔（三格）：角色、名字、位置、錢、武器、任務進度、時間、生活狀態 ---------- */
+G.slot = 0;
+function snapshot() {
+  const c = G.charOf ? G.charOf(P.char) : null;
+  return { v: 2, char: P.char, pname: P.pname, x: Math.round(P.x * 10) / 10, z: Math.round(P.z * 10) / 10, yaw: P.yaw,
+    money: P.money, bank: P.bank, weapons: P.weapons, ammo: P.ammo, done: MS.done, look: P.look, clock: G.clock, day: G.day, date0: G.date0,
+    food: P.food, energy: P.energy, clean: P.clean, items: P.items, rentUntil: P.rentUntil, luckDay: P.luckDay,
+    meta: { name: P.pname, cname: c ? c.title : '', money: P.money + P.bank, day: G.day, date: G.life.dateStr(), time: G.life.hhmm(), area: W.areaName(P.x, P.z), done: Object.keys(MS.done).length, at: Date.now() } };
+}
+function save() {
+  if (!G.slot || !G.started) return false;
+  try { localStorage.setItem(SLOT_KEY(G.slot), JSON.stringify(snapshot())); return true; } catch (e) { return false; } // 無痕模式等情況下略過
+}
+G.readSlot = n => { try { const s = JSON.parse(localStorage.getItem(SLOT_KEY(n)) || 'null'); return s && s.v === 2 ? s : null; } catch (e) { return null; } };
+G.deleteSlot = n => { try { localStorage.removeItem(SLOT_KEY(n)); } catch (e) { /* ignore */ } };
+/* 換角色：外觀（拼裝模型的顏色）＋真人模型 */
+function applyChar(c) {
+  P.char = c.id; P.look = Object.assign({}, c.look); E.relook(P.h, P.look);
+  P.h.avFix = c.av; if (G.people && G.people.release) G.people.release(P.h); P.h.av = null;
+  P.runMul = c.runMul || 1;
+}
+G.applyChar = applyChar;
+function placeAt(x, z, yaw) {
+  if (P.roof) { P.roof = null; if (W.roofDoor) scene.remove(W.roofDoor); }
+  P.x = x; P.z = z; P.yaw = yaw || 0; cam.yaw = P.yaw; W.ensure(P.x, P.z); P.y = W.groundY(P.x, P.z);
+  if (E.repopulate) E.repopulate();
+}
+G.placeAt = placeAt;
+/* 開新遊戲：在中壢車站前站出發 */
+G.newGame = function (c, name, slot) {
+  G.slot = slot; P.pname = name || c.name; applyChar(c);
+  P.money = c.money; P.bank = 0; P.hp = 100; P.armor = c.armor || 0; P.weapons = { fist: true }; for (const k in P.ammo) P.ammo[k] = 0;
+  for (const w of (c.weapons || [])) P.weapons[w] = true;
+  P.items = Object.assign({ paper: 0, umb: false }, c.items || {}); P.food = 80; P.energy = 90; P.clean = 90; P.rentUntil = 0; P.luckDay = -1;
+  MS.done = {}; G.clock = c.clock || 9;
+  const st = W.anchors.station; if (st) placeAt(st.cx, st.cz, st.cyaw + Math.PI);
+  G.setWeapon('fist'); G.started = false; G.resume(); save();
+};
+/* 讀檔 */
+G.loadSlot = function (slot) {
+  const s = G.readSlot(slot); if (!s) return false;
+  G.slot = slot; P.pname = s.pname;
+  const c = G.charOf ? G.charOf(s.char) : null; if (c) applyChar(c);
+  if (s.look) { P.look = s.look; E.relook(P.h, P.look); }
+  P.money = s.money | 0; P.bank = s.bank | 0; P.weapons = { fist: true };
+  for (const w of WORDER) if (s.weapons && s.weapons[w]) P.weapons[w] = true;
+  for (const k in P.ammo) P.ammo[k] = (s.ammo && s.ammo[k]) | 0;
+  MS.done = s.done || {};
+  if (typeof s.clock === 'number') G.clock = s.clock;
+  if (typeof s.day === 'number') { G.day = s.day; G.date0 = s.date0 || G.date0; }
+  for (const k of ['food', 'energy', 'clean', 'rentUntil', 'luckDay']) if (typeof s[k] === 'number') P[k] = s[k];
+  P.items = Object.assign({ paper: 0, umb: false }, s.items || {});
+  if (typeof s.x === 'number') placeAt(s.x, s.z, s.yaw);
+  G.setWeapon('fist'); G.started = false; G.resume();
+  UI.sub('讀取存檔 ' + slot + '：' + (s.pname || '') + '，' + (s.meta ? s.meta.date + ' ' + s.meta.time + '，在' + s.meta.area : ''), 5);
+  return true;
+};
+G.save = save;
+
+/* ---------- 主迴圈 ---------- */
+function tick(dt) {
+  G.t += dt; G.tickN++; G.shake = Math.max(0, G.shake - dt * 2.5);
+  updateSky(dt); updateWeather(dt);
+  updatePlayer(dt);
+  E.update(dt);
+  syncPlayer(dt);
+  MS.update(dt); if (G.nav) G.nav.update(dt); if (G.fpv) G.fpv.update(dt);
+  FX.update(dt); W.update(dt);
+  updateCamera(dt);
+  UI.update(dt); if (G.tickN % 2 === 0) E.bubbles();
+  G.saveT = (G.saveT || 0) + dt; if (G.saveT > 20) { G.saveT = 0; save(); }
+}
+G.tick = tick;
+/* 不經過畫面更新直接快轉模擬（自動測試用） */
+G.sim = function (sec, dt) { dt = dt || 1 / 60; const n = Math.round(sec / dt); for (let i = 0; i < n; i++) { tick(dt); Input.endFrame(); } };
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = (now - last) / 1000; last = now;
+  if (!(dt > 0)) dt = 0.016;
+  if (!G.paused && dt < 0.5) autoQuality(dt);
+  dt = Math.min(dt, 0.05);
+  G.frameN = (G.frameN || 0) + 1; renderer.shadowMap.needsUpdate = G.frameN % 2 === 0;
+  if (UI.mapOpen && G.started) { if (Input.hit('KeyM') || Input.hit('Escape')) UI.toggleMap(false); } // 看大地圖時遊戲暫停
+  else if (!G.paused) tick(dt);
+  else if (!G.started && !G.freezeCam) {
+    if (G.selCam) { // 選角色：鏡頭從正面拍人物，人物在畫面左半邊
+      syncPlayer(dt); if (G.people) { G.people.want(P.h, 0, 'player'); G.people.update(dt); }
+      const sx = Math.sin(P.yaw), cz = Math.cos(P.yaw), rx = cz, rz = -sx, sw = Math.sin(performance.now() / 2600) * 0.25, off = window.innerWidth > 900 ? 0.75 : 0;
+      camera.position.set(P.x + sx * 3.1 + rx * (off + sw), P.y + 1.45, P.z + cz * 3.1 + rz * (off + sw)); camera.lookAt(P.x + rx * off, P.y + 1.0, P.z + rz * off); GX.update(dt, P);
+    } else { cam.yaw += dt * 0.06; cam.pitch = 0.34; cam.dist = 9; updateCamera(dt); GX.update(dt, P); }
+  }
+  UI.drawMaps();
+  renderer.render(scene, camera);
+  if (G.fpv) G.fpv.render(renderer, camera);
+  Input.endFrame();
+}
+/* 畫面持續低於約 30fps 時：先關陰影，再降解析度 */
+function autoQuality(dt) {
+  G.avgDt = U.lerp(G.avgDt || 0.016, dt, 0.04);
+  G.qT = (G.qT || 0) + dt;
+  if (G.qT < 6 || G.avgDt < 0.034) return;
+  if (sun.castShadow && !G.userShadow) { sun.castShadow = false; G.qT = 0; G.avgDt = 0.02; UI.sub('畫面有點卡，已自動關閉陰影（按 O 可以再打開）。', 5); }
+  else if (renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); G.qT = 0; G.avgDt = 0.02; UI.sub('已自動降低解析度以維持流暢。', 4); }
+}
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
+}
+function lock() { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 沒有滑鼠鎖定也能玩（方向鍵轉視角） */ } }
+function pause() {
+  if (!G.started || G.paused) return;
+  G.paused = true; UI.el.overlay.style.display = 'flex'; if (G.title) G.title.showPause(); else { UI.el.ovtitle.textContent = '遊戲暫停'; UI.el.go.textContent = '點擊畫面繼續'; }
+  Sfx.engine(false, 0); Sfx.siren(false, 0); save();
+}
+function resume() {
+  Sfx.init(); if (Sfx.ctx && Sfx.ctx.state === 'suspended') Sfx.ctx.resume();
+  if (!G.started) {
+    G.started = true; cam.yaw = P.yaw; cam.pitch = 0.24; cam.dist = 5;
+    if (!G.loadedMsg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。去找【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 8);
+  }
+  G.paused = false; UI.el.overlay.style.display = 'none'; Input.endFrame(); lock();
+}
+G.pause = pause; G.resume = resume; G.lock = lock;
+function init() {
+  canvas = document.getElementById('c');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(62, 1, 0.4, 900);
+  GX.init(renderer, scene, camera); sun = GX.sun;
+  G.scene = scene; G.camera = camera; G.renderer = renderer;
+
+  W.build(scene); FX.init(scene); MD.initWheels(scene); MD.initFar(scene); if (G.people) G.people.load();
+  { const st = W.anchors.station; if (st) { P.x = st.cx; P.z = st.cz; P.yaw = st.cyaw + Math.PI; cam.yaw = P.yaw; } } // 從中壢車站前出發
+  W.ensure(P.x, P.z); P.y = W.groundY(P.x, P.z);
+  P.h = E.makeHuman(P.look, true); scene.add(P.h.g); // 主角永遠用高精細模型
+  E.populate(); MS.init(); UI.init(); G.life.init();
+  G.setWeapon('fist');
+  makeRain(); Input.init(canvas); resize(); window.addEventListener('resize', resize);
+
+  UI.el.overlay.addEventListener('click', e => { if (G.started && !e.target.closest('button')) resume(); }); // 標題畫面要用按鈕選；暫停時點畫面繼續
+  canvas.addEventListener('click', () => { if (!G.paused && document.pointerLockElement !== canvas) lock(); });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === canvas) G.hadLock = true;
+    else if (G.hadLock && G.started && !G.paused && !UI.mapOpen) pause();
+  });
+  window.addEventListener('keydown', e => {
+    if (e.code !== 'KeyP' || !G.started) return;
+    if (G.paused) resume(); else { pause(); if (document.exitPointerLock) document.exitPointerLock(); }
+  });
+  updateSky(0); syncPlayer(0); updateCamera(0.016);
+  if (G.title) G.title.init();
+  requestAnimationFrame(frame);
+}
+window.addEventListener('error', e => { const el = document.getElementById('err'); if (el) el.textContent += (e.message || e) + ' @ ' + (e.filename || '').split('/').pop() + ':' + e.lineno + '\n'; });
+init();
+})();

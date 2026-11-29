@@ -1,0 +1,1 @@
+[out:json][timeout:300][bbox:24.923,121.149,25.031,121.269];(way["landuse"];way["leisure"];way["amenity"];way["natural"];rel["landuse"];rel["leisure"];);out body geom qt;

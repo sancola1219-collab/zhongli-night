@@ -1,0 +1,1 @@
+[out:json][timeout:500][maxsize:1073741824][bbox:24.923,121.149,25.031,121.269];(way["building"];rel["building"];);out body geom qt;

@@ -1,0 +1,1 @@
+[out:json][timeout:300];area(3601526714)->.a;(way["highway"](area.a);way["railway"](area.a);way["waterway"](area.a);way["natural"="water"](area.a);rel(1526714););out body geom qt;
