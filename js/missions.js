@@ -2,7 +2,7 @@
 /* 任務系統、任務人物、街頭隨機事件 */
 (function () {
 const W = G.world, E = G.ent, FX = G.fx;
-const MS = G.missions = { defs: [], givers: [], active: null, done: {}, idx: -1, timer: -1, ctx: null, marker: null, target: null, evT: 70, ev: null };
+const MS = G.missions = { defs: [], givers: [], active: null, done: {}, idx: -1, timer: -1, ctx: null, marker: null, target: null };
 
 const GIVERS = [
   { id: 'chen', name: '運將老陳', at: () => W.spot('station', 14, 0), icon: '運', idle: '最近生意普普，改天再來找我。', look: { shirt: 0xffffff, top: 'vest', inner: 0xf1c40f, pants: 0x2c3e50, skin: 0xe0ac69, hair: 0x6a6a6a, hairStyle: 'short', hat: 'cap', hatColor: 0x2a2a2e, shoes: 'leather', glasses: 'clear', build: 1.08 } },
@@ -227,7 +227,7 @@ MS.update = function (dt) {
     if (has && !g.marker) g.marker = FX.marker(g.x, g.z, 0xffe14d, 1.0, true);
     else if (!has && g.marker) { FX.unmark(g.marker); g.marker = null; }
   }
-  updateEvents(dt);
+  if (G.inc) G.inc.update(dt); // 路上的突發事件
   const def = MS.active;
   if (!def) return;
   const c = MS.ctx, s = def.steps[MS.idx], p = G.player;
@@ -262,46 +262,10 @@ MS.blips = function () {
     if (c.veh && !c.veh.removed && G.player.veh !== c.veh) out.push({ x: c.veh.x, z: c.veh.z, color: '#5ab0ff', r: 5, edge: true });
     for (const n of c.targets) if (n.hp > 0 && !n.removed) out.push({ x: n.x, z: n.z, color: '#ff4d4d', r: 4, edge: false });
   }
-  if (MS.ev && !MS.ev.thief.removed) out.push({ x: MS.ev.thief.x, z: MS.ev.thief.z, color: '#ff4d4d', r: 5, edge: true, pulse: true });
+  if (G.inc) for (const b of G.inc.blips()) out.push(b);
   return out;
 };
 
-/* ---------- 街頭隨機事件：有人被搶，要不要見義勇為由你決定 ---------- */
-function endEvent() {
-  const ev = MS.ev; MS.ev = null; if (!ev) return;
-  const th = ev.thief;
-  if (!th.removed) { th.mission = false; th.temp = true; }
-}
-function updateEvents(dt) {
-  const p = G.player;
-  if (MS.ev) {
-    const ev = MS.ev, th = ev.thief, vi = ev.victim; ev.t += dt;
-    if (th.removed) { endEvent(); return; }
-    if (th.hp < 45) {
-      const r = U.randi(200, 500);
-      UI.banner('見義勇為', '搶匪被你制伏了　+$' + r, '#4dff88', 3.5);
-      UI.sub((vi.removed ? '路人' : vi.name) + '：謝謝你！這點心意請你收下！', 4);
-      p.money += r; Sfx.win();
-      if (th.hp > 0) { th.state = 'hands'; th.handT = 4; }
-      endEvent(); return;
-    }
-    if (ev.t > 45 || U.dist(th.x, th.z, p.x, p.z) > 150) { UI.sub('搶匪跑掉了……', 2.5); endEvent(); }
-    return;
-  }
-  if (MS.active || p.dead || p.wanted > 0 || G.busy) return;
-  MS.evT -= dt; if (MS.evT > 0) return;
-  MS.evT = U.rand(90, 170);
-  const cands = G.npcs.filter(n => {
-    if (n.type !== 'civ' || n.temp || n.mission || n.hp <= 0 || n.state !== 'walk') return false;
-    const d = U.dist(n.x, n.z, p.x, p.z); return d > 16 && d < 45;
-  });
-  if (!cands.length) { MS.evT = 15; return; }
-  const vi = U.pick(cands);
-  const th = E.spawnNPC({ type: 'gang', name: '搶匪', x: vi.x + 0.9, z: vi.z + 0.9, state: 'flee', fleeT: 45, fx: vi.x, fz: vi.z, fast: 6.3, mission: true, look: { shirt: 0x222226, top: 'long', pants: 0x33363b, skin: 0xe0ac69, hair: 0x141414, hat: 'cap', hatColor: 0x111111, mask: true, shoes: 'sneaker', shoe: 0x222222 } });
-  W.collide(th, 0.35);
-  vi.pause = 9;
-  UI.sub(vi.name + '：搶劫啊！！誰來幫我抓住他！（地圖上的紅點）', 5);
-  MS.ev = { thief: th, victim: vi, t: 0 };
-}
-MS.triggerEvent = function () { MS.evT = 0; };
+/* 街頭隨機事件（吵架、擦撞、搶包包、昏倒、醉漢）在 incidents.js；這裡留一個測試用的入口 */
+MS.triggerEvent = function () { if (G.inc) G.inc.nextT = 0; };
 })();

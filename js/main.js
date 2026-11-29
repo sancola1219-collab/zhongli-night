@@ -364,6 +364,7 @@ function callTaxi() {
 /* ---------- 玩家更新 ---------- */
 function nearestInteract() {
   for (const g of MS.givers) if (U.dist(g.npc.x, g.npc.z, P.x, P.z) < 2.8) return { label: '和' + g.name + '交談', act: () => MS.talk(g) };
+  { const ic = G.inc && G.inc.interact(); if (ic) return ic; } // 路上的突發事件：勸架、撲倒小偷、急救…
   for (const s of W.shops) if (U.dist(s.x, s.z, P.x, P.z) < s.r) return { label: s.name + (s.veh ? '（要把車開進來）' : '') + (E.isOpen(s.id) ? '' : '（打烊）'), act: () => openShop(s) };
   for (const b of (W.busStops || [])) if (U.dist(b.x, b.z, P.x, P.z) < 2.4) return { label: '搭公車（$15）', act: () => UI.menu(G.life.menus.bus()) };
   if (P.roof) { const r = P.roof; if (U.dist(P.x, P.z, r.dx, r.dz) < 2.2) return { label: '搭電梯下樓', act: () => leaveRoof() }; return null; }

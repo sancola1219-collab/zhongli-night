@@ -197,7 +197,7 @@ const UI = {
     if (G.waypoint) B(G.waypoint.x, G.waypoint.z, '#7dd3ff', 6 * pulse, '★', true);
     if (Math.floor(performance.now() / 300) % 2) for (const n of G.npcs) if (n.report && !n.report.inc.done && n.hp > 0) B(n.x, n.z, '#ff3030', 4, null, true); // 正在報警的人
     for (const g of MS.givers) if (MS.hasJob(g)) B(g.x, g.z, '#ffe14d', 8, g.icon, true);
-    for (const b of MS.blips()) B(b.x, b.z, b.color, b.r * (b.pulse ? pulse : 1), null, b.edge);
+    for (const b of MS.blips()) B(b.x, b.z, b.color, b.r * (b.pulse ? pulse : 1), b.ch || null, b.edge);
     if (p.wanted > 0) {
       const fl = Math.floor(performance.now() / 250) % 2 ? '#ff4040' : '#4080ff';
       for (const v of G.vehicles) if (v.police && v.ai && v.ai.police && !v.dead) B(v.x, v.z, fl, 5, null, false);
@@ -283,7 +283,7 @@ const UI = {
     for (const s of W.shops) if (!s.room && !(s.noBig && v.s < 1.2)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 水龍頭太多，放大到很近才畫
     if (G.waypoint) BB(G.waypoint.x, G.waypoint.z, '#7dd3ff', 9 * pulse, '★');
     for (const g of MS.givers) if (MS.hasJob(g)) BB(g.x, g.z, '#ffe14d', 10, g.icon);
-    for (const q of MS.blips()) BB(q.x, q.z, q.color, q.r * pulse, null);
+    for (const q of MS.blips()) BB(q.x, q.z, q.color, q.r * pulse, q.ch || null);
     const pp = toPx(p.x, p.z); this.arrow(b, pp[0], pp[1], p.veh ? p.veh.yaw : p.yaw, 12);
     b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(6, S - 22, 330, 18); b.fillStyle = '#ddd'; b.font = '11px ' + W.FONT; b.textAlign = 'left'; b.fillText(W.credit || '地圖資料 © OpenStreetMap contributors', 10, S - 12); b.textAlign = 'center';
     // 比例尺

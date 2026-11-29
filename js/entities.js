@@ -399,6 +399,7 @@ function updateNPC(n, dt) {
   if (n.hp <= 0) { n.deadT += dt; if (!n.rag) { E.pose(h, { dead: true }); n.rag = true; } h.g.rotation.set(-1.57, n.yaw, 0); h.g.position.set(n.x, n.y + 0.14, n.z); return; }
   n.rag = false;
   const dP = U.dist(n.x, n.z, p.x, p.z);
+  if (n.inc && G.inc && G.inc.drive(n, dt, dP)) return; // 突發事件裡的人（吵架、小偷、昏倒…）：動作由 incidents.js 控制
   let sp = 0, aim = false, hands = false;
   if (n.report) callTick(n, dP, dt);
   if (n.type === 'civ' && !n.mission && dP < 26) { n.awT -= dt; if (n.awT <= 0) { n.awT = 0.3; const s0 = n.state; if (s0 === 'walk' || s0 === 'idle' || s0 === 'chat' || s0 === 'follow' || s0 === 'return' || s0 === 'watch' || s0 === 'react') aware(n, dP); } }

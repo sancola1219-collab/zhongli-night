@@ -5,11 +5,11 @@ window.SelfTest = function () {
   TestKit();
   const p = G.player, E = G.ent, W = G.world, MS = G.missions, A = W.anchors, out = [];
   const ok = (name, cond, info) => out.push((cond ? '✔ ' : '✘ ') + name + (info !== undefined ? '  [' + info + ']' : ''));
-  const fresh = () => { UI.closeAll(); if (MS.active) MS.fail('reset', true); if (p.dead) G.sim(5); if (p.veh) G.exitVehicle(true); T.reset(); G.setWeapon('fist'); G.god = false; G.waypoint = null; };
+  const fresh = () => { UI.closeAll(); if (MS.active) MS.fail('reset', true); if (p.dead) G.sim(5); if (p.veh) G.exitVehicle(true); T.reset(); G.setWeapon('fist'); G.god = false; G.waypoint = null; if (G.inc) G.inc.clear(); };
   const civ = react => G.npcs.find(n => n.type === 'civ' && n.state === 'walk' && n.persona && !n.temp && !n.group && !n.leader && !n.indoor && !G.npcs.some(m => m !== n && Math.hypot(m.x - n.x, m.z - n.z) < 3) && (!react || n.persona.react === react));
   const clearAround = (x, z, r, keep) => { for (const q of G.npcs.slice()) if (q !== keep && !q.mission && !q.keep && U.dist(q.x, q.z, x, z) < r) E.removeNPC(q); for (const v of G.vehicles.slice()) if (v.ai && !v.mission && U.dist(v.x, v.z, x, z) < r) E.removeVeh(v); };
   const ST = W.spot('station'), SG = A.sogo;
-  const slot0 = G.slot; G.slot = 9;
+  const slot0 = G.slot; G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
   try {
   MS.done = {}; p.money = 5000; p.bank = 0; p.weapons = { fist: true }; p.ammo = { pistol: 0, smg: 0, shotgun: 0 }; G.raining = false; G.rain = 0; G.wT = 9999; p.runMul = 1;
 
@@ -217,6 +217,40 @@ window.SelfTest = function () {
     ok('第一人稱（V）：鏡頭在眼睛、拿槍打身體 34／爆頭 85', fpOn && body === 34 && head === 85, '身體 ' + body + '、爆頭 ' + head);
     T.tap('KeyV'); ok('再按 V 回到第三人稱', !G.fpv.active() && p.h.g.visible); }
 
+  // 13. 路上的突發事件（路人吵架、擦撞、搶包包、昏倒、醉漢）
+  fresh(); G.clock = 15; G.rain = 0; G.raining = false; T.tp(ST.x, ST.z, ST.yaw); G.sim(0.3);
+  { const I = G.inc, K = Input.keys, nearTo = (n, o, k) => T.tp(n.x + (n.x - o.x) * k, n.z + (n.z - o.z) * k), openDlg = () => { UI.el.dchoices.textContent = ''; T.tap('KeyE'); for (let i = 0; i < 4 && !UI.el.dchoices.textContent; i++) T.tap('KeyE'); };
+    // 吵架：兩個人面對面吵、頭上有對話、小地圖有「!」，越吵越兇
+    const q = I.start('quarrel', { min: 10, max: 25, any: true }), h0 = q ? q.heat : 0; G.sim(4);
+    ok('路人吵架：兩個人面對面吵、有對話泡泡、小地圖有「!」、越吵越兇', !!q && q.a.ia.k === 'argue' && q.b.ia.k === 'argue' && q.n0 >= 1 && q.heat > h0 && I.blips().some(b => b.ch === '!'), q ? q.R[0] + '　火氣 ' + h0.toFixed(0) + '→' + q.heat.toFixed(0) : '沒有產生');
+    // 走過去按 E 勸架：好言相勸 → 有謝禮、兩個人各自走開
+    nearTo(q.a, q.b, 1.3); G.sim(0.1); const lab = UI._c._p || ''; q.heat = 0; const m0 = p.money; openDlg(); const chs = UI.el.dchoices.textContent; T.tap('Digit1'); G.sim(7);
+    ok('按 E 勸架：有對話選項，勸成功有謝禮、兩個人各自走開', /勸架/.test(lab) && /好言相勸/.test(chs) && q.result === 'ok' && p.money > m0 && q.closing && (!q.a.inc || q.a.ia.k === 'leave'), lab.replace('[E] ', '') + '　+$' + (p.money - m0));
+    // 沒人管：吵到推擠、打起來，有人被打倒受傷，路人報警、警車出動
+    I.clear(); const f = I.start('quarrel', { min: 10, max: 25, any: true }); f.heat = 100; G.sim(0.2); const fought = f.ph === 'fight';
+    for (let i = 0; i < 60 && f.ph === 'fight'; i++) G.sim(0.5); G.sim(8);
+    ok('沒人勸就打起來：有人被打倒受傷、警車出動', fought && f.ph === 'hurt' && !!f.victim && f.victim.hp < 50 && !!f.cop && f.result === 'bad', '受傷：' + (f.victim ? f.victim.name + ' 生命 ' + Math.round(f.victim.hp) : '—') + '　警車：' + (f.cop ? '出動' : '沒來'));
+    // 搶包包：追上去按 E 撲倒搶匪 → 撿回包包 → 還給失主（見義勇為不會被通緝）
+    I.clear(); const s = I.start('snatch', { min: 25, max: 40, any: true }); let k = 0; while (s.st !== 'run' && k++ < 900) G.sim(1 / 30);
+    const th = s.th; G.sim(0.5); T.tp(th.x - Math.sin(th.yaw) * 1.1, th.z - Math.cos(th.yaw) * 1.1); const lab2 = UI._c._p || ''; T.tap('KeyE'); const caught = s.st === 'caught'; G.sim(0.3);
+    const bp = s.bag.position; T.tp(bp.x + 0.2, bp.z); G.sim(0.3); const got = s.st === 'back', V = s.v; T.tp(V.x + 1.2, V.z + 0.3); G.sim(0.2); const m1 = p.money; UI.el.dchoices.textContent = ''; T.tap('KeyE'); T.tap('Digit1'); G.sim(0.5);
+    ok('搶包包：追上去撲倒搶匪、撿回包包還給失主，有獎勵也不會被通緝', /撲倒搶匪/.test(lab2) && caught && got && s.result === 'ok' && p.money > m1 && p.wanted === 0, '+$' + (p.money - m1) + '　通緝 ' + p.wanted);
+    // 有人昏倒：看症狀急救（低血糖給甜的）就會醒過來
+    I.clear(); const fa = I.start('faint', { min: 12, max: 25, any: true }); fa.cause = 'sugar'; const fv = fa.v; T.tp(fv.x + Math.cos(fv.yaw) * 1.5, fv.z - Math.sin(fv.yaw) * 1.5); G.sim(0.2); const lab3 = UI._c._p || '';
+    UI.el.dchoices.textContent = ''; T.tap('KeyE'); const desc = UI.el.dtext.textContent; T.tap('Digit2'); G.sim(8);
+    ok('有人昏倒：看症狀急救（低血糖給甜的）就會醒過來', /查看昏倒/.test(lab3) && /糖/.test(desc) && fa.result === 'ok' && !fv.ilie, fa.who + '：' + desc.slice(1, 20) + '…');
+    // 擦撞：兩台車追撞閃雙黃燈、駕駛下車吵；勸好之後回車上開走
+    I.clear(); let c = null; for (let i = 0; i < 4 && !c; i++) c = I.start('crash', { min: 15, max: 60, any: true });
+    if (c) { const set = c.cars.length === 2 && c.cars.every(v => v.haz && v.haz.length === 4) && c.a.ia.k === 'argue'; nearTo(c.a, c.b, 1.3); G.sim(0.1); c.heat = 0; openDlg(); T.tap('Digit1'); G.sim(18);
+      ok('擦撞車禍：兩台車追撞閃雙黃燈，勸好之後駕駛回車上開走', set && c.result === 'ok' && !!c.carA.ai && !!c.carB.ai, c.carA.spec.name + '被' + c.carB.spec.name + '追撞'); }
+    else ok('擦撞車禍：兩台車追撞閃雙黃燈，勸好之後駕駛回車上開走', false, '找不到地點');
+    // 醉漢：直接架走他會打起來，打到他認輸不算犯罪
+    I.clear(); const MK = A.market; T.tp(MK.cx, MK.cz); G.clock = 21; G.sim(0.3); let dr = null; for (let i = 0; i < 6 && !dr; i++) dr = I.start('drunk', { min: 8, max: 25, any: true });
+    const D = dr.d; T.tp(D.x + 1.4, D.z + 0.4); G.sim(0.1); UI.el.dchoices.textContent = ''; T.tap('KeyE'); T.tap('Digit5'); G.sim(0.8);
+    let tt = 0; while (tt < 15 && D.ia && D.ia.k === 'brawl') { const dd = U.dist(D.x, D.z, p.x, p.z); G.cam.yaw = Math.atan2(D.x - p.x, D.z - p.z); K.KeyW = dd > 1.1; if (dd < 1.5 && p.atkCd <= 0) Input.mpressed[0] = true; G.tick(1 / 60); Input.endFrame(); tt += 1 / 60; } K.KeyW = false; G.sim(1.5);
+    ok('醉漢鬧事：跟他打起來，打到他認輸不算犯罪', dr.result === 'ok' && !!D.ia && (D.ia.k === 'hands' || D.ia.k === 'leave') && p.wanted === 0, (dr.vend ? '找攤販麻煩' : '纏著路人') + '　醉漢生命 ' + Math.round(D.hp) + '、通緝 ' + p.wanted);
+    I.clear(); G.clock = 15; }
+
   // 12. 角色與存檔（第 9 格）
   fresh(); const keep = { char: p.char, pname: p.pname, look: p.look };
   const ch = G.CHARS[2]; G.newGame(ch, '測試員', 9); TestKit(); const s9 = G.readSlot(9);
@@ -229,6 +263,7 @@ window.SelfTest = function () {
   G.slot = slot0; if (keep.char && G.charOf(keep.char)) G.applyChar(G.charOf(keep.char)); p.pname = keep.pname; if (keep.look) { p.look = keep.look; E.relook(p.h, p.look); }
   fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
+  if (G.inc) G.inc.off = false;
   const fails = out.filter(q => q[0] === '✘').length;
   out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
   return out.join('\n');
