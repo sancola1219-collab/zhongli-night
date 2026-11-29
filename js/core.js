@@ -241,7 +241,7 @@ const Input = {
     addEventListener('mousemove', e => {
       if (document.pointerLockElement === canvas) { this.mdx += e.movementX || 0; this.mdy += e.movementY || 0; }
     });
-    addEventListener('mousedown', e => { this.mb[e.button] = true; this.mpressed[e.button] = true; });
+    addEventListener('mousedown', e => { if (e.target && e.target.closest && e.target.closest('.tc, #dialog, #menu, #timing, #bigmap, #overlay, #charsel, #slotsel')) return; this.mb[e.button] = true; this.mpressed[e.button] = true; }); // 點介面按鈕不算開槍
     addEventListener('mouseup', e => { this.mb[e.button] = false; });
     addEventListener('wheel', e => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
     addEventListener('contextmenu', e => e.preventDefault());

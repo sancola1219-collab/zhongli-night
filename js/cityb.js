@@ -3,7 +3,8 @@
 (function () {
 const W = G.world; if (!W.ready) return;
 const TL = G.texLib, TILE = W.TILE, key = W.key, R = W.roads, J = W.junctions, hash = W.hash, G2 = W.geo, SW = W.SW;
-const LOAD_R = 520, DROP_R = 700, UP = [0, 1, 0], DN = [0, -1, 0], H2 = Math.PI / 2;
+let LOAD_R = 520, DROP_R = 700; const UP = [0, 1, 0], DN = [0, -1, 0], H2 = Math.PI / 2;
+W.setRange = (load, drop) => { LOAD_R = load; DROP_R = drop; }; // 手機版載入範圍小一點
 const S = { asphalt: 0, pavers: 1, stone: 2, grass: 3, concrete: 4, field: 5, soil: 6, white: 7, gravel: 8, dark: 9, forest: 10 };
 const SHOP = { grocery: 8, shutter: 9, eatery: 10, clothes: 11, scooter: 12, pharmacy: 13, half: 14, drinks: 15 };
 const WALLC = [0xd9d6cc, 0xcbb894, 0xc9a59a, 0x9aa79b, 0xa9b4bd, 0x9b6f58, 0x56646f, 0x8a9096];

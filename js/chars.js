@@ -67,6 +67,11 @@ T.showTitle = function () {
   if (last) { const i = slotInfo(last); const b = el('button', 'big', '繼續遊戲<small>存檔 ' + last + '：' + esc(i.name) + '（' + esc(i.cname) + '）・' + esc(i.date) + ' ' + esc(i.time) + '・' + esc(i.area) + '</small>'); b.onclick = () => G.loadSlot(last); T.menu.appendChild(b); }
   const nb = el('button', last ? '' : 'big', '新遊戲<small>選角色、取名字，從中壢車站出發</small>'); nb.onclick = () => T.showSelect(); T.menu.appendChild(nb);
   const lb = el('button', '', '讀取存檔<small>三個存檔格</small>'); lb.onclick = () => T.showSlots('load'); T.menu.appendChild(lb);
+  if (G.touch && G.touch.on && document.documentElement.requestFullscreen && !document.fullscreenElement) { // 手機：全螢幕＋橫向
+    const fb = el('button', '', '全螢幕（建議）<small>隱藏瀏覽器網址列，畫面比較大</small>');
+    fb.onclick = () => { document.documentElement.requestFullscreen().then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) { /* 有些手機不支援鎖定方向 */ } fb.remove(); }).catch(() => fb.remove()); };
+    T.menu.appendChild(fb);
+  }
 };
 /* 暫停選單：繼續、存檔、回標題 */
 T.showPause = function () {

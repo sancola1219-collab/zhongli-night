@@ -662,11 +662,13 @@ function frame(now) {
   else if (!G.started && !G.freezeCam) {
     if (G.selCam) { // 選角色：鏡頭從正面拍人物，人物在畫面左半邊
       syncPlayer(dt); if (G.people) { G.people.want(P.h, 0, 'player'); G.people.update(dt); }
-      const sx = Math.sin(P.yaw), cz = Math.cos(P.yaw), rx = cz, rz = -sx, sw = Math.sin(performance.now() / 2600) * 0.25, off = window.innerWidth > 900 ? 0.75 : 0;
-      camera.position.set(P.x + sx * 3.1 + rx * (off + sw), P.y + 1.45, P.z + cz * 3.1 + rz * (off + sw)); camera.lookAt(P.x + rx * off, P.y + 1.0, P.z + rz * off); GX.update(dt, P);
+      // 橫向：人物在左半邊（面板在右）；直向（手機直拿）：面板在下面，人物放在上半部
+      const land = window.innerWidth > window.innerHeight * 1.1, sx = Math.sin(P.yaw), cz = Math.cos(P.yaw), rx = cz, rz = -sx, sw = Math.sin(performance.now() / 2600) * 0.25;
+      const off = land ? (window.innerWidth > 900 ? 0.75 : 0.95) : 0, dist = land ? 3.1 : 4.6, ly = land ? 1.0 : 0.2;
+      camera.position.set(P.x + sx * dist + rx * (off + sw), P.y + 1.45, P.z + cz * dist + rz * (off + sw)); camera.lookAt(P.x + rx * off, P.y + ly, P.z + rz * off); GX.update(dt, P);
     } else { cam.yaw += dt * 0.06; cam.pitch = 0.34; cam.dist = 9; updateCamera(dt); GX.update(dt, P); }
   }
-  UI.drawMaps();
+  UI.drawMaps(); if (G.touch && G.touch.on) G.touch.update();
   renderer.render(scene, camera);
   if (G.fpv) G.fpv.render(renderer, camera);
   Input.endFrame();
@@ -683,7 +685,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
 }
-function lock() { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 沒有滑鼠鎖定也能玩（方向鍵轉視角） */ } }
+function lock() { if (G.touch && G.touch.on) return; try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 沒有滑鼠鎖定也能玩（方向鍵轉視角） */ } }
 function pause() {
   if (!G.started || G.paused) return;
   G.paused = true; UI.el.overlay.style.display = 'flex'; if (G.title) G.title.showPause(); else { UI.el.ovtitle.textContent = '遊戲暫停'; UI.el.go.textContent = '點擊畫面繼續'; }
@@ -701,9 +703,9 @@ G.pause = pause; G.resume = resume; G.lock = lock;
 function init() {
   canvas = document.getElementById('c');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(G.touch && G.touch.on ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); // 手機：解析度 1 倍（高解析螢幕畫 3 倍太吃力）
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(62, 1, 0.4, 900);
+  camera = new THREE.PerspectiveCamera(62, 1, 0.4, G.touch && G.touch.on ? 620 : 900);
   GX.init(renderer, scene, camera); sun = GX.sun;
   G.scene = scene; G.camera = camera; G.renderer = renderer;
 
@@ -726,6 +728,7 @@ function init() {
     if (G.paused) resume(); else { pause(); if (document.exitPointerLock) document.exitPointerLock(); }
   });
   updateSky(0); syncPlayer(0); updateCamera(0.016);
+  if (G.touch && G.touch.on) { G.touch.init(); sun.castShadow = false; G.userShadow = false; } // 手機：預設不開陰影
   if (G.title) G.title.init();
   requestAnimationFrame(frame);
 }

@@ -7,7 +7,13 @@ const UI = {
   init() {
     for (const id of this.IDS) this.el[id] = document.getElementById(id);
     this.mm = this.el.minimap.getContext('2d'); this.bm = this.el.bigc.getContext('2d');
+    // 對話、商店、小遊戲都可以直接用手指（或滑鼠）點：點選項＝按數字鍵，點其他地方＝按 E 繼續
+    const tap = (el, fn) => el.addEventListener('pointerup', e => { if (e.button > 0) return; e.preventDefault(); fn(e); });
+    tap(this.el.dialog, e => { const c = e.target.closest('[data-k]'); if (c) Input.pressed['Digit' + c.dataset.k] = true; else Input.pressed.KeyE = true; });
+    tap(this.el.menu, e => { const c = e.target.closest('[data-k]'); if (c) Input.pressed['Digit' + c.dataset.k] = true; else if (e.target.closest('[data-close]')) Input.pressed.KeyQ = true; });
+    tap(this.el.timing, () => { Input.pressed.KeyE = true; });
   },
+  isTouch() { return !!(G.touch && G.touch.on); },
   set(id, v) { if (this._c[id] !== v) { this._c[id] = v; this.el[id].textContent = v; } },
   show(id, on, mode) { const k = '_d' + id, v = on ? (mode || 'block') : 'none'; if (this._c[k] !== v) { this._c[k] = v; this.el[id].style.display = v; } },
   sub(text, dur) { this.el.sub.textContent = text; this.el.sub.style.opacity = 1; this.subT = dur || 2.5; this.lastSub = text; },
@@ -39,8 +45,8 @@ const UI = {
   renderDialog() {
     const D = this.D, o = D.o, e = this.el, last = D.i >= o.lines.length - 1;
     e.dname.textContent = o.name || ''; e.dtext.textContent = o.lines[D.i];
-    if (last && o.choices) { e.dchoices.innerHTML = o.choices.map((c, k) => '<div>[' + (k + 1) + '] ' + c.text + '</div>').join(''); e.dhint.textContent = '按數字鍵選擇'; }
-    else { e.dchoices.innerHTML = ''; e.dhint.textContent = '[E] 繼續'; }
+    if (last && o.choices) { e.dchoices.innerHTML = o.choices.map((c, k) => '<div data-k="' + (k + 1) + '">' + (this.isTouch() ? '' : '[' + (k + 1) + '] ') + c.text + '</div>').join(''); e.dhint.textContent = this.isTouch() ? '點選一個' : '按數字鍵選擇'; }
+    else { e.dchoices.innerHTML = ''; e.dhint.textContent = this.isTouch() ? '點一下繼續' : '[E] 繼續'; }
   },
   closeDialog() { this.D = null; this.el.dialog.style.display = 'none'; G.busy = !!(this.M || this.T); },
   updateDialog() {
@@ -69,9 +75,9 @@ const UI = {
     const note = typeof o.note === 'function' ? o.note() : o.note; if (note) h += '<p>' + note + '</p>';
     items.forEach((it, k) => {
       const dis = it.ok && !it.ok();
-      h += '<div class="it' + (dis ? ' dis' : '') + '"><b>[' + (k + 1) + ']</b> ' + it.label + (it.price ? '<span>$' + it.price + '</span>' : '') + '</div>';
+      h += '<div class="it' + (dis ? ' dis' : '') + '" data-k="' + (k + 1) + '"><b>[' + (k + 1) + ']</b> ' + it.label + (it.price ? '<span>$' + it.price + '</span>' : '') + '</div>';
     });
-    h += '<div class="foot">身上現金 $' + p.money + '　　[Q] 離開</div>';
+    h += '<div class="foot">身上現金 $' + p.money + '　　' + (this.isTouch() ? '<br><b data-close="1">離開</b>' : '<span data-close="1">[Q] 離開</span>') + '</div>';
     this.el.menu.innerHTML = h;
   },
   closeMenu() { this.M = null; this.el.menu.style.display = 'none'; G.busy = !!(this.D || this.T); },
@@ -95,7 +101,7 @@ const UI = {
   timing(o) {
     this.M = null; this.el.menu.style.display = 'none';
     this.T = { o, x: 0, dir: 1, t0: G.tickN }; G.busy = true;
-    const e = this.el; e.timing.style.display = 'block'; e.ttitle.textContent = o.title;
+    const e = this.el; e.timing.style.display = 'block'; e.ttitle.textContent = o.title; const th = document.getElementById('thint'); if (th) th.textContent = this.isTouch() ? '指針進到綠色區域時點一下' : '指針進到綠色區域時按 [E]';
     e.tzone.style.left = (o.zone[0] * 100) + '%'; e.tzone.style.width = ((o.zone[1] - o.zone[0]) * 100) + '%';
   },
   updateTiming(dt) {
@@ -228,16 +234,26 @@ const UI = {
   initBig() {
     this._bigInit = true; const cv = this.el.bigc, V = () => this.bv;
     const toW = (ev) => { const r = cv.getBoundingClientRect(), k = cv.width / r.width, X = (ev.clientX - r.left) * k, Y = (ev.clientY - r.top) * k, v = V(); return { x: v.cx + (X - cv.width / 2) / v.s, z: v.cz + (Y - cv.height / 2) / v.s }; };
-    cv.addEventListener('wheel', ev => { ev.preventDefault(); const v = V(), a = toW(ev), f = ev.deltaY < 0 ? 1.25 : 0.8; v.s = U.clamp(v.s * f, 0.05, 3); const b = toW(ev); v.cx += a.x - b.x; v.cz += a.z - b.z; }, { passive: false });
-    let drag = null;
-    cv.addEventListener('mousedown', ev => { drag = { x: ev.clientX, y: ev.clientY, moved: 0, btn: ev.button }; });
-    window.addEventListener('mousemove', ev => { if (!drag || !this.mapOpen) return; const r = cv.getBoundingClientRect(), k = cv.width / r.width, v = V(); const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); v.cx -= dx * k / v.s; v.cz -= dy * k / v.s; drag.x = ev.clientX; drag.y = ev.clientY; });
-    window.addEventListener('mouseup', ev => {
-      if (!drag || !this.mapOpen) { drag = null; return; }
-      if (drag.moved < 6) { if (drag.btn === 2) G.waypoint = null; else { const w = toW(ev); G.waypoint = { x: w.x, z: w.z, name: G.world.areaName(w.x, w.z) }; Sfx.tone && Sfx.tone(660, 0.08, 0.15, 'sine'); } }
-      drag = null;
+    const zoomAt = (cxp, cyp, f) => { const v = V(), a = toW({ clientX: cxp, clientY: cyp }); v.s = U.clamp(v.s * f, 0.05, 3); const b = toW({ clientX: cxp, clientY: cyp }); v.cx += a.x - b.x; v.cz += a.z - b.z; };
+    cv.addEventListener('wheel', ev => { ev.preventDefault(); zoomAt(ev.clientX, ev.clientY, ev.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
+    const pts = new Map(); let drag = null, pinch = 0;
+    cv.addEventListener('pointerdown', ev => { ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (er) { /* ignore */ } pts.set(ev.pointerId, [ev.clientX, ev.clientY]); if (pts.size === 1) drag = { x: ev.clientX, y: ev.clientY, moved: 0, btn: ev.button }; else { drag = null; const q = [...pts.values()]; pinch = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); } });
+    cv.addEventListener('pointermove', ev => {
+      if (!this.mapOpen || !pts.has(ev.pointerId)) return; pts.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      if (pts.size >= 2) { const q = [...pts.values()], d = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); if (pinch > 0) zoomAt((q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2, d / pinch); pinch = d; return; }
+      if (!drag) return; const r = cv.getBoundingClientRect(), k = cv.width / r.width, v = V(); const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); v.cx -= dx * k / v.s; v.cz -= dy * k / v.s; drag.x = ev.clientX; drag.y = ev.clientY;
     });
+    const end = ev => {
+      pts.delete(ev.pointerId); if (pts.size < 2) pinch = 0;
+      if (!drag || !this.mapOpen) { drag = null; return; }
+      if (drag.moved < 8) { if (drag.btn === 2) G.waypoint = null; else { const w = toW(ev); G.waypoint = { x: w.x, z: w.z, name: G.world.areaName(w.x, w.z) }; Sfx.tone && Sfx.tone(660, 0.08, 0.15, 'sine'); } }
+      drag = null;
+    };
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', ev => { pts.delete(ev.pointerId); drag = null; pinch = 0; });
     cv.addEventListener('contextmenu', ev => ev.preventDefault());
+    for (const b of document.querySelectorAll('[data-bm]')) b.addEventListener('pointerup', ev => { ev.preventDefault(); ev.stopPropagation(); const v = V(), r = cv.getBoundingClientRect(), k = b.dataset.bm;
+      if (k === 'close') this.toggleMap(false); else if (k === 'in') zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.5); else if (k === 'out') zoomAt(r.left + r.width / 2, r.top + r.height / 2, 0.67);
+      else if (k === 'me') { v.cx = G.player.x; v.cz = G.player.z; } else if (k === 'clear') { G.waypoint = null; this.sub('已清除導航點', 1.5); } });
   },
   drawBig() {
     const W = G.world, p = G.player, MS = G.missions, b = this.bm, cv = this.el.bigc, S = cv.width, v = this.bv, pulse = 1 + Math.sin(performance.now() / 180) * 0.25;
