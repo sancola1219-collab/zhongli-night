@@ -365,6 +365,7 @@ function callTaxi() {
 function nearestInteract() {
   for (const g of MS.givers) if (U.dist(g.npc.x, g.npc.z, P.x, P.z) < 2.8) return { label: '和' + g.name + '交談', act: () => MS.talk(g) };
   { const ic = G.inc && G.inc.interact(); if (ic) return ic; } // 路上的突發事件：勸架、撲倒小偷、急救…
+  { const ti = G.train && G.train.interact(); if (ti) return ti; } // 火車站：買票進站、上車、出站（train.js）
   for (const s of W.shops) if (U.dist(s.x, s.z, P.x, P.z) < s.r) return { label: s.name + (s.veh ? '（要把車開進來）' : '') + (E.isOpen(s.id) ? '' : '（打烊）'), act: () => openShop(s) };
   for (const b of (W.busStops || [])) if (U.dist(b.x, b.z, P.x, P.z) < 2.4) return { label: '搭公車（$15）', act: () => UI.menu(G.life.menus.bus()) };
   if (P.roof) { const r = P.roof; if (U.dist(P.x, P.z, r.dx, r.dz) < 2.2) return { label: '搭電梯下樓', act: () => leaveRoof() }; return null; }
@@ -523,6 +524,7 @@ function updatePlayer(dt) {
   if (P.dead) { P.deadT -= dt; if (P.deadT <= 0) respawn(); return; }
   if (P.wanted > 0 && P.bustT > 1.6) { die('busted'); return; }
   if (G.life.tick(dt)) { P.speed = 0; return; }                                    // 睡覺、打工、搭公車中
+  if (G.train && G.train.ride(dt)) { P.speed = 0; return; }                         // 搭火車中（train.js）
   if (P.downT > 0) { // 被撞倒在地上
     P.downT -= dt; const k = Math.min(1, dt * 3); P.x += P.kx * dt; P.z += P.kz * dt; P.kx -= P.kx * k; P.kz -= P.kz * k; W.collide(P, 0.4);
     const gy = W.groundY(P.x, P.z); P.vy -= 17 * dt; P.y += P.vy * dt; if (P.y < gy) { P.y = gy; P.vy = 0; } P.speed = 0;
@@ -572,6 +574,7 @@ function updateCamera(dt) {
   const fp = G.fpv && G.fpv.active(), aimFp = fp && Input.mb[2] && !WEAPONS[P.cur].melee;
   cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * (aimFp ? 0.6 : 1);
   cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * (aimFp ? 0.6 : 1), fp ? -1.3 : -0.3, fp ? 1.3 : 1.25);
+  if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
   if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
     if (!G.busy) P.yaw = cam.yaw;
     const eh = 1.6 * ((P.look && P.look.scale) || 1), bob = P.speed > 0.5 ? Math.abs(Math.sin(P.phase || 0)) * 0.035 * Math.min(1, P.speed / 7) : 0;
@@ -695,6 +698,7 @@ function tick(dt) {
   E.update(dt);
   syncPlayer(dt);
   MS.update(dt); if (G.nav) G.nav.update(dt); if (G.fpv) G.fpv.update(dt);
+  if (G.train) G.train.update(dt); // 火車、平交道（train.js）
   if (G.meal) G.meal.update(dt); // 手上、桌上的食物
   FX.update(dt); W.update(dt);
   updateCamera(dt);

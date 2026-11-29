@@ -251,6 +251,65 @@ window.SelfTest = function () {
     ok('醉漢鬧事：跟他打起來，打到他認輸不算犯罪', dr.result === 'ok' && !!D.ia && (D.ia.k === 'hands' || D.ia.k === 'leave') && p.wanted === 0, (dr.vend ? '找攤販麻煩' : '纏著路人') + '　醉漢生命 ' + Math.round(D.hp) + '、通緝 ' + p.wanted);
     I.clear(); G.clock = 15; }
 
+  // 14. 火車（縱貫線通勤電聯車、停站、平交道、買票搭車、撞擊）
+  if (G.train) { const TR = G.train, TL = 80; fresh(); G.clock = 14; G.rain = 0; G.raining = false;
+    try {
+    const P0 = TR.paths[0], P1 = TR.paths[1], zl = TR.stations.find(s => s.id === 'zhongli'), nl = TR.stations.find(s => s.id === 'neili'), gx = TR.xings.filter(x => x.gear && !x.foot);
+    ok('火車：縱貫線接成往東、往西兩條軌道，中壢、內壢站有月台，路口有平交道', TR.ready && P0.s1 - P0.s0 > 6000 && P1.s1 - P1.s0 > 6000 && !!zl && !!nl && TR.plats.length >= 3 && gx.length >= 12, '往東 ' + ((P0.s1 - P0.s0) / 1000).toFixed(2) + ' km、往西 ' + ((P1.s1 - P1.s0) / 1000).toFixed(2) + ' km、月台 ' + TR.plats.length + ' 座、有柵欄的平交道 ' + gx.length + ' 處');
+    // 沿著鐵軌開、車廂各自轉彎、進站減速停在月台、開月台那邊的門、停幾十秒再出站
+    const t = TR.trains[0], t1 = TR.trains[1], stp = zl.tracks.find(q => q.P === P0); T.tp(zl.front.x, zl.front.z); clearAround(p.x, p.z, 30); t1.pid = 1; t1.mode = 'run'; t1.s = P1.s0 - 20; t1.v = 0; t1.ns = 0;
+    t.pid = 0; t.mode = 'run'; t.v = 0; t.s = stp.stop - 1100; t.ns = P0.stops.findIndex(q => q.s > t.s - 1); t.brake = 0; t.door = 0;
+    const s0 = t.s; G.sim(25); const moved = t.s - s0; let off = 0; for (const c of t.cars) off = Math.max(off, TR.proj(P0, c.x, c.z, c.sc - 60, c.sc + 60).dist);
+    const yaws = t.cars.map(c => c.yaw);
+    ok('火車沿著鐵軌開（從停止加速到時速 60 公里以上），每節車廂各自沿著軌道轉向', moved > 200 && off < 0.6 && t.v > 16.5, '25 秒開了 ' + moved.toFixed(0) + ' m、時速 ' + (t.v * 3.6).toFixed(0) + ' km、車廂中心離軌道最多 ' + off.toFixed(2) + ' m');
+    const vs = []; let k = 0; while (t.mode !== 'dwell' && k++ < 3000) { G.sim(0.1); if (stp.stop - t.s < 250) vs.push(t.v); }
+    const gap = Math.abs(t.s - stp.stop); G.sim(5); const door = t.door, side = t.doorSide; let dw = 5; while (t.mode === 'dwell' && dw < 90) { G.sim(0.5); dw += 0.5; } G.sim(12);
+    ok('進站減速、停在月台正中間、開月台那一側的門，停幾十秒後關門出站加速', vs.length > 10 && vs[0] > vs[vs.length - 1] + 8 && gap < 0.3 && door > 0.95 && side === stp.plat.sgn && dw > 25 && dw < 45 && t.v > 6, '進站 ' + (vs[0] * 3.6).toFixed(0) + '→0 km/h、停車誤差 ' + gap.toFixed(2) + ' m、停 ' + dw + ' 秒、出站 12 秒後 ' + (t.v * 3.6).toFixed(0) + ' km/h');
+    // 平交道：紅燈閃、響鈴、柵欄放下，車子停在柵欄前；火車整列過了柵欄升起、車子才開過去
+    const X = TR.xings.find(x => x.name === '中山東路一段' && x.gear) || gx[0], h = X.hits.find(q => q.pi === 0);
+    T.tp(X.x + 22, X.z + 22); clearAround(X.x, X.z, 90);
+    const e = W.edges.find(q => q.ri === X.ri && q.rx && q.rx.some(r => r.xg === X)), rq = e.rx.find(r => r.xg === X);
+    t.mode = 'run'; t.s = h.ps - 430; t.v = 20; t.ns = P0.stops.findIndex(q => q.s > t.s - 1);
+    const sS = Math.max(0, rq.a - 40), qp = W.edgePt(e, sS, 2.5), car = E.spawnVehicle('sedan', qp.x, qp.z, Math.atan2(qp.dx, qp.dz)); car.ai = { e, fwd: true, s: sS, off: 2.5, cruise: 11, next: null, stuck: 0, mode: 'lane' };
+    const b0 = TR.bellN || 0; let lit = 0, down = false, mx = -99, k2 = 0;
+    while (t.s - TL < h.ps + 8 && k2++ < 900) { G.sim(0.1); if (X.lamp >= 0) lit++; if (X.boom > 0.99) down = true; if (car.ai && car.ai.e === e) mx = Math.max(mx, car.ai.s + car.spec.len / 2 - rq.a); }
+    const wasStopped = car.speed < 0.2; G.sim(12); const went = !car.ai || car.ai.e !== e || car.ai.s > rq.b + 1;
+    ok('平交道：火車接近就閃紅燈、響鈴、柵欄放下，車子停在柵欄前，火車過了柵欄升起才開過去', lit > 30 && down && (TR.bellN || 0) > b0 && mx < 0 && wasStopped && went && X.boom < 0.05, X.name + '　紅燈 ' + (lit / 10).toFixed(0) + ' 秒、離柵欄 ' + (-mx).toFixed(1) + ' m');
+    // 路人走到平交道前也會停下來等
+    t.mode = 'run'; t.s = h.ps - 430; t.v = 20; G.sim(0.3);
+    const ped = E.spawnNPC({ type: 'civ', persona: E.PERSONAS[0], name: '路人', x: X.x, z: X.z, temp: true, state: 'walk' }); ped.pw = { e, s: rq.a - 5, fwd: true, side: 1 }; { const w0 = W.edgePt(e, rq.a - 5, W.roads[e.ri].w / 2 + 1); ped.x = w0.x; ped.z = w0.z; } ped.pause = 0;
+    G.sim(6); const pedS = ped.pw ? ped.pw.s : 99;
+    ok('路人走到平交道前會停下來等火車', X.closed && ped.pw && pedS < rq.a + 0.3 && pedS > rq.a - 4, '離柵欄 ' + (rq.a - pedS).toFixed(1) + ' m');
+    E.removeNPC(ped); let k5 = 0; while (t.s - TL < h.ps + 8 && k5++ < 900) G.sim(0.1);
+    // 買票搭車：中壢站前按 E 買票 → 月台 → 坐著等車 → 車門開了按 E 上車 → 鏡頭跟著火車 → 快轉 → 內壢下車 → 出站
+    fresh(); T.tp(zl.front.x, zl.front.z); clearAround(p.x, p.z, 10); G.sim(0.2); p.money = 500;
+    const lab = UI._c._p || ''; T.tap('KeyE'); const menu = !!UI.M; T.tap('Digit1'); G.sim(0.3);
+    const plat = TR.platAt(p.x, p.z), onPlat = !!plat && Math.abs(p.y - 1.15) < 0.05 && !!p.ticket && p.ticket.to === nl, paid = 500 - p.money;
+    const lab2 = UI._c._p || ''; T.tap('KeyE'); let k3 = 0; while (p.skip && k3++ < 600) G.sim(0.05); G.sim(0.3);
+    const lab3 = UI._c._p || ''; T.tap('KeyE'); G.sim(0.3); const rode = !!TR.riding; for (let q = 0; q < 90 && TR.riding && TR.riding.t.mode === 'dwell'; q++) G.sim(0.5); G.sim(10);
+    const R = TR.riding, camD = R ? U.dist(G.camera.position.x, G.camera.position.z, R.car.x, R.car.z) : 99, inCar = R ? U.dist(p.x, p.z, R.car.x, R.car.z) < 10 : false, moving = R ? R.t.v > 5 : false;
+    T.tap('Space'); let k4 = 0; while (p.skip && k4++ < 600) G.sim(0.05); G.sim(0.5);
+    const pl2 = TR.platAt(p.x, p.z), arrived = !TR.riding && !!pl2 && pl2.st === nl && Math.abs(p.y - 1.15) < 0.05;
+    ok('中壢站前按 E 買票（$15）進站、坐著等車、車門開了按 E 上車、鏡頭跟著火車', /買車票/.test(lab) && menu && onPlat && paid === 15 && /坐著等車/.test(lab2) && /上車/.test(lab3) && rode && inCar && moving && camD < 25, lab.replace('[E] ', '') + ' → ' + lab3.replace('[E] ', '') + '　鏡頭離車廂 ' + camD.toFixed(1) + ' m');
+    ok('搭到下一站（內壢）自動下車在月台上', arrived, pl2 ? pl2.st.name + '月台' : W.areaName(p.x, p.z));
+    if (pl2) { T.tp(pl2.exit[0], pl2.exit[1]); G.sim(0.1); const lab5 = UI._c._p || ''; T.tap('KeyE'); G.sim(0.3); ok('月台上按 E 出站到車站前', /出站/.test(lab5) && U.dist(p.x, p.z, nl.front.x, nl.front.z) < 3, lab5.replace('[E] ', '')); }
+    // 被通緝時不能買票
+    fresh(); T.tp(nl.front.x, nl.front.z); G.sim(0.1); p.wanted = 2; T.tap('KeyE'); T.tap('Digit1'); G.sim(0.2); const refused = !p.ticket && !TR.platAt(p.x, p.z) && /通緝|警察/.test(UI.lastSub || ''); UI.closeAll(); E.clearWanted(); E.clearPolice();
+    ok('被通緝時站務員不讓你進站', refused, UI.lastSub);
+    // 撞擊：卡在軌道上的車、站在軌道上的人
+    fresh(); const X2 = TR.xings.find(x => x.name === '精忠街' && x.gear) || X, h2 = X2.hits.find(q => q.pi === 0); T.tp(X2.x + 30, X2.z + 30); clearAround(X2.x, X2.z, 60);
+    t.pid = 0; t.mode = 'run'; t.s = h2.ps - 300; t.v = 0; t.ns = P0.stops.findIndex(q => q.s > t.s - 1); G.sim(0.1); const tq = TR.at(P0, h2.ps), vic = E.spawnVehicle('sedan', tq.x, tq.z, Math.atan2(-tq.dz, tq.dx)); vic.speed = 0;
+    t.s = h2.ps - 45; t.v = 20; t.mode = 'run'; let k6 = 0; while (t.mode !== 'hold' && k6++ < 200) G.sim(0.1); const vh = vic.hp, hold = t.mode === 'hold';
+    t.mode = 'run'; t.s = h2.ps - 300; t.v = 0; G.sim(0.1); const nq = TR.at(P0, h2.ps - 100), man = E.spawnNPC({ type: 'civ', state: 'idle', name: '路人', x: nq.x, z: nq.z, temp: true }); man.pause = 99;
+    t.s = h2.ps - 140; t.v = 20; t.mode = 'run'; let k7 = 0; while (man.hp > 0 && k7++ < 200) G.sim(0.1);
+    ok('火車撞到卡在軌道上的車、人：會緊急煞車鳴笛，撞上去車子毀損、人被撞死，火車停下來處理', hold && vh < 30 && man.hp <= 0, '車輛剩 ' + Math.round(vh) + ' 血、路人 ' + (man.hp <= 0 ? '死亡' : '沒事'));
+    // 效能：平交道設備、電車線每次建造的時間，火車每格更新的時間
+    T.tp(X.x + 20, X.z + 20); t.pid = 0; t.mode = 'run'; t.s = h.ps - 100; t.v = 18; G.sim(1); const u0 = performance.now(); for (let i = 0; i < 60; i++) TR.update(1 / 60); const upd = (performance.now() - u0) / 60;
+    const gm = TR.pct(TR.prof.gearL, 0.5), g9 = TR.pct(TR.prof.gearL, 0.9), cm = TR.pct(TR.prof.catL, 0.5), c9 = TR.pct(TR.prof.catL, 0.9);
+    ok('效能：平交道設備、電車線每次建造都很快（一般不到 3 ms），火車每格更新不到 1.5 ms', gm < 3 && g9 < 8 && cm < 3 && c9 < 8 && upd < 1.5, '平交道 ' + gm.toFixed(1) + '／' + g9.toFixed(1) + ' ms、電車線 ' + cm.toFixed(1) + '／' + c9.toFixed(1) + ' ms（中位數／九成）、建了 ' + (TR.prof.gearL || []).length + '＋' + (TR.prof.catL || []).length + ' 次、每格 ' + upd.toFixed(2) + ' ms');
+    } finally { TR.riding = null; p.ticket = null; for (const t of TR.trains) if (t.mode === 'hold') { t.mode = 'run'; t.holdT = 0; } }
+  }
+
   // 12. 角色與存檔（第 9 格）
   fresh(); const keep = { char: p.char, pname: p.pname, look: p.look };
   const ch = G.CHARS[2]; G.newGame(ch, '測試員', 9); TestKit(); const s9 = G.readSlot(9);

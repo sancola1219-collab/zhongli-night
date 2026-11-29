@@ -809,6 +809,7 @@ function laneDrive(v, dt) {
     const d = edgeDir(ai.e, ai.fwd ? ai.e.b : ai.e.a), lt = W.lightState(W.lightGroup(J, d[0], d[1])), ds = rem - (J.r + 4.4) - v.spec.len / 2;
     if (lt !== 'g' && ds > -1.2 && ds < 5 + v.speed * 1.3 && (lt === 'r' || ds > 5)) { tgt = 0; ai.stuck = 0; }
   }
+  if (G.train) tgt = G.train.laneStop(v, ai, rem, tgt); // 平交道：警報響、柵欄放下就停在柵欄前（train.js）
   v.speed += U.clamp(tgt - v.speed, -24 * dt, 5 * dt); if (v.speed < 0) v.speed = 0;
   ai.s += (ai.fwd ? 1 : -1) * v.speed * dt;
   if (ai.s > ai.e.len || ai.s < 0) { // 進入下一段
