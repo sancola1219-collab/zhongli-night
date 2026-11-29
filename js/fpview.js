@@ -110,51 +110,132 @@ function makeHand(skin, sleeveColor, sleeve) {
 }
 
 /* ---------- 第一人稱的武器：原點在握把頂端（虎口的位置），槍管朝 -z，上方 +y ---------- */
+let woodTex = null, checkTex = null;
+function woodTexture() { // 木紋：底色漸層＋彎曲的年輪線＋細孔
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const x = c.getContext('2d');
+  const gr = x.createLinearGradient(0, 0, 256, 0); gr.addColorStop(0, '#6a3d1d'); gr.addColorStop(0.5, '#80502a'); gr.addColorStop(1, '#613819'); x.fillStyle = gr; x.fillRect(0, 0, 256, 512);
+  for (let i = 0; i < 80; i++) { x.strokeStyle = 'rgba(' + (35 + Math.random() * 30 | 0) + ',' + (18 + Math.random() * 14 | 0) + ',8,' + (0.2 + Math.random() * 0.35).toFixed(2) + ')'; x.lineWidth = 0.5 + Math.random() * 2.4; x.beginPath(); let px = Math.random() * 256; x.moveTo(px, 0); for (let y = 0; y <= 512; y += 16) { px += Math.sin(y * 0.018 + i) * 1.5 + (Math.random() - 0.5) * 1.1; x.lineTo(px, y); } x.stroke(); }
+  for (let i = 0; i < 700; i++) { x.fillStyle = 'rgba(25,12,4,0.22)'; x.fillRect(Math.random() * 256, Math.random() * 512, 1, 2 + Math.random() * 4); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
+}
+function checkerTexture() { // 握把的菱形格紋（當凹凸貼圖）
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#909090'; x.fillRect(0, 0, 128, 128);
+  x.strokeStyle = '#2a2a2a'; x.lineWidth = 1.6; for (let k = -128; k < 256; k += 8) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + 128, 128); x.stroke(); x.beginPath(); x.moveTo(k, 128); x.lineTo(k + 128, 0); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
+}
 function gunModel(id) {
+  if (!bumpTex) { bumpTex = noiseTex(256, false); stippleTex = noiseTex(128, true); }
+  if (!woodTex) { woodTex = woodTexture(); checkTex = checkerTexture(); }
   const g = new THREE.Group(), slide = new THREE.Group(); g.add(slide);
-  const metal = new THREE.MeshStandardMaterial({ color: 0x2b2c30, metalness: 0.65, roughness: 0.34 });
-  const poly = new THREE.MeshStandardMaterial({ color: 0x1c1d20, metalness: 0.05, roughness: 0.72, bumpMap: stippleTex, bumpScale: 0.0004 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x3b3e44, metalness: 0.7, roughness: 0.33, bumpMap: bumpTex, bumpScale: 0.00006 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x8b8e93, metalness: 0.88, roughness: 0.26 });           // 槍管、槍機的亮面金屬
+  const blued = new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.8, roughness: 0.27 });            // 散彈槍的烤藍
+  const poly = new THREE.MeshStandardMaterial({ color: 0x2a2b2f, metalness: 0.05, roughness: 0.68, bumpMap: stippleTex, bumpScale: 0.0004 });
+  const polyS = new THREE.MeshStandardMaterial({ color: 0x2c2d31, metalness: 0.05, roughness: 0.9, bumpMap: stippleTex, bumpScale: 0.0014 }); // 握把止滑顆粒
   const dark = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, metalness: 0.2, roughness: 0.6 });
+  const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.45, metalness: 0, bumpMap: woodTex, bumpScale: 0.00015 });
+  const woodC = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xa8a8a8, roughness: 0.75, metalness: 0, bumpMap: checkTex, bumpScale: 0.0007 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xd2a948, metalness: 0.9, roughness: 0.22 });
+  const red = new THREE.MeshStandardMaterial({ color: 0xb3241e, roughness: 0.45 });
   const dot = new THREE.MeshBasicMaterial({ color: 0xf4f0d8 });
   const M = (geo, m, x, y, z, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); (parent || g).add(o); return o; };
   const B = (w, h, d, m, x, y, z, parent, r) => M(r ? roundedBox(w, h, d, r, 3) : new THREE.BoxGeometry(w, h, d), m, x, y, z, parent);
-  const info = { g, slide, sightY: 0.05, muzzle: new THREE.Vector3(0, 0.03, -0.2), adsZ: -0.3 };
+  const rod = (a, b, r, m, parent, seg) => { const A = new V3(...a), C = new V3(...b), L = A.distanceTo(C), o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, seg || 10), m); o.position.copy(A).add(C).multiplyScalar(0.5); o.quaternion.setFromUnitVectors(new V3(0, 1, 0), C.clone().sub(A).normalize()); (parent || g).add(o); return o; };
+  const shapeOf = pts => { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath(); return s; };
+  /* 側面輪廓（z, y 座標）擠出成厚度 w 的零件，邊緣倒角；holes 是挖空的洞（例如扳機護弓） */
+  const prof = (pts, w, bev, m, parent, holes) => {
+    const sh = shapeOf(pts); if (holes) for (const h of holes) sh.holes.push(shapeOf(h));
+    const d = Math.max(0.0004, w - 2 * bev), geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev * 0.8, bevelOffset: -bev * 0.8, bevelSegments: 2, curveSegments: 4 });
+    geo.rotateY(-Math.PI / 2); geo.translate(d / 2, 0, 0);
+    const o = new THREE.Mesh(geo, m); (parent || g).add(o); return o;
+  };
+  const info = { g, slide, sightY: 0.05, muzzle: new V3(0, 0.03, -0.2), adsZ: -0.3 };
   if (id === 'pistol') {
-    B(0.026, 0.031, 0.188, metal, 0, 0.032, -0.072, slide, 0.003);                                      // 滑套
-    for (let k = 0; k < 7; k++) for (const s of [-1, 1]) B(0.0012, 0.022, 0.0011, dark, s * 0.0131, 0.031, 0.006 + k * 0.0025, slide); // 鋸齒
-    B(0.0042, 0.009, 0.034, dark, 0.0112, 0.043, -0.052, slide); B(0.011, 0.005, 0.03, new THREE.MeshStandardMaterial({ color: 0x6a645a, metalness: 0.8, roughness: 0.3 }), 0.004, 0.0455, -0.052, slide); // 退殼口、槍管
-    B(0.0036, 0.0062, 0.0045, dark, 0, 0.0505, -0.157, slide); B(0.0016, 0.0016, 0.0006, dot, 0, 0.0512, -0.1545, slide);  // 準星＋白點
-    for (const s of [-1, 1]) { B(0.0072, 0.0062, 0.0055, dark, s * 0.0068, 0.0505, 0.014, slide); B(0.0015, 0.0015, 0.0006, dot, s * 0.0068, 0.0512, 0.0168, slide); } // 照門
-    { const mz = M(new THREE.CylinderGeometry(0.0046, 0.0046, 0.003, 14), dark, 0, 0.034, -0.1665, slide); mz.rotation.x = Math.PI / 2; }
-    B(0.024, 0.016, 0.152, poly, 0, 0.009, -0.076, g, 0.003);                                            // 槍身（下面）
-    for (let k = 0; k < 3; k++) B(0.0245, 0.0012, 0.004, dark, 0, 0.0035, -0.1 - k * 0.009);               // 滑軌溝
-    B(0.0065, 0.0042, 0.05, poly, 0, -0.022, -0.046); B(0.0065, 0.026, 0.0045, poly, 0, -0.009, -0.071);    // 扳機護弓
-    { const tr = B(0.0048, 0.019, 0.0042, dark, 0, -0.006, -0.038); tr.rotation.x = 0.28; }                 // 扳機
+    // 滑套：前端上緣倒斜角；後段、前段都有防滑鋸齒；右邊退殼口看得到槍管後端
+    prof([[0.022, 0.0168], [0.022, 0.0447], [0.0192, 0.0472], [-0.156, 0.0472], [-0.1648, 0.0398], [-0.1648, 0.0168]], 0.0256, 0.0018, metal, slide);
+    for (let k = 0; k < 9; k++) for (const s of [-1, 1]) B(0.0009, 0.021, 0.0011, dark, s * 0.0129, 0.0318, 0.0185 - k * 0.0024, slide);
+    for (let k = 0; k < 6; k++) for (const s of [-1, 1]) B(0.0009, 0.015, 0.001, dark, s * 0.0129, 0.0335, -0.128 - k * 0.0024, slide);
+    B(0.0016, 0.0105, 0.035, dark, 0.0124, 0.041, -0.05, slide); B(0.0118, 0.0062, 0.033, steel, 0.0045, 0.0456, -0.05, slide); // 退殼口、槍管後端
+    B(0.0014, 0.0042, 0.013, steel, 0.0129, 0.0392, -0.027, slide);                                                   // 抽殼鉤
+    B(0.0163, 0.021, 0.0012, poly, 0, 0.0315, 0.0226, slide);                                                         // 滑套後蓋板
+    B(0.0034, 0.006, 0.0044, dark, 0, 0.0498, -0.1545, slide); B(0.0016, 0.0016, 0.0006, dot, 0, 0.0508, -0.1521, slide); // 準星＋白點
+    B(0.0186, 0.0032, 0.0062, dark, 0, 0.0486, 0.0143, slide); for (const s of [-1, 1]) { B(0.0065, 0.0042, 0.0062, dark, s * 0.006, 0.0518, 0.0143, slide); B(0.0015, 0.0015, 0.0006, dot, s * 0.0062, 0.052, 0.0176, slide); } // 照門（中間缺口）
+    rod([0, 0.034, -0.1649], [0, 0.034, -0.1656], 0.0049, steel, slide, 16); rod([0, 0.034, -0.1655], [0, 0.034, -0.166], 0.003, dark, slide, 12); // 槍口
+    // 槍身：下方有戰術滑軌；方形扳機護弓（中間挖空）；彎的扳機（中間有保險片）
+    prof([[0.013, -0.0035], [0.013, 0.0168], [-0.1525, 0.0168], [-0.1525, 0.0045], [-0.141, -0.0015], [-0.074, -0.0035]], 0.0236, 0.0016, poly);
+    for (let k = 0; k < 3; k++) B(0.0238, 0.0013, 0.0042, dark, 0, -0.0012, -0.1 - k * 0.0095);
+    prof([[-0.012, 0.0005], [-0.012, -0.0245], [-0.0705, -0.0245], [-0.0752, -0.0195], [-0.0752, 0.0005]], 0.0078, 0.0012, poly, g, [[[-0.0168, -0.0015], [-0.0168, -0.0198], [-0.0668, -0.0198], [-0.0705, -0.0162], [-0.0705, -0.0015]]]);
+    for (let k = 0; k < 4; k++) B(0.0082, 0.0014, 0.001, dark, 0, -0.008 - k * 0.003, -0.0753);                    // 護弓前面的止滑紋
+    rod([0, 0.0005, -0.0345], [0, -0.009, -0.0378], 0.0023, dark); rod([0, -0.009, -0.0378], [0, -0.0168, -0.0362], 0.0023, dark); B(0.0012, 0.012, 0.0012, steel, 0, -0.008, -0.0385); // 扳機＋保險片
+    B(0.0022, 0.0042, 0.019, dark, -0.0128, 0.0128, -0.031); B(0.0018, 0.0032, 0.008, dark, -0.0126, 0.0085, -0.052); B(0.0018, 0.0032, 0.008, dark, 0.0126, 0.0085, -0.052); // 滑套卡榫、分解桿
+    // 握把：止滑顆粒、前緣指槽、上方的虎口護板、彈匣卡榫、彈匣底板
     const grip = new THREE.Group(); grip.position.set(0, 0.002, -0.008); grip.rotation.x = -0.3; g.add(grip);
-    B(0.0295, 0.104, 0.047, poly, 0, -0.052, 0.008, grip, 0.006); B(0.031, 0.008, 0.05, dark, 0, -0.106, 0.009, grip, 0.002); // 握把、彈匣底板
-    for (let k = 0; k < 3; k++) { const fg = M(new THREE.SphereGeometry(0.004, 8, 6), poly, 0, -0.024 - k * 0.022, -0.016, grip); fg.scale.set(3.6, 1, 1); } // 握把前緣的指槽
-    B(0.003, 0.006, 0.012, dark, -0.0135, 0.014, -0.03);                                                    // 滑套卡榫
-    info.sightY = 0.0535; info.muzzle.set(0, 0.034, -0.17); info.adsZ = -0.435; info.hip = [0.11, -0.112, -0.42];
+    B(0.0295, 0.104, 0.047, polyS, 0, -0.052, 0.008, grip, 0.006); B(0.031, 0.008, 0.05, dark, 0, -0.106, 0.009, grip, 0.002); B(0.026, 0.0035, 0.044, poly, 0, -0.1105, 0.009, grip, 0.0012);
+    for (let k = 0; k < 3; k++) { const fg = M(new THREE.SphereGeometry(0.004, 10, 6), poly, 0, -0.024 - k * 0.022, -0.016, grip); fg.scale.set(3.6, 1, 1); }
+    B(0.022, 0.008, 0.018, poly, 0, -0.003, 0.034, grip, 0.003); B(0.004, 0.007, 0.008, dark, -0.0155, -0.012, -0.011, grip, 0.001);
+    info.sightY = 0.052; info.muzzle.set(0, 0.034, -0.17); info.adsZ = -0.435; info.hip = [0.11, -0.112, -0.42];
   } else if (id === 'smg') {
-    B(0.044, 0.058, 0.3, metal, 0, 0.028, -0.1, slide, 0.006); B(0.05, 0.05, 0.13, poly, 0, 0.022, -0.2, g, 0.008); // 機匣、護木
-    for (let k = 0; k < 8; k++) B(0.052, 0.0025, 0.006, dark, 0, 0.022 - 0.02 + (k % 2) * 0.04, -0.15 - Math.floor(k / 2) * 0.025);
-    { const br = M(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 14), dark, 0, 0.032, -0.29); br.rotation.x = Math.PI / 2; }
-    { const hood = M(new THREE.TorusGeometry(0.011, 0.0028, 8, 16), metal, 0, 0.068, -0.235); hood.rotation.y = Math.PI / 2; }      // 準星護圈
-    B(0.0025, 0.012, 0.003, dark, 0, 0.065, -0.235); B(0.026, 0.016, 0.022, metal, 0, 0.066, 0.02, slide, 0.003); B(0.004, 0.004, 0.024, dark, 0, 0.075, 0.02); // 準星、照門
-    { const ch = M(new THREE.CylinderGeometry(0.007, 0.007, 0.12, 12), metal, -0.024, 0.05, -0.14); ch.rotation.x = Math.PI / 2; }   // 拉柄管
-    const mag = new THREE.Group(); mag.position.set(0, -0.002, -0.07); g.add(mag); for (let k = 0; k < 4; k++) { const s = B(0.03, 0.035, 0.032, dark, 0, -0.018 - k * 0.03, -k * 0.009, mag, 0.003); s.rotation.x = -k * 0.08; } // 彎彈匣
-    const grip = new THREE.Group(); grip.position.set(0, 0, 0.012); grip.rotation.x = -0.32; g.add(grip); B(0.03, 0.1, 0.045, poly, 0, -0.05, 0.006, grip, 0.006);
-    B(0.007, 0.004, 0.05, poly, 0, -0.022, -0.028); { const tr = B(0.0048, 0.018, 0.0042, dark, 0, -0.008, -0.024); tr.rotation.x = 0.28; }
-    info.sightY = 0.077; info.muzzle.set(0, 0.032, -0.33); info.adsZ = -0.27; info.hip = [0.1, -0.13, -0.31];
+    // 上機匣（倒角輪廓）＋上方長導軌；後照門（圓孔）、前準星（護耳）
+    prof([[0.062, 0.0085], [0.062, 0.05], [0.0555, 0.0565], [-0.15, 0.0565], [-0.155, 0.051], [-0.155, 0.0085]], 0.04, 0.003, metal, slide);
+    B(0.0215, 0.0042, 0.27, metal, 0, 0.0585, -0.085); for (let k = 0; k < 20; k++) B(0.0232, 0.0036, 0.0062, metal, 0, 0.0622, 0.042 - k * 0.0132, g, 0.0006); // 導軌
+    B(0.024, 0.008, 0.02, metal, 0, 0.066, 0.042, g, 0.002); M(new THREE.TorusGeometry(0.0058, 0.0021, 8, 18), dark, 0, 0.0775, 0.042); for (const s of [-1, 1]) B(0.003, 0.019, 0.017, metal, s * 0.0098, 0.0745, 0.042, g, 0.001); // 後照門
+    B(0.02, 0.01, 0.018, metal, 0, 0.067, -0.212, g, 0.002); B(0.0025, 0.012, 0.0026, dark, 0, 0.0715, -0.212); for (const s of [-1, 1]) B(0.003, 0.017, 0.013, metal, s * 0.0092, 0.0745, -0.212, g, 0.001); // 前準星＋護耳
+    // 右邊退殼口（看得到亮亮的槍機）、左邊拉柄槽＋拉柄
+    B(0.0016, 0.0165, 0.037, dark, 0.0201, 0.035, -0.045); B(0.0012, 0.012, 0.03, steel, 0.0194, 0.035, -0.045);
+    B(0.0016, 0.0062, 0.095, dark, -0.0201, 0.045, -0.072); rod([-0.02, 0.045, -0.115], [-0.033, 0.045, -0.115], 0.0042, metal, g, 10); M(new THREE.SphereGeometry(0.0055, 10, 8), metal, -0.034, 0.045, -0.115);
+    // 下機匣、彈匣井、選擇鈕、彈匣卡榫
+    B(0.036, 0.022, 0.14, metal, 0, -0.001, -0.02, g, 0.003); B(0.034, 0.012, 0.046, metal, 0, -0.012, -0.07, g, 0.003);
+    rod([-0.0185, 0.006, 0.022], [-0.021, 0.006, 0.022], 0.004, dark, g, 12); { const lv = B(0.0018, 0.0036, 0.016, red, -0.021, 0.006, 0.016); lv.rotation.x = 0.4; }
+    rod([0.018, -0.004, -0.05], [0.021, -0.004, -0.05], 0.0035, dark, g, 10);
+    // 護木：通風孔、側邊安裝孔、底下止滑紋
+    B(0.046, 0.046, 0.15, poly, 0, 0.02, -0.19, g, 0.007);
+    for (let k = 0; k < 5; k++) for (const s of [-1, 1]) { B(0.0016, 0.008, 0.02, dark, s * 0.0231, 0.03, -0.135 - k * 0.026, g, 0.0008); B(0.0016, 0.006, 0.012, dark, s * 0.0231, 0.008, -0.14 - k * 0.026, g, 0.0008); }
+    for (let k = 0; k < 9; k++) B(0.03, 0.0012, 0.004, dark, 0, -0.0035, -0.13 - k * 0.014);
+    // 槍管、消焰器（有開槽）
+    rod([0, 0.026, -0.265], [0, 0.026, -0.3], 0.0075, steel, g, 14); rod([0, 0.026, -0.3], [0, 0.026, -0.336], 0.0105, metal, g, 16);
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; B(0.0018, 0.0018, 0.022, dark, Math.cos(a) * 0.0103, 0.026 + Math.sin(a) * 0.0103, -0.322); }
+    rod([0, 0.026, -0.3361], [0, 0.026, -0.337], 0.0062, dark, g, 12);
+    // 彎彈匣：一節一節往前彎，兩側有加強肋，底板
+    const mag = new THREE.Group(); mag.position.set(0, -0.016, -0.07); g.add(mag);
+    for (let k = 0; k < 5; k++) { const sg = new THREE.Group(); sg.position.set(0, -k * 0.026, -k * 0.0065); sg.rotation.x = -k * 0.065; mag.add(sg); B(0.026, 0.028, 0.034, dark, 0, -0.012, 0, sg, 0.003); for (const s of [-1, 1]) B(0.0015, 0.024, 0.004, dark, s * 0.0135, -0.012, 0.008, sg); }
+    B(0.03, 0.007, 0.04, metal, 0, -0.136, -0.04, mag, 0.002);
+    // 握把（止滑）＋指槽、扳機護弓（中空）、扳機
+    const grip = new THREE.Group(); grip.position.set(0, 0, 0.012); grip.rotation.x = -0.32; g.add(grip);
+    B(0.03, 0.1, 0.045, polyS, 0, -0.05, 0.006, grip, 0.006); B(0.032, 0.006, 0.048, dark, 0, -0.101, 0.006, grip, 0.002); for (let k = 0; k < 3; k++) { const fg = M(new THREE.SphereGeometry(0.004, 10, 6), poly, 0, -0.026 - k * 0.022, -0.0165, grip); fg.scale.set(3.7, 1, 1); }
+    prof([[-0.004, -0.0095], [-0.004, -0.0315], [-0.052, -0.0315], [-0.056, -0.027], [-0.056, -0.0095]], 0.0075, 0.0012, metal, g, [[[-0.008, -0.012], [-0.008, -0.027], [-0.0505, -0.027], [-0.0525, -0.0245], [-0.0525, -0.012]]]);
+    rod([0, -0.008, -0.021], [0, -0.0165, -0.0245], 0.0022, dark); rod([0, -0.0165, -0.0245], [0, -0.0232, -0.0228], 0.0022, dark);
+    // 收起來的槍托（緩衝管＋後板＋背帶環）
+    rod([0, 0.03, 0.062], [0, 0.03, 0.118], 0.0125, metal, g, 16); B(0.03, 0.05, 0.008, poly, 0, 0.026, 0.118, g, 0.003); { const lp = M(new THREE.TorusGeometry(0.008, 0.002, 6, 14), metal, 0.017, 0.03, 0.09); lp.rotation.y = Math.PI / 2; }
+    info.sightY = 0.0775; info.muzzle.set(0, 0.026, -0.34); info.adsZ = -0.27; info.hip = [0.1, -0.13, -0.31];
   } else if (id === 'shotgun') {
-    { const br = M(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 16), metal, 0, 0.038, -0.36); br.rotation.x = Math.PI / 2; }
-    { const tube = M(new THREE.CylinderGeometry(0.0105, 0.0105, 0.5, 14), metal, 0, 0.012, -0.3); tube.rotation.x = Math.PI / 2; }
+    // 機匣（烤藍、倒角輪廓）：右邊退殼口、下面裝填口、左側雕花框線
+    prof([[0.04, -0.012], [0.04, 0.028], [0.022, 0.0515], [-0.165, 0.0515], [-0.17, 0.0465], [-0.17, -0.012]], 0.036, 0.0028, blued, slide);
+    B(0.0016, 0.024, 0.062, dark, 0.0181, 0.03, -0.085); B(0.0012, 0.018, 0.05, steel, 0.0175, 0.03, -0.085);
+    B(0.022, 0.0016, 0.072, dark, 0, -0.0121, -0.1); B(0.016, 0.0012, 0.05, steel, 0, -0.0115, -0.1);
+    { const L = -0.0182; B(0.0006, 0.0008, 0.15, steel, L, 0.044, -0.075); B(0.0006, 0.0008, 0.15, steel, L, -0.006, -0.075); B(0.0006, 0.05, 0.0008, steel, L, 0.019, -0.15); B(0.0006, 0.042, 0.0008, steel, L, 0.015, 0.0); }
+    // 槍管＋通風槍管肋＋準星珠
+    rod([0, 0.038, -0.17], [0, 0.038, -0.68], 0.0108, blued, g, 18); rod([0, 0.038, -0.6795], [0, 0.038, -0.681], 0.0082, dark, g, 14);
+    B(0.0085, 0.0028, 0.49, blued, 0, 0.0525, -0.425); for (let k = 0; k < 12; k++) B(0.0045, 0.0045, 0.006, blued, 0, 0.049, -0.19 - k * 0.04);
+    M(new THREE.SphereGeometry(0.0026, 10, 8), brass, 0, 0.0565, -0.665); M(new THREE.SphereGeometry(0.0017, 8, 6), dot, 0, 0.0555, -0.42);
+    // 彈倉管＋管帽（有紋）＋槍管箍
+    rod([0, 0.012, -0.17], [0, 0.012, -0.6], 0.0095, blued, g, 16); rod([0, 0.012, -0.6], [0, 0.012, -0.632], 0.0112, blued, g, 16);
+    for (let k = 0; k < 6; k++) rod([0, 0.012, -0.603 - k * 0.0048], [0, 0.012, -0.6052 - k * 0.0048], 0.0116, dark, g, 16);
+    rod([0, 0.012, -0.582], [0, 0.012, -0.592], 0.0118, blued, g, 16); rod([0, 0.038, -0.582], [0, 0.038, -0.592], 0.0124, blued, g, 16); B(0.008, 0.026, 0.01, blued, 0, 0.025, -0.587);
+    // 泵動護木（木頭、一圈一圈的握溝）＋連桿（跟著護木前後動）
     const pump = new THREE.Group(); pump.position.set(0, 0.012, -0.36); g.add(pump); info.pump = pump;
-    B(0.04, 0.034, 0.17, poly, 0, 0, 0, pump, 0.008); for (let k = 0; k < 9; k++) B(0.042, 0.003, 0.004, dark, 0, -0.012, -0.07 + k * 0.017, pump);
-    B(0.044, 0.062, 0.17, metal, 0, 0.02, -0.04, slide, 0.006); M(new THREE.SphereGeometry(0.003, 8, 6), dot, 0, 0.051, -0.665);
-    const grip = new THREE.Group(); grip.position.set(0, -0.002, 0.04); grip.rotation.x = -0.45; g.add(grip); B(0.034, 0.11, 0.05, new THREE.MeshStandardMaterial({ color: 0x4a2e1a, roughness: 0.6 }), 0, -0.05, 0.012, grip, 0.008);
-    B(0.007, 0.004, 0.05, metal, 0, -0.016, 0.0); { const tr = B(0.0048, 0.018, 0.0042, dark, 0, -0.005, 0.005); tr.rotation.x = 0.28; }
-    info.sightY = 0.054; info.muzzle.set(0, 0.038, -0.68); info.adsZ = -0.2; info.hip = [0.11, -0.15, -0.23];
+    { const pc = rod([0, 0, 0.085], [0, 0, -0.085], 0.0192, wood, pump, 20); pc.scale.set(1.08, 1, 0.94); } // 圓柱形護木（左右寬一點）
+    for (let k = 0; k < 10; k++) { const rg = M(new THREE.TorusGeometry(0.0193, 0.0014, 6, 24), dark, 0, 0, -0.072 + k * 0.016, pump); rg.scale.set(1.08, 0.94, 1); } // 一圈一圈的握溝
+    for (const z of [0.085, -0.085]) { const cp = rod([0, 0, z], [0, 0, z + (z > 0 ? 0.004 : -0.004)], 0.0182, dark, pump, 20); cp.scale.set(1.08, 1, 0.94); }
+    for (const s of [-1, 1]) rod([s * 0.0165, -0.004, 0.085], [s * 0.0165, -0.004, 0.19], 0.0018, steel, pump, 8);
+    // 握把（木頭、格紋、黑色底蓋、背帶環）＋扳機護弓、扳機、橫推保險（紅圈）、槍機釋放桿
+    const grip = new THREE.Group(); grip.position.set(0, -0.002, 0.04); grip.rotation.x = -0.45; g.add(grip);
+    B(0.034, 0.11, 0.05, wood, 0, -0.05, 0.012, grip, 0.009); for (const s of [-1, 1]) B(0.002, 0.06, 0.032, woodC, s * 0.0167, -0.052, 0.012, grip, 0.0008);
+    B(0.036, 0.008, 0.052, dark, 0, -0.106, 0.012, grip, 0.003); M(new THREE.TorusGeometry(0.0065, 0.0018, 6, 12), steel, 0, -0.114, 0.022, grip);
+    prof([[0.022, -0.012], [0.022, -0.032], [-0.03, -0.032], [-0.036, -0.026], [-0.036, -0.012]], 0.0075, 0.0012, blued, g, [[[0.018, -0.0145], [0.018, -0.0275], [-0.03, -0.0275], [-0.032, -0.025], [-0.032, -0.0145]]]);
+    rod([0, -0.012, 0.002], [0, -0.019, -0.002], 0.0022, steel); rod([0, -0.019, -0.002], [0, -0.0245, 0.0005], 0.0022, steel);
+    rod([-0.0195, -0.007, 0.014], [0.0195, -0.007, 0.014], 0.0038, dark, g, 12); rod([-0.0195, -0.007, 0.014], [-0.0185, -0.007, 0.014], 0.0041, red, g, 12);
+    B(0.0018, 0.0035, 0.014, steel, -0.0186, -0.006, -0.014);
+    info.sightY = 0.0565; info.muzzle.set(0, 0.038, -0.682); info.adsZ = -0.2; info.hip = [0.11, -0.15, -0.23];
   } else if (id === 'bat') {
     const wood = new THREE.MeshStandardMaterial({ color: 0xa9743a, roughness: 0.5, metalness: 0 });
     const bt = M(new THREE.CylinderGeometry(0.034, 0.016, 0.84, 18), wood, 0, 0.42, 0); M(new THREE.SphereGeometry(0.034, 16, 10), wood, 0, 0.84, 0); M(new THREE.CylinderGeometry(0.026, 0.026, 0.014, 16), new THREE.MeshStandardMaterial({ color: 0x5a3a1b, roughness: 0.6 }), 0, -0.004, 0);
@@ -272,7 +353,7 @@ function solveArm(o, wrist, qHand, pole) {
   aimAt(o.up, o.fore, S.clone().addScaledVector(u, a * ca).addScaledVector(pl, a * sa)); aimAt(o.fore, o.hand, S.clone().addScaledVector(u, d));
   const qf = o.fore.getWorldQuaternion(new Q4()), E = qf.invert().multiply(qHand).multiply(o.q0.get(o.hand).clone().invert()), ax = o.hand.position.clone().normalize();
   const dp = E.x * ax.x + E.y * ax.y + E.z * ax.z, tw = new Q4(ax.x * dp, ax.y * dp, ax.z * dp, E.w);
-  if (tw.lengthSq() > 1e-9) { o.fore.quaternion.multiply(tw.normalize()); o.fore.updateMatrixWorld(true); }
+  if (tw.lengthSq() > 1e-9) { tw.normalize(); if (o.twistK !== undefined) tw.slerp(new Q4(), 1 - o.twistK); o.fore.quaternion.multiply(tw); o.fore.updateMatrixWorld(true); } // twistK：前臂只扭一部分（第三人稱看得到手肘，扭太多袖子會變形）
   setWorldQ(o.hand, qHand);
 }
 function flex(o, i, k, ang) { const b = o.f[i][k]; b.quaternion.copy(o.q0.get(b)).multiply(_q.setFromAxisAngle(ZAX, ang * o.sign[i][k])); }
@@ -390,6 +471,114 @@ function build() {
   else if (id === 'shotgun') { R.pose(GRIP_R); place(R, [0.034, -0.05, 0.12], [-0.34, 0.06, -1.62]); Lh.pose(FORE); place(Lh, [0.048, -0.018, -0.3], [0.1, -0.12, 1.3]); }
   else if (id === 'bat') { R.pose(FIST); place(R, [0.03, 0.02, 0.06], [0, 0.1, -1.6]); Lh.pose(FIST); place(Lh, [0.03, 0.08, 0.06], [0, 0.1, -1.6]); }
   else if (id === 'knife') { R.pose(GRIP_R); place(R, [0.028, -0.04, 0.07], [-0.1, 0.06, -1.62]); mirror.visible = false; }
+}
+/* ---------- 第三人稱：槍真的握在手掌裡 ----------
+   槍跟著真人模型的「手」骨頭走（不是前臂），位置用跟第一人稱一樣的握法（GRIPS）反推；
+   手指用第一人稱算好的角度（玩家的角色），沒算過的人（警察、路人）用一般的握槍角度。 */
+const TPA = {}, TPG = {}, GUNT = {}, EUL = new THREE.Euler();
+const TPF = { // 沒有算過的手：食指放扳機、其他三指包住、大拇指扣在另一邊
+  gun: { f: [[0.3, 0.95, 0.55], [1.05, 1.35, 0.8], [1.1, 1.35, 0.8], [1.15, 1.3, 0.75]], t: [0, 0, 0.35, 0.3, 0.25] },
+  fist: { f: [[1.48, 1.75, 1.1], [1.51, 1.75, 1.1], [1.54, 1.75, 1.1], [1.57, 1.75, 1.1]], t: [0, 0, 0.6, 0.7, 0.5] },
+  support: { f: [[0.9, 1.2, 0.7], [0.95, 1.25, 0.75], [1.0, 1.25, 0.75], [1.05, 1.2, 0.7]], t: [0.3, -0.2, 0.2, 0.2, 0.15] }, // 扶槍的左手
+};
+function tpHandInfo(av) { // 這個真人模型右手的框架、中指根位置（公尺）、手指彎曲方向和原本角度
+  if (TPA[av.name]) return TPA[av.name];
+  const fb = av.fbx; fb.updateMatrixWorld(true);
+  const B = n => fb.getObjectByName('Bip01_R_' + n), o = { hand: B('Hand'), f: [] };
+  for (let i = 0; i < 5; i++) o.f.push([B('Finger' + i), B('Finger' + i + '1'), B('Finger' + i + '2')]);
+  const fr = frameOf(o); o.off = o.hand.getWorldQuaternion(new Q4()).invert().multiply(fr.q);
+  const d = o.f[2][0].getWorldPosition(new V3()).sub(o.hand.getWorldPosition(new V3()));
+  o.mcp = new V3(d.dot(fr.x), d.dot(fr.y), d.dot(fr.z)).multiplyScalar(av.sc); o.palm = fr.y.clone();
+  o.sign = o.f.map(ch => ch.map((b, k) => flexSign(o, b, k < 2 ? ch[k + 1].position.length() : ch[2].position.length())));
+  o.q0 = o.f.map(ch => ch.map(b => b.quaternion.clone())); o.names = o.f.map(ch => ch.map(b => b.name));
+  return (TPA[av.name] = o);
+}
+function tpGunInHand(av, id) { // 槍在手骨頭座標裡的位置與方向
+  const key = av.name + '|' + id; if (TPG[key]) return TPG[key];
+  const spec = GRIPS[id] && GRIPS[id].R; if (!spec) return null;
+  const hi = tpHandInfo(av), x = new V3(...spec.x).normalize(), z = new V3(...spec.z).normalize(); x.sub(z.clone().multiplyScalar(x.dot(z))).normalize(); const y = new V3().crossVectors(z, x);
+  const qh = new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).multiply(hi.off.clone().invert());
+  const wrist = new V3(...spec.K).sub(x.clone().multiplyScalar(hi.mcp.x)).sub(y.clone().multiplyScalar(hi.mcp.y)).sub(z.clone().multiplyScalar(hi.mcp.z));
+  const Gh = new THREE.Matrix4().compose(wrist, qh, new V3(1, 1, 1)).invert(), p = new V3(), q = new Q4(), s = new V3(); Gh.decompose(p, q, s);
+  return (TPG[key] = { p, q, qh });
+}
+function tpGunClone(id) {
+  if (!GUNT[id]) GUNT[id] = gunModel(id);
+  const g = GUNT[id].g.clone(true); g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+  return g;
+}
+const _tq = new Q4(), _tq2 = new Q4(), _tv = new V3(), tpAsked = {};
+/* 還沒開過第一人稱也要有精確的握法：把玩家的手臂暫時擺到這把武器上算手指角度，存進 FIT（第一、第三人稱共用） */
+FPV.ensureFit = function () {
+  const p = P(), id = p.cur; if (!GRIPS[id] || FPV.active()) return;
+  if (!root) init();
+  const A = armsFor(p); if (!A || FIT[AV.name + '|' + id]) return;
+  const gun = id === 'fist' ? null : gunModel(id), tmp = { id, arms: A, gun, spec: GRIPS[id], fitted: false };
+  const op = root.position.clone(), or = root.rotation.clone();
+  if (gun) { root.add(gun.g); root.position.set(...(gun.hip || [0.11, -0.112, -0.42])); root.rotation.set(0, 0.24, -0.08); } else { root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); }
+  root.updateMatrixWorld(true); poseArms(tmp);
+  if (gun) root.remove(gun.g); root.position.copy(op); root.rotation.copy(or); A.body.visible = false;
+};
+/* people.js 每格呼叫：拿著武器就把槍放進右手、手指彎好；aimW＞0 時把手轉到槍口朝前（瞄準） */
+FPV.tpHold = function (h, inst, aimW) {
+  const id = h.heldId, spec = id && GRIPS[id] && GRIPS[id].R;
+  if (!spec || !inst.bones.handR) { if (inst.tpGun) inst.tpGun.visible = false; return false; }
+  if (inst.tpId !== id) { if (inst.tpGun) inst.root.remove(inst.tpGun); inst.tpGun = tpGunClone(id); inst.root.add(inst.tpGun); inst.tpId = id; }
+  inst.tpGun.visible = true;
+  const av = inst.av, hi = tpHandInfo(av), gp = tpGunInHand(av, id), fc = FIT[av.name + '|' + id], fit = (fc && fc.R) || (spec.fist ? TPF.fist : TPF.gun);
+  if (!fc && h === P().h && !FPV.active() && !tpAsked[av.name + '|' + id]) { tpAsked[av.name + '|' + id] = 1; setTimeout(() => FPV.ensureFit(), 0); } // 玩家：背景算一次精確的手指角度
+  // 手指
+  const bones = inst.tpF || (inst.tpF = hi.names.map(ch => ch.map(n => inst.inner.getObjectByName(n))));
+  for (let i = 1; i < 5; i++) { const v = fit.f[i - 1]; if (v) for (let k = 0; k < 3; k++) bones[i][k].quaternion.copy(hi.q0[i][k]).multiply(_tq.setFromAxisAngle(ZAX, v[k] * hi.sign[i][k])); }
+  const t = fit.t; if (t) { bones[0][0].quaternion.copy(hi.q0[0][0]).multiply(_tq.setFromEuler(EUL.set(t[0], t[1], t[2]))); for (let k = 1; k < 3; k++) bones[0][k].quaternion.copy(hi.q0[0][k]).multiply(_tq.setFromAxisAngle(ZAX, t[k + 2] * hi.sign[0][k])); }
+  // 瞄準：手轉到讓槍口朝角色正前方（root 的 +z），槍身水平
+  const hb = inst.bones.handR;
+  if (id === 'bat' || id === 'knife') { // 球棒、刀：順著前臂的方向拿（站著時自然垂下，揮的時候跟著手臂揮）
+    const rqi = inst.root.getWorldQuaternion(new Q4()).invert(), d = hb.getWorldPosition(new V3()).sub(inst.bones.foreR.getWorldPosition(new V3())).applyQuaternion(rqi).normalize();
+    const want = new Q4().setFromUnitVectors(_tv.set(0, 1, 0), d).multiply(gp.qh);
+    hb.parent.updateWorldMatrix(true, false); hb.parent.getWorldQuaternion(_tq2); hb.quaternion.copy(_tq2.invert().multiply(inst.root.getWorldQuaternion(new Q4())).multiply(want));
+  } else if (aimW > 0.01) {
+    const qGun = _tq.setFromAxisAngle(_tv.set(0, 1, 0), Math.PI), want = qGun.multiply(gp.qh); // 手在 root 座標裡該有的方向
+    hb.parent.updateWorldMatrix(true, false); hb.parent.getWorldQuaternion(_tq2); const rq = inst.root.getWorldQuaternion(new Q4());
+    const local = _tq2.invert().multiply(rq).multiply(want); hb.quaternion.slerp(local, Math.min(1, aimW));
+  }
+  const rootQ = inst.root.getWorldQuaternion(new Q4());
+  if (aimW > 0.5 && (id === 'smg' || id === 'shotgun')) {
+    // 長槍瞄準：槍抵在右肩前面、槍口朝前，右手用 IK 去握握把（左手在下面處理）
+    const oR = inst.tpR || (inst.tpR = tpArm(inst, 'R')), sh = inst.bones.armR.getWorldPosition(new V3()); inst.root.worldToLocal(sh);
+    inst.tpGun.position.set(sh.x + 0.08, sh.y - 0.07, sh.z + (id === 'smg' ? 0.2 : 0.17)); inst.tpGun.quaternion.setFromAxisAngle(_tv.set(0, 1, 0), Math.PI); inst.tpGun.updateMatrixWorld(true);
+    const tR = handTarget(oR, spec, inst.tpGun.matrixWorld); solveArm(oR, tR.wrist, tR.q, new V3(-0.6, -1, -0.2).applyQuaternion(rootQ));
+  } else {
+    // 槍＝手骨頭（root 座標，不含縮放）× 槍在手裡的位置
+    hb.updateWorldMatrix(true, true); const hp = hb.getWorldPosition(new V3()); inst.root.worldToLocal(hp);
+    const hq = rootQ.clone().invert().multiply(hb.getWorldQuaternion(new Q4()));
+    inst.tpGun.position.copy(gp.p).applyQuaternion(hq).add(hp); inst.tpGun.quaternion.copy(hq).multiply(gp.q);
+  }
+  // 雙手武器瞄準時：左手也伸過來扶住（跟第一人稱同一套 IK 和握法）
+  const sL = GRIPS[id].L;
+  if (sL && aimW > 0.5) {
+    const oL = inst.tpL || (inst.tpL = tpArm(inst, 'L')); inst.tpGun.updateMatrixWorld(true);
+    const tg = handTarget(oL, sL, inst.tpGun.matrixWorld), pole = new V3(0.5, -1, -0.3).applyQuaternion(inst.root.getWorldQuaternion(new Q4()));
+    solveArm(oL, tg.wrist, tg.q, pole);
+    const fl = (fc && fc.L) || TPF.support;
+    for (let i = 1; i < 5; i++) { const v = fl.f[i - 1]; if (v) for (let k = 0; k < 3; k++) flex(oL, i, k, v[k]); }
+    if (fl.t) { oL.f[0][0].quaternion.copy(oL.q0.get(oL.f[0][0])).multiply(_tq.setFromEuler(EUL.set(fl.t[0], fl.t[1], fl.t[2]))); flex(oL, 0, 1, fl.t[3]); flex(oL, 0, 2, fl.t[4]); }
+  }
+  return true;
+};
+/* 真人模型（第三人稱）的一隻手臂，整理成跟第一人稱手臂一樣的資料，才能共用 IK、手指彎曲 */
+function tpArm(inst, S) {
+  const fb = inst.av.fbx, T = n => fb.getObjectByName('Bip01_' + S + '_' + n), I = n => inst.inner.getObjectByName('Bip01_' + S + '_' + n), sc = inst.av.sc;
+  const o = { S, sg: S === 'R' ? 1 : -1, up: I('UpperArm'), fore: I('Forearm'), hand: I('Hand'), f: [], q0: new Map(), twistK: 0.5 }, tf = [];
+  for (let i = 0; i < 5; i++) { o.f.push([I('Finger' + i), I('Finger' + i + '1'), I('Finger' + i + '2')]); tf.push([T('Finger' + i), T('Finger' + i + '1'), T('Finger' + i + '2')]); }
+  const pairs = [[o.up, T('UpperArm')], [o.fore, T('Forearm')], [o.hand, T('Hand')]]; for (let i = 0; i < 5; i++) for (let k = 0; k < 3; k++) pairs.push([o.f[i][k], tf[i][k]]);
+  for (const [b, t] of pairs) o.q0.set(b, t.quaternion.clone());
+  fb.updateMatrixWorld(true); const W = b => b.getWorldPosition(new V3());
+  o.a = W(T('UpperArm')).distanceTo(W(T('Forearm'))) * sc; o.b = W(T('Forearm')).distanceTo(W(T('Hand'))) * sc;
+  const to = { hand: T('Hand'), f: tf }, fr = frameOf(to); o.off = T('Hand').getWorldQuaternion(new Q4()).invert().multiply(fr.q);
+  const d = W(tf[2][0]).sub(W(T('Hand'))); o.mcp = new V3(d.dot(fr.x), d.dot(fr.y), d.dot(fr.z)).multiplyScalar(sc);
+  to.palm = fr.y.clone().multiplyScalar(o.sg); o.sign = tf.map(ch => ch.map((b, k) => flexSign(to, b, k < 2 ? ch[k + 1].position.length() : ch[2].position.length())));
+  return o;
 }
 FPV.kick = function () { kick = 1; flashT = 0.055; };
 FPV.dbg = { rig: () => rig, place, poses: { GRIP_R, SUPPORT, FORE, FIST }, GRIPS, AV, rebuild: () => { curKey = ''; for (const k in FIT) delete FIT[k]; }, reArms: () => { if (AV.arms) { vmScene.remove(AV.arms.body); AV.arms = null; } curKey = ''; } }; // 調整握法用

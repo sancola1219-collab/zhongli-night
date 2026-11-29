@@ -157,7 +157,10 @@ function sync(h, inst, dt) {
   }
   // 手上拿的東西、安全帽：跟著真人骨架的前臂與頭
   if (h.held || (h.helmet && h.helmet.visible)) inst.inner.updateMatrixWorld(true);
-  if (h.held) {
+  // 槍、刀、球棒：放進右手掌、手指包住（fpview.js），瞄準時手轉到槍口朝前；處理不了的才用舊的掛前臂方式
+  const tp = G.fpv && G.fpv.tpHold ? G.fpv.tpHold(h, inst, o.aim ? inst.wU : 0) : false;
+  if (tp && h.held && h.held.parent === inst.hand) h.foreR.add(h.held); // 舊的拼裝武器放回拼裝人物身上（已經隱藏）
+  if (h.held && !tp) {
     if (h.held.parent !== inst.hand) inst.hand.add(h.held);
     const b = inst.bones.foreR; b.getWorldPosition(V1); inst.root.worldToLocal(V1); inst.hand.position.copy(V1);
     b.getWorldQuaternion(Q1); inst.root.getWorldQuaternion(Q2); inst.hand.quaternion.copy(Q2).invert().multiply(Q1).multiply(Q3.copy(R.foreR).invert());
