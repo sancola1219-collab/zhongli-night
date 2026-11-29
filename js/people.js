@@ -61,6 +61,7 @@ function make(av) {
 PP.pick = function (h, hint) {
   if (h.avFix) return PP.avs[h.avFix] ? (h.av = h.avFix) : null; // 玩家選的角色：還沒載入就先用拼裝模型
   if (h.av && PP.avs[h.av]) return h.av;
+  if (G.looks && G.looks.npcPick) { const r = G.looks.npcPick(h, hint); if (r !== undefined) return r; } // 路人：照自己的外觀組一個真人模型（looks.js），還沒組好先用拼裝人物
   const L = h.look, have = a => a.filter(n => PP.avs[n]);
   let c = hint === 'cop' ? ['Police_Male_01'] : hint === 'office' ? [L.female ? 'Business_Female_01' : 'Business_Male_01'] : hint === 'delivery' ? ['Delivery_Male_01'] : hint === 'player' ? ['Male_Adult_12'] : null;
   const pf = G.player && G.player.h && G.player.h !== h ? G.player.h.avFix : null, mine = pf ? (PP.avs[pf] && PP.avs[pf].uses) || [pf] : []; // 路人不要跟主角撞臉、撞衫（自訂外觀：身體、臉、髮型來源都避開）
@@ -70,6 +71,7 @@ PP.pick = function (h, hint) {
 };
 function attach(h, name) {
   const av = PP.avs[name], inst = PP.pool[name].pop() || make(av);
+  if (av.npcMats) inst.mesh.material = av.npcMats(h); // 路人的組合模型：每個人自己的顏色
   h.g.add(inst.root); h.torso.visible = false; h.legL.visible = false; h.legR.visible = false;
   inst.cur = null; inst.wU = inst.wL = inst.wR = 0; inst.mixer.stopAllAction(); inst.acts = {};
   PP.active.set(h, inst); h.sk = inst;
