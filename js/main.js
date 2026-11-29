@@ -491,7 +491,7 @@ function updateFoot(dt, busy) {
   let prompt = '';
   if (!busy) {
     let bv = null, bd = 3.3;
-    for (const v of G.vehicles) { if (v.dead) continue; const d = U.dist(v.x, v.z, P.x, P.z) - (v.type === 'scooter' ? 0 : 0.8); if (d < bd) { bd = d; bv = v; } }
+    for (const v of G.vehicles) { if (v.dead) continue; const d = E.reachDist(v, P.x, P.z); if (d < bd) { bd = d; bv = v; } } // 大車量到車身（站在公車前門旁也能上），拖車上不了
     const it = nearestInteract();
     if (it) prompt = '[E] ' + it.label;
     if (bv) prompt += (prompt ? '　　' : '') + '[F] ' + (bv.ai ? '搶' : '上') + bv.spec.name;
