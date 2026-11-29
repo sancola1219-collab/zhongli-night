@@ -100,6 +100,19 @@ PP.update = function (dt) {
   PP.active.forEach((inst, h) => sync(h, inst, dt));
 };
 
+/* 拜拜用的香：三炷香、點著的紅點，香頭上有幾縷往上飄的煙 */
+let smokeTex = null;
+function incenseProp() {
+  const g = new THREE.Group(), stG = new THREE.CylinderGeometry(0.0028, 0.0028, 0.32, 5), stM = new THREE.MeshLambertMaterial({ color: 0x8a3a1a }), tipM = new THREE.MeshBasicMaterial({ color: 0xff5a1e });
+  if (!smokeTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 32; const x = cv.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(230,230,230,0.6)'); gr.addColorStop(1, 'rgba(230,230,230,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32); smokeTex = new THREE.CanvasTexture(cv); }
+  g.smoke = [];
+  for (let k = 0; k < 3; k++) {
+    const ox = (k - 1) * 0.018, st = new THREE.Mesh(stG, stM), tip = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 6, 4), tipM); st.position.set(ox, 0.16, 0); st.rotation.z = (k - 1) * 0.06; tip.position.set(ox + (k - 1) * 0.01, 0.32, 0); g.add(st); g.add(tip);
+    for (let j = 0; j < 3; j++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.5 })); sp.userData = { ox: ox + (k - 1) * 0.01, ph: j / 3 + k * 0.17 }; g.add(sp); g.smoke.push(sp); }
+  }
+  return g;
+}
+function animSmoke(g) { for (const sp of g.smoke) { const u = (G.t * 0.55 + sp.userData.ph) % 1; sp.position.set(sp.userData.ox + Math.sin(G.t * 2 + sp.userData.ph * 9) * 0.02 * u, 0.33 + u * 0.35, Math.cos(G.t * 1.7 + sp.userData.ph * 5) * 0.015 * u); sp.scale.setScalar(0.03 + u * 0.09); sp.material.opacity = 0.45 * (1 - u); } }
 /* ---------- 每格：動作 ---------- */
 function play(inst, key, fade) {
   if (inst.cur === key) return;
@@ -137,8 +150,8 @@ function sync(h, inst, dt) {
   inst.mesh.castShadow = inst.d2 < 500;
   if (!p) return;
   // 疊加：打鬥、瞄準、舉手投降、受擊、倒地、坐著（騎機車）用程式算的關節角度
-  const atk = o.attack > 0, full = (o.dead || o.sit) ? 1 : 0, hit = (o.hit || 0) * 0.85, jmp = (o.jump !== null && o.jump !== undefined) || o.land > 0 ? 1 : 0; // 跳躍、落地：全身用程式算的姿勢
-  const tU = Math.max(full, atk || o.aim || o.hands ? 1 : 0, hit, jmp && !o.aim && !atk ? 0.85 : 0), tL = Math.max(full, atk && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5, jmp && !atk ? 1 : 0), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
+  const atk = o.attack > 0, full = (o.dead || o.sit) ? 1 : 0, hit = (o.hit || 0) * 0.85, jmp = (o.jump !== null && o.jump !== undefined) || o.land > 0 || o.prep > 0 || o.climb > 0 || o.pray > 0 || o.seat ? 1 : 0; // 跳躍、落地：全身用程式算的姿勢
+  const tU = Math.max(full, atk || o.aim || o.hands ? 1 : 0, hit, jmp && !o.aim && !atk ? 0.85 : 0, o.carry && !atk && !o.aim ? 1 : 0), tL = Math.max(full, atk && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5, jmp && !atk ? 1 : 0), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
   const k = full ? 1 : jmp ? 0.55 : 0.4; inst.wU += (tU - inst.wU) * k; inst.wL += (tL - inst.wL) * k; inst.wR += (tR - inst.wR) * 0.3;
   inst.inner.position.y = (p ? p[3] : 0) * inst.wL; // 蹲下、落地緩衝：整個人往下（腳才不會懸空）
   const R = av.ref, wU = inst.wU, wL = inst.wL, wR = Math.max(wU, inst.wR);
@@ -159,6 +172,13 @@ function sync(h, inst, dt) {
   }
   // 手上拿的東西、安全帽：跟著真人骨架的前臂與頭
   if (h.held || (h.helmet && h.helmet.visible)) inst.inner.updateMatrixWorld(true);
+  if ((o.carry || (o.seat && o.eat >= 0)) && G.fpv && G.fpv.tpCurl) G.fpv.tpCurl(inst, o.seat ? 'R' : 'L', o.seat); // 拿食物的手、拿筷子的手要握起來
+  // 拜拜：兩手中間拿著三炷點著的香，冒著細細的煙（插進香爐之後就不見了）
+  if (o.pray > 0.35 && o.pray < 5.15) {
+    if (!h.incense) h.incense = incenseProp();
+    const L = inst.handL || (inst.handL = inst.inner.getObjectByName('Bip01_L_Hand')), Rb = inst.bones.handR; if (h.incense.parent !== inst.root) inst.root.add(h.incense);
+    if (L && Rb) { inst.inner.updateMatrixWorld(true); const a = Rb.getWorldPosition(new THREE.Vector3()), c = L.getWorldPosition(new THREE.Vector3()); a.add(c).multiplyScalar(0.5); inst.root.worldToLocal(a); h.incense.position.copy(a).add(V1.set(0, 0.04, 0.06)); h.incense.rotation.set(0.25, 0, 0); h.incense.visible = true; animSmoke(h.incense); }
+  } else if (h.incense) h.incense.visible = false;
   // 槍、刀、球棒：放進右手掌、手指包住（fpview.js），瞄準時手轉到槍口朝前；處理不了的才用舊的掛前臂方式
   const tp = G.fpv && G.fpv.tpHold ? G.fpv.tpHold(h, inst, o.aim ? inst.wU : 0) : false;
   if (tp && h.held && h.held.parent === inst.hand) h.foreR.add(h.held); // 舊的拼裝武器放回拼裝人物身上（已經隱藏）

@@ -295,6 +295,7 @@ const KEEP = {
   breakfast: { names: ['早餐店阿姨', '老闆娘', '早餐店老闆'], lines: ['帥哥要吃什麼？', '蛋餅要加起司嗎？', '奶茶大杯中杯？', '美女早安～'], nice: '慢走喔～', mean: '後面還有人在排隊啦。' },
   lobby: { names: ['管理員', '保全伯伯', '管理員阿姨'], lines: ['你找哪一戶？', '包裹放這裡就好。', '訪客要登記喔。', '電梯在後面。'], nice: '慢走～', mean: '你不是住戶吧？不要亂晃。' },
   shop: { names: ['店員', '老闆', '老闆娘'], lines: ['歡迎參觀，有需要再叫我。', '這個是今天剛到的貨。', '可以算你便宜一點啦。'], nice: '謝謝光臨～', mean: '不買不要一直摸好嗎。' },
+  temple: { names: ['廟公', '廟婆', '志工阿姨'], lines: ['心誠則靈，香一份三十。', '拜完記得把香插進香爐。', '要不要點個光明燈？保平安。', '籤詩看不懂可以問我。'], nice: '神明會保佑你的。', mean: '在神明面前要放尊重。' },
   home: { names: ['住戶', '屋主'], lines: ['你到底是誰？', '我家不是觀光景點！', '門沒關不代表可以進來好嗎。'], nice: '……好啦，沒事就快出去。', mean: '你再不走試試看！' },
 };
 for (const k in KEEP) { KEEP[k].id = k; KEEP[k].react = 'flee'; }
@@ -944,7 +945,7 @@ function vehHitPeds(v) {
       if (byP) G.shake = Math.max(G.shake, 0.3);
     } else pushOut(n, 0.3, v);
   }
-  if (!p.veh && !p.dead && !byP) {
+  if (!p.veh && !p.dead && !byP && p.y < v.y + 0.6) { // 站在車頂上的人不會被這台車撞到
     const dx = p.x - v.x, dz = p.z - v.z;
     if (dx * dx + dz * dz < 14) {
       const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;

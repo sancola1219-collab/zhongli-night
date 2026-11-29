@@ -268,3 +268,25 @@ window.SelfTest = function () {
   out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
   return out.join('\n');
 };
+  // 15. 爬車頂、寺廟拜拜、店家能進去、店外桌椅坐下用餐、颱風
+  { fresh(); G.clock = 12; T.tp(ST.x, ST.z, 0); G.sim(0.2); let spot = null; for (let r = 6; r < 40 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 0.5) { const x = ST.x + Math.cos(a) * r, z = ST.z + Math.sin(a) * r; if (!W.hitsSolid(x, z, 4) && !W.onRoad(x, z)) spot = [x, z]; }
+    if (spot) T.tp(spot[0], spot[1], 0); clearAround(p.x, p.z, 15); for (const v of G.vehicles.slice()) if (v !== p.veh && U.dist(v.x, v.z, p.x, p.z) < 15) E.removeVeh(v); G.sim(0.2);
+    const car = E.spawnVehicle('sedan', p.x + Math.sin(p.yaw) * 1.55, p.z + Math.cos(p.yaw) * 1.55, p.yaw + Math.PI / 2, { fuel: 1 }); car.ai = null; car.speed = 0; G.sim(0.1);
+    p.yaw = Math.atan2(car.x - p.x, car.z - p.z); T.tap('Space'); G.sim(1.2); const onTop = p.onVeh === car && p.y - car.y > 1.3, h = p.y - car.y;
+    const c0 = [car.x, car.z]; for (let i = 0; i < 90; i++) { car.speed = 4; G.sim(1 / 60); } const rode = p.onVeh === car && U.dist(car.x, car.z, c0[0], c0[1]) > 3 && U.dist(p.x, p.z, car.x, car.z) < 2.4;
+    ok('面向車子按跳會爬上車頂，車子開動時人站在車頂跟著走', onTop && rode, '車頂高 ' + h.toFixed(2) + ' m');
+    car.speed = 0; p.onVeh = null; E.removeVeh(car); }
+  { fresh(); T.tp(A.temple.cx || A.temple.x, A.temple.cz || A.temple.z, 0); W.ensure(p.x, p.z); G.sim(0.3); const rm = W.rooms.filter(r => r.type === 'temple' && r.pray).sort((a, c) => U.dist(a.x, a.z, p.x, p.z) - U.dist(c.x, c.z, p.x, p.z))[0];
+    let ok2 = false, info = '找不到正殿';
+    if (rm) { p.money = 500; p.luckDay = -1; T.tp(rm.pray.x, rm.pray.z, rm.pray.yaw); G.sim(0.2); const pr = UI._c._p || ''; T.tap('KeyE'); const mn = !!UI.M; T.tap('Digit1'); const st = !!p.pray; G.sim(8); ok2 = /拜拜/.test(pr) && mn && st && !p.pray && p.luckDay === G.day && p.money === 470 && G.life.burning.length > 0; info = rm.name + ' $' + p.money; }
+    ok('走進廟的正殿，買香拿著拜三拜、插進香爐，今天運氣變好', ok2, info); UI.closeAll(); }
+  { const S = W.shopStat, pct = S.room / Math.max(1, S.room + S.closed + S.flat); ok('八成以上的店家可以走進去', pct >= 0.8, Math.round(pct * 100) + '%（能進去 ' + S.room + '、鐵捲門 ' + S.closed + '、只有招牌 ' + S.flat + '）'); }
+  { fresh(); G.clock = 12; T.tp(ST.x, ST.z, 0); G.sim(0.2); let best = null, bd = 1e9;
+    for (const r of W.rooms.filter(r => /eatery|breakfast/.test(r.type))) { const se = W.seats.find(q => !W.roomAt(q.x, q.z) && U.dist(q.x, q.z, r.x, r.z) < 7); if (!se) continue; const d = U.dist(r.x, r.z, p.x, p.z); if (d < bd) { bd = d; best = { r, se }; } }
+    let ok3 = false, info = '附近找不到門口有桌椅的小吃店';
+    if (best) { p.money = 2000; p.food = 40; UI.closeAll(); T.tp(best.r.x, best.r.z, 0); G.sim(0.1); T.tap('KeyE'); T.tap('Digit1'); UI.closeAll(); const c = G.meal.carry, nm = c && c.name;
+      T.tp(best.se.x + Math.sin(best.se.yaw + Math.PI) * 0.5, best.se.z + Math.cos(best.se.yaw + Math.PI) * 0.5, best.se.yaw); G.sim(0.1); const pr = UI._c._p || ''; T.tap('KeyE'); const sat = !!p.sit, onTable = c && c.table && c.prop.visible; G.sim(11);
+      const done = c && c.done; T.tap('KeyE'); G.sim(0.1); ok3 = !!nm && /坐下來吃/.test(pr) && sat && onTable && done && !p.sit && !G.meal.carry; info = (nm || '沒買到') + '　' + best.r.name; }
+    ok('買了吃的拿在手上，到店門口的桌椅按 E 坐下，食物放到桌上吃完再站起來', ok3, info); G.meal.drop(); }
+  { fresh(); G.weather.set('typhoon'); G.sim(8); const ty = G.weather.type === 'typhoon' && G.rain > 0.95 && G.wind.s > 8; G.weather.set('clear'); G.sim(8); const clr = G.rain < 0.1 && G.wind.s < 6;
+    ok('颱風：強風豪雨、雨停之後風也停', ty && clr, '颱風風速最高約 ' + Math.round(G.wind.s) + ' m/s'); G.raining = false; G.rain = 0; G.wT = 9999; }

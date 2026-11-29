@@ -38,7 +38,8 @@ TC.init = function () {
     '<button data-k="fire" class="tc-b tc-fire" id="tcFire">攻擊</button>' +
     '<button data-k="aim" class="tc-b tc-aim" id="tcAim">瞄準</button>' +
     '<button data-k="Space" class="tc-b tc-jump" id="tcJump">跳</button>' +
-    '<button data-k="KeyH" class="tc-b tc-horn" id="tcHorn">喇叭</button>';
+    '<button data-k="KeyH" class="tc-b tc-horn" id="tcHorn">喇叭</button>' +
+    '<button data-k="KeyG" class="tc-b tc-eat" id="tcEat">吃</button>';
   document.body.appendChild(root);
   stick = $('tcStick'); knob = stick.firstChild;
   for (const b of root.querySelectorAll('button')) { btn[b.id || b.dataset.k] = b; bindBtn(b); }
@@ -92,6 +93,7 @@ TC.update = function () {
   show(btn.tcAim, !veh && !w.melee); if ((w.melee || veh) && aimOn) { aimOn = false; Input.mb[2] = false; btn.tcAim.classList.remove('lit'); }
   show(btn.tcJump, true); label(btn.tcJump, veh ? '手煞車' : '跳');
   show(btn.tcHorn, veh); show(btn.tcWpn, !veh); label(btn.tcWpn, w.name); show(btn.tcTaxi, !veh); show(btn.tcSleep, !veh);
+  show(btn.tcEat, !veh && !!(G.meal && G.meal.carry && !p.sit && !p.eatWalk)); label(btn.tcEat, G.meal && G.meal.carry && /cup|can/.test(G.meal.carry.kind) ? '喝' : '吃');
   show(btn.tcView, !veh); label(btn.tcView, G.fpv && G.fpv.on ? '第三人稱' : '第一人稱'); // 按一下切換第一人稱（開車時不能切）
 };
 })();

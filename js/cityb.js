@@ -53,10 +53,13 @@ function buildingAtlas(lit) {
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
 }
 const ATLAS_FN = 'varying float vSlot;\nvec2 atlasUv(vec2 uv) { float sl = floor(vSlot + 0.5); vec2 cell = vec2(mod(sl, 4.0), 3.0 - floor(sl / 4.0)) * 0.25; return cell + (0.006 + fract(uv) * 0.988) * 0.25; }\n';
+W.uWet = { value: 0 }; W.uWetSky = { value: new THREE.Color(0x9aa4ae) }; // 地面濕的程度（weather.js 控制）
 function atlasMat(map, emap) {
   const m = new THREE.MeshLambertMaterial({ map, vertexColors: true });
   if (emap) { m.emissiveMap = emap; m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = 0; }
   m.onBeforeCompile = sh => {
+    sh.uniforms.uWet = W.uWet; sh.uniforms.uWetSky = W.uWetSky; // 下雨：地面變暗、斜看時反射天空（濕柏油路）
+    sh.fragmentShader = 'uniform float uWet;\nuniform vec3 uWetSky;\n' + sh.fragmentShader.replace('#include <output_fragment>', '\tfloat wf = uWet * ' + (emap ? '0.3' : '1.0') + ';\n\tfloat fr = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);\n\toutgoingLight = outgoingLight * (1.0 - 0.36 * wf) + uWetSky * fr * 0.55 * wf;\n#include <output_fragment>');
     sh.vertexShader = 'attribute vec3 pbr;\nvarying float vSlot;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvSlot = pbr.x;');
     sh.fragmentShader = ATLAS_FN + sh.fragmentShader
       .replace('#include <map_fragment>', '#ifdef USE_MAP\n\tvec4 sampledDiffuseColor = textureGrad(map, atlasUv(vUv), dFdx(vUv) * 0.25, dFdy(vUv) * 0.25);\n\tdiffuseColor *= sampledDiffuseColor;\n#endif')
@@ -83,6 +86,8 @@ function signFlush() {
   }
   tex.generateMipmaps = true; signPend.length = 0;
 }
+W.seats = []; // 可以坐的位置（店外塑膠椅、攤販旁、店裡的椅子）：{x, z, yaw 面向桌子, tx, tz 桌子中心, tyRel 桌面離地高度, tile}
+W.shopStat = { room: 0, closed: 0, flat: 0 }; // 建過的區塊裡：能進去的店、拉下鐵捲門的店面、只有貼圖進不去的真實店家
 W.signStats = () => ({ usedH: NH - freeH.length, usedV: NV - freeV.length, miss: signMiss });
 W.signDebug = () => ({ tex: MAT.signTex, canvas: signC, keys: [...signs.keys()], map: signs });
 function signCell(text, vert, style) {
@@ -194,7 +199,7 @@ function buildTile(tx, tz) { const g = buildTileGen(tx, tz, {}); let r, t1 = per
 function profStep(r, t1) { const t2 = performance.now(), k = r.done ? 'done' : String(r.value).replace(/^b\d+$/, 'b'), d = t2 - t1, P = W.prof; P.max = P.max || {}; P.sum = P.sum || {}; if (!(P.max[k] >= d)) P.max[k] = d; P.sum[k] = (P.sum[k] || 0) + d; return t2; }
 function* buildTileGen(tx, tz, hold) {
   const X0 = tx * TILE, Z0 = tz * TILE, X1 = X0 + TILE, Z1 = Z0 + TILE, K = key(tx, tz);
-  const T = { tx, tz, k: K, meshes: [], rooms: [], shops: [], signs: [], parkCars: [], parkScooters: [], x: X0 + TILE / 2, z: Z0 + TILE / 2 }; hold.T = T;
+  const T = { tx, tz, k: K, meshes: [], rooms: [], shops: [], seats: [], signs: [], parkCars: [], parkScooters: [], x: X0 + TILE / 2, z: Z0 + TILE / 2 }; hold.T = T;
   const gnd = new Batch(), bl = new Batch(), vc = new Batch(), det = new Batch(), glow = new Batch(), pool = new Batch(), wat = new Batch(), gls = new Batch(), sg = new Batch();
   const base = new Batch(), msk = new Batch(); // base：一般地面（水上的部分會被挖掉）；msk：水域的形狀（模板）
   glow.pbr(0, 0, 0);
@@ -350,7 +355,7 @@ function* buildTileGen(tx, tz, hold) {
   add(wat, MAT.water, false, true); const gm = add(gls, MAT.glass); if (gm) gm.renderOrder = 2; add(sg, MAT.sign);
   signFlush();
   yield 'mesh';
-  for (const r of T.rooms) W.rooms.push(r); for (const s of T.shops) W.shops.push(s);
+  for (const r of T.rooms) W.rooms.push(r); for (const s of T.shops) W.shops.push(s); for (const s of T.seats) W.seats.push(s);
   tiles.set(K, T);
   for (const fn of W.onTile) fn(T);
   return T;
@@ -547,6 +552,12 @@ function* buildTileGen(tx, tz, hold) {
     const cell = signCell(name.slice(0, 7), false); if (cell) { T.signs.push(cell); const p = P2(0, 0.76); signQuad(p[0], 2.0, p[1], fx, fz, 1.6, 0.38, cell); }
     W.addCollider(x - 0.95, z - 0.95, x + 0.95, z + 0.95, 1.1, false, T);
     // W.addCollider 是軸對齊的，攤子轉向時用比較小的方框就好
+    { const side2 = hash(Math.round(x * 7), Math.round(z * 7)) < 0.5 ? -1 : 1, tc = P2(side2 * 1.75, 1.0), s1 = P2(side2 * 1.75, 0.45), s2 = P2(side2 * 1.75, 1.55); // 攤子旁邊的桌椅
+      if (![tc, s1, s2].some(q => W.onRoad(q[0], q[1]) || W.hitsSolid(q[0], q[1], 0.35))) {
+        const gy = W.groundY(tc[0], tc[1]); vc.box(tc[0], gy + 0.735, tc[1], 0.6, 0.03, 0.6, { color: 0xe8e8e4, ry: ry2 }); for (const [du, dob] of [[-0.26, -0.26], [0.26, -0.26], [-0.26, 0.26], [0.26, 0.26]]) { const lp = P2(side2 * 1.75 + du, 1.0 + dob); det.cyl(lp[0], gy + 0.36, lp[1], 0.012, 0.012, 0.72, 5, { color: 0x9aa0a6 }); }
+        W.addCollider(tc[0] - 0.28, tc[1] - 0.28, tc[0] + 0.28, tc[1] + 0.28, 0.8, false, T);
+        for (const sp of [s1, s2]) { const scol = night ? 0xc0392b : 0x2a6ab8; det.cyl(sp[0], gy + 0.44, sp[1], 0.165, 0.15, 0.04, 12, { color: scol }); det.cyl(sp[0], gy + 0.22, sp[1], 0.13, 0.15, 0.42, 10, { color: G.models.shade(scol, 0.85) }); T.seats.push({ x: sp[0], z: sp[1], yaw: Math.atan2(tc[0] - sp[0], tc[1] - sp[1]), tx: tc[0], tz: tc[1], tyRel: 0.75, tile: T }); }
+      } }
     const st = P2(0, 1.45);
     T.shops.push({ id: night ? 'nstall' : 'stall', name: name, x: st[0], z: st[1], r: 1.6, small: true, noMarker: true, stall: kind, night: !!night, icon: '食', color: '#ff7a3d', tile: T });
   }
@@ -605,7 +616,7 @@ function* buildTileGen(tx, tz, hold) {
   /* ===== 建築 ===== */
   function building(b) {
     const p = b.p, n = p.length / 2, h = b.h, fac = b.fac, wc = WALLC[fac];
-    const named = b.n >= 0 ? W.name(b.n) : '', temple = b.t === 7 || /宮|廟|寺|堂|宮$/.test(named) && b.a < 2500;
+    const named = b.n >= 0 ? W.name(b.n) : '', church = /教會|基督|天主|聖|禮拜|教堂/.test(named), temple = !church && (b.t === 7 || /宮|廟|寺|堂|宮$/.test(named) && !/學|紀念|活動|會館|教室|中正/.test(named) && b.a < 2500); // 教堂不要蓋成廟
     if (b.t === 6) { // 車棚、雨棚：柱子＋屋頂
       for (let i = 0; i < n; i++) vc.box(p[2 * i], 1.6, p[2 * i + 1], 0.18, 3.2, 0.18, { color: 0x7a7f86 });
       polyFlat(vc, p, 3.2, 0, 0x8a8f96, 4); return;
@@ -624,10 +635,11 @@ function* buildTileGen(tx, tz, hold) {
     }
     // 騎樓＋店面（可以走進去）
     let arc = null;
-    if (front >= 0 && b.t !== 5 && h >= 6.5 && b.a >= 40 && fr.rc <= 9 && !(b.g && (fr.rc >= 6 || b.t === 1))) { // 補上的巷弄透天厝不做騎樓（一樓是鐵捲門車庫）
-      const k = front, depth = depthOf(p, k), A = fr.gap < 2 ? 2.6 : 0, Dp = Math.min(7.5, depth - A - 2.5);
+    if (front >= 0 && b.t !== 5 && h >= 3 && b.a >= 25 && fr.rc <= 10 && !(b.g && (fr.rc >= 6 || b.t === 1))) { // 補上的巷弄透天厝不做騎樓（一樓是鐵捲門車庫）
+      const k = front, depth = depthOf(p, k), A = fr.gap < 2 && h >= 6.5 ? 2.6 : 0; let Dp = Math.min(7.5, depth - A - 1.6);
       const prv = (k + n - 1) % n, nxt = (k + 1) % n, lp = Math.hypot(p[2 * k] - p[2 * prv], p[2 * k + 1] - p[2 * prv + 1]), ln = Math.hypot(p[2 * ((nxt + 1) % n)] - p[2 * nxt], p[2 * ((nxt + 1) % n) + 1] - p[2 * nxt + 1]);
-      if (Dp >= 4.5 && lp > A + Dp + 0.8 && ln > A + Dp + 0.8) arc = { k, A, D: Dp };
+      Dp = Math.min(Dp, lp - A - 0.8, ln - A - 0.8); // 側牆太短就把店做淺一點
+      if (Dp >= 3.4) arc = { k, A, D: Dp };
     }
     // 沒有騎樓：透天厝（約一半）一樓可以走進客廳；7 樓以上的大樓一樓是大廳
     let plain = null;
@@ -638,6 +650,8 @@ function* buildTileGen(tx, tz, hold) {
       if (Dp >= 4.2 && lp > Dp + 0.8 && ln > Dp + 0.8 && Lf >= 3.6 && (tower || hash(b.i, 61) < 0.55)) plain = { k, D: Dp, tower, L: Lf };
     }
     if (temple) b.tH = Math.min(h, 5.2);
+    let hall = null;
+    if (temple) { b.tq = templeFrame(b); hall = b.hall = templeHall(b, b.tq); if (hall) b.cp = moveEdge(p, hall.k, hall.D); }
     const top = temple ? b.tH : h, gp = arc ? moveEdge(p, arc.k, arc.A) : p;
     if (arc) b.cp = moveEdge(p, arc.k, arc.A + arc.D);
     if (plain) b.cp = moveEdge(p, plain.k, plain.D);
@@ -649,6 +663,13 @@ function* buildTileGen(tx, tz, hold) {
       if (arc) { wallQ(bl, ax, az, bx, bz, 3.6, top, slot, 0xffffff, u, 16, 12.8); if (k !== arc.k) wallQ(bl, gp[2 * k], gp[2 * k + 1], gp[2 * c], gp[2 * c + 1], 0, 3.6, slot, 0xffffff, u, 16, 12.8); }
       else if (isF && plain) { wallQ(bl, ax, az, bx, bz, 3.4, top, slot, 0xffffff, u, 16, 12.8); plainRoom(b, plain, ax, az, bx, bz); }
       else if (isF) { wallQ(bl, ax, az, bx, bz, 3.4, top, slot, 0xffffff, u, 16, 12.8); storefrontPlain(b, k, ax, az, bx, bz, L); }
+      else if (temple && hall && k === hall.k) { // 正殿那道牆：中門開著，其他照樣是石基座＋紅牆
+        const hf = hall.f, sg = (u0, u1, y0, y1, col) => { const A = hf.P(u0, 0), C = hf.P(u1, 0); wallQ(vc, A[0], A[1], C[0], C[1], y0, y1, 0, col, 0, 4, 4); };
+        sg(0, hall.d0, 0, 0.7, 0xb8b0a0); sg(hall.d1, L, 0, 0.7, 0xb8b0a0); sg(0, hall.d0, 0.7, top, 0xa8321e); sg(hall.d1, L, 0.7, top, 0xa8321e); sg(hall.d0, hall.d1, 3.1, top, 0xa8321e);
+        const RP = (u0, o0, u1, o1, hh) => { const q0 = hf.P(u0, o0), q1 = hf.P(u1, o0), q2 = hf.P(u1, o1), q3 = hf.P(u0, o1); W.addPoly([q0[0], q0[1], q3[0], q3[1], q2[0], q2[1], q1[0], q1[1]], hh, T); };
+        RP(0, 0.02, hall.uA, -hall.D, 6); RP(hall.uB, 0.02, L, -hall.D, 6); RP(hall.uA, 0.06, hall.d0, -0.28, 6); RP(hall.d1, 0.06, hall.uB, -0.28, 6); // 正殿兩旁實心、門兩邊的牆
+        room(hf, hall.uA, hall.uB, 0, hall.D, 'temple', named || '廟', b, true, { d0: hall.d0, d1: hall.d1 });
+      }
       else if (temple) { wallQ(vc, ax, az, bx, bz, 0, 0.7, 0, 0xb8b0a0, 0, 4, 4); wallQ(vc, ax, az, bx, bz, 0.7, top, 0, 0xa8321e, 0, 4, 4); } // 廟：石基座＋紅牆
       else wallQ(bl, ax, az, bx, bz, 0, top, slot, 0xffffff, u, 16, 12.8);
       // 女兒牆
@@ -664,7 +685,8 @@ function* buildTileGen(tx, tz, hold) {
     if (front >= 0 && b.t !== 5) facadeBits(b, front, top, arc ? 3.6 : 3.4);
   }
   /* ===== 廟：石基座、紅牆、門神彩繪門、龍柱、重簷歇山頂（橘瓦、燕尾脊、剪黏雙龍搶珠、翹角）、燈籠、天公爐、石獅、金爐 ===== */
-  function templeRoof(b) {
+  /* 廟的方向框架：長邊當正脊方向，離馬路最近的長邊當正面（templeRoof、正殿都用這個） */
+  function templeFrame(b) {
     const p = b.p, n = p.length / 2; let best = 0, ang = 0;
     for (let k = 0; k < n; k++) { const c = (k + 1) % n, L = Math.hypot(p[2 * c] - p[2 * k], p[2 * c + 1] - p[2 * k + 1]); if (L > best) { best = L; ang = Math.atan2(p[2 * c] - p[2 * k], p[2 * c + 1] - p[2 * k + 1]); } }
     const box0 = a => { const ux = Math.sin(a), uz = Math.cos(a), vx = -uz, vz = ux; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (let i = 0; i < p.length; i += 2) { const s = (p[i] - b.cx) * ux + (p[i + 1] - b.cz) * uz, c = (p[i] - b.cx) * vx + (p[i + 1] - b.cz) * vz; a0 = Math.min(a0, s); a1 = Math.max(a1, s); b0 = Math.min(b0, c); b1 = Math.max(b1, c); } return { ux, uz, vx, vz, a0, a1, b0, b1 }; };
@@ -678,6 +700,19 @@ function* buildTileGen(tx, tz, hold) {
     // 本地座標：z 沿著正脊（長邊），x 從正面往後；正面在 x = fs*Wd/2
     const fwx = Math.cos(ang), fwz = -Math.sin(ang); // 本地 +x 的世界方向
     let fs = 1; { const t1 = sideD(cx + fwx * (Wd / 2 + 3), cz + fwz * (Wd / 2 + 3)), t2 = sideD(cx - fwx * (Wd / 2 + 3), cz - fwz * (Wd / 2 + 3)); fs = t1 <= t2 ? 1 : -1; }
+    return { ang, o, Wd, L, cx, cz, fwx, fwz, fs };
+  }
+  /* 正殿：從正面那道牆的中門走進去，裡面深 D、寬約 6.4 公尺；牆太短、廟太淺就不做 */
+  function templeHall(b, tq) {
+    const p = b.p, n = p.length / 2, fx = tq.fwx * tq.fs, fz = tq.fwz * tq.fs, fcx = tq.cx + fx * tq.Wd / 2, fcz = tq.cz + fz * tq.Wd / 2;
+    let best = null, bd = 1e9;
+    for (let k = 0; k < n; k++) { const c = (k + 1) % n, f = frame(p[2 * k], p[2 * k + 1], p[2 * c], p[2 * c + 1]); if (f.nx * fx + f.nz * fz < 0.9 || f.L < 6.5) continue; const mx = (p[2 * k] + p[2 * c]) / 2, mz = (p[2 * k + 1] + p[2 * c + 1]) / 2, d = Math.hypot(mx - fcx, mz - fcz); if (d < bd) { bd = d; best = { k, f }; } }
+    if (!best || bd > 8 || tq.Wd < 7) return null;
+    const f = best.f, a = f.P(0, 0), uD = U.clamp((fcx - a[0]) * f.tx + (fcz - a[1]) * f.tz, 3.4, f.L - 3.4);
+    return { k: best.k, f, uD, d0: uD - 1.3, d1: uD + 1.3, uA: Math.max(0.45, uD - 3.2), uB: Math.min(f.L - 0.45, uD + 3.2), D: Math.min(6.5, tq.Wd * 0.72) };
+  }
+  function templeRoof(b) {
+    const { ang, o, Wd, L, cx, cz, fwx, fwz, fs } = b.tq || templeFrame(b);
     const Hw = b.tH, M0 = Batch.M(cx, 0, cz, 0, ang, 0);
     b.tf = { x: cx + fwx * fs * (Wd / 2), z: cz + fwz * fs * (Wd / 2), nx: fwx * fs, nz: fwz * fs }; // 廟的正面（給鏡頭、測試用）
     const rgbC = c => rgb(c), ORG = 0xd9731a, ORG2 = 0xb85a12, GRN = 0x2f9a6a, RED = 0xa8321e, GOLD = 0xd4af37;
@@ -702,7 +737,12 @@ function* buildTileGen(tx, tz, hold) {
       vc.box(fx + fs * 0.06, h + 0.25, z, 0.12, 0.3, w + 0.3, { color: 0x3a2a1a });
       if (main) { vc.box(fx + fs * 0.08, h + 0.95, z, 0.1, 1.0, Math.min(3.2, w + 0.4), { color: GOLD }); vc.box(fx + fs * 0.1, h + 0.95, z, 0.08, 0.82, Math.min(3.0, w + 0.2), { color: 0x1a3a6a }); }
     };
-    door(0, Math.min(2.6, L * 0.2), 3.0, true); if (L > 9) { door(-L * 0.25, 1.6, 2.6, false); door(L * 0.25, 1.6, 2.6, false); }
+    if (b.hall) { // 中門打開：兩扇門往裡面推開，看得到正殿
+      for (const sd of [-1, 1]) { const a = 1.25, dx = -fs * Math.sin(a), dz = -sd * Math.cos(a), hz0 = sd * 1.3, cxl = fx + dx * 0.65, czl = hz0 + dz * 0.65, ry = Math.atan2(dx, dz);
+        vc.box(cxl, 1.6, czl, 0.07, 3.0, 1.3, { color: 0x6a2a1a, ry }); det.box(cxl, 2.2, czl, 0.075, 0.9, 0.9, { color: 0x2a5fa8, ry }); det.box(cxl, 2.75, czl, 0.076, 0.2, 0.45, { color: 0xe0b080, ry }); }
+      vc.box(fx + fs * 0.06, 3.25, 0, 0.12, 0.3, 2.9, { color: 0x3a2a1a }); vc.box(fx + fs * 0.08, 3.95, 0, 0.1, 1.0, 3.2, { color: GOLD }); vc.box(fx + fs * 0.1, 3.95, 0, 0.08, 0.82, 3.0, { color: 0x1a3a6a });
+    } else door(0, Math.min(2.6, L * 0.2), 3.0, true);
+    if (L > 9) { door(-L * 0.25, 1.6, 2.6, false); door(L * 0.25, 1.6, 2.6, false); }
     for (const s of [-1, 1]) if (L > 14) for (let r = 0; r < 4; r++) vc.box(fx + fs * 0.05, 1.4 + r * 0.45, s * L * 0.4, 0.06, 0.12, 1.6, { color: 0x8a8580 }); // 石雕窗
     // 斗拱：屋簷下一排彩繪木構件
     for (const s of [-1, 1]) for (let z = -hz + 0.4; z < hz - 0.2; z += 0.7) det.box(s * (hx + 0.25), Hw - 0.25, z, 0.5, 0.3, 0.35, { color: [0x2a5fa8, 0x2f9a6a, GOLD, 0xc0392b][Math.floor((z + hz) / 0.7) % 4] });
@@ -846,6 +886,7 @@ function* buildTileGen(tx, tz, hold) {
       const poi = pois[j], u0 = j * uw, u1 = u0 + uw, slot = poi ? (TYPE_SLOT[roomType(poi)] || SHOP.grocery) : (hash(b.i, j) < 0.6 ? SHOP.shutter : SHOP.half);
       const A = f.P(u0, 0.03), B2 = f.P(u1, 0.03), n2 = [f.nx, 0, f.nz]; bl.pbr(slot, 0, 0);
       bl.quadUV([A[0], 0.02, A[1]], [B2[0], 0.02, B2[1]], [B2[0], 3.4, B2[1]], [A[0], 3.4, A[1]], n2, n2, n2, n2, rgb(0xffffff), [0.004, 0.004], [0.996, 0.004], [0.996, 0.996], [0.004, 0.996]);
+      if (poi) W.shopStat.flat++;
       if (poi) { const cell = signCell(poi.name, false); if (cell) { T.signs.push(cell); const c = f.P((u0 + u1) / 2, 0.3); signQuad(c[0], 4.0, c[1], f.nx, f.nz, Math.min(uw - 0.4, 6), 1.0, cell); vc.box(c[0], 4.0, c[1], Math.min(uw - 0.4, 6) + 0.1, 1.1, 0.5, { color: 0x2a2a2c, ry: f.ry }); }
         if (slot !== SHOP.shutter) { const c = f.P((u0 + u1) / 2, 1.5); POOL(c[0], c[1], 3, 0.16, 0xffe6b8); } }
     }
@@ -882,11 +923,11 @@ function* buildTileGen(tx, tz, hold) {
       const u0 = j * uw, u1 = u0 + uw, poi = pois[j]; let type = poi ? roomType(poi) : null, sub = subOf(poi);
       const lobby = !poi && tower && j === Math.floor(nU / 2) && uw >= 3.4;
       if (lobby) type = 'lobby';
-      if (!type) { const r = hash(b.i * 13 + j, 7); type = busy ? (r < 0.22 ? 'closed' : r < 0.32 ? 'home' : GEN[Math.floor(hash(b.i, j + 40) * GEN.length)]) : (r < 0.42 ? 'home' : r < 0.64 ? 'closed' : GEN[Math.floor(hash(b.i, j + 40) * GEN.length)]); if (type === 'shop') sub = GEN_SUB[Math.floor(hash(b.i, j + 77) * GEN_SUB.length)]; }
+      if (!type) { const r = hash(b.i * 13 + j, 7); type = busy ? (r < 0.08 ? 'closed' : r < 0.15 ? 'home' : GEN[Math.floor(hash(b.i, j + 40) * GEN.length)]) : (r < 0.3 ? 'home' : r < 0.4 ? 'closed' : GEN[Math.floor(hash(b.i, j + 40) * GEN.length)]); if (type === 'shop') sub = GEN_SUB[Math.floor(hash(b.i, j + 77) * GEN_SUB.length)]; }
       const gname = type === 'eatery' ? GEN_EAT[Math.floor(hash(b.i, j + 5) * GEN_EAT.length)] : type === 'breakfast' ? GEN_BF[Math.floor(hash(b.i, j + 5) * GEN_BF.length)] : type === 'drinks' ? GEN_DR[Math.floor(hash(b.i, j + 5) * GEN_DR.length)] : type === 'shop' && sub ? SUBNAME[sub] : GENNAME[type];
       const name = poi ? poi.name : type === 'home' ? '民宅' : type === 'lobby' ? (b.n >= 0 ? W.name(b.n) : '大樓') + '大廳' : gname || '';
-      if (type === 'closed' || uw < 3.4) closedUnit(f, u0, u1, A, D, j);
-      else room(f, u0, u1, A, D, type, name, b, !!poi, sub);
+      if (type === 'closed' || uw < 2.8) { closedUnit(f, u0, u1, A, D, j); if (type !== 'home') W.shopStat.closed++; }
+      else { room(f, u0, u1, A, D, type, name, b, !!poi, sub); if (type !== 'home' && type !== 'lobby') W.shopStat.room++; }
       if (poi || (type !== 'closed' && type !== 'home' && type !== 'lobby' && gname)) { const cell = signCell(name, false); if (cell) { T.signs.push(cell); const cc = f.P((u0 + u1) / 2, 0.32); vc.box(cc[0], 4.15, cc[1], uw - 0.3, 1.12, 0.55, { color: 0x2a2a2c, ry: f.ry }); signQuad(cc[0] + f.nx * 0.28, 4.15, cc[1] + f.nz * 0.28, f.nx, f.nz, uw - 0.4, 1.02, cell); } }
       if (poi && /hotel|clinic|bar|netcafe|beauty|lottery/.test(poi.c) && b.h > 10) { const cell = signCell(poi.name.slice(0, 6), true); if (cell) { T.signs.push(cell); const cc = f.P(u0 + 0.5, 0.85); for (const s of [1, -1]) signQuad(cc[0], 7.8, cc[1], f.tx * s, f.tz * s, 0.9, Math.min(3.4, b.h - 6.5), cell); } }
       if (type !== 'closed' && A > 0) { const cc = f.P((u0 + u1) / 2, -A / 2); GLOWB(cc[0], 3.48, cc[1], 1.3, 0.05, 0.16, 0xfff3d8, f.ry); }
@@ -904,26 +945,27 @@ function* buildTileGen(tx, tz, hold) {
   /* 可以走進去的店（或民宅客廳）：從舊版城市搬來，改成任意方向 */
   function room(f, u0, u1, A, D, type, nm, b, real, sub) {
     const i0 = -A, ib = -A - D, uc = (u0 + u1) / 2, home = type === 'home', ry = f.ry, rnd = (s) => hash(Math.round(u0 * 10) + b.i * 7, s);
-    const wall = home ? 0xe8e2d2 : [0xf2efe6, 0xe6ecef, 0xf3e9d8, 0xdfe6dc][Math.floor(rnd(1) * 4)];
+    const temple = type === 'temple', wall = home ? 0xe8e2d2 : temple ? 0xa83a26 : [0xf2efe6, 0xe6ecef, 0xf3e9d8, 0xdfe6dc][Math.floor(rnd(1) * 4)];
     const RB = (ua, oa, ub, ob, y, hh, color, opt, bt) => { const c = f.P((ua + ub) / 2, (oa + ob) / 2); (bt || det).box(c[0], y, c[1], Math.abs(ub - ua), hh, Math.abs(ob - oa), Object.assign({ color, ry }, opt)); };
     const RC = (ua, oa, ub, ob, hh) => { const a = f.P(ua, oa), c = f.P(ub, oa), d = f.P(ub, ob), e = f.P(ua, ob); W.addPoly([a[0], a[1], e[0], e[1], d[0], d[1], c[0], c[1]], hh, T); };
     const SOLID = (ua, oa, ub, ob, hh, color, opt) => { RB(ua, oa, ub, ob, 0.14 + hh / 2, hh, color, opt); RC(ua, oa, ub, ob, hh + 0.1); };
     const CYL = (u, o, y, r0, r1, hh, color) => { const g = f.P(u, o); det.cyl(g[0], y, g[1], r0, r1, hh, 8, { color }); };
     const fl0 = f.P(u0, ib), fl1 = f.P(u1, ib), fl2 = f.P(u1, i0), fl3 = f.P(u0, i0), floorP = [fl0[0], fl0[1], fl1[0], fl1[1], fl2[0], fl2[1], fl3[0], fl3[1]];
-    quadFlat(gnd, floorP, 0.13, type === 'lobby' ? S.stone : S.concrete, home ? 0xb08a5a : type === 'lobby' ? 0xf2eee6 : [0xd8d4cc, 0xc9ccd0, 0xbfb8a8, 0xe0d8c8][Math.floor(rnd(2) * 4)], 2); W.addRaised(floorP, 0.13, T);
+    quadFlat(gnd, floorP, 0.13, type === 'lobby' || temple ? S.stone : S.concrete, home ? 0xb08a5a : type === 'lobby' ? 0xf2eee6 : temple ? 0xc9bfae : [0xd8d4cc, 0xc9ccd0, 0xbfb8a8, 0xe0d8c8][Math.floor(rnd(2) * 4)], 2); W.addRaised(floorP, 0.13, T);
     RB(u0, ib, u1, i0, 3.42, 0.04, 0xf4f2ec, { top: false, sides: false, bottom: true });
     RB(u0, ib, u0 + 0.1, i0, 1.77, 3.3, wall, { top: false }); RB(u1 - 0.1, ib, u1, i0, 1.77, 3.3, wall, { top: false });
     RC(u0 - 0.08, ib, u0 + 0.1, i0, 3.4); RC(u1 - 0.1, ib, u1 + 0.08, i0, 3.4);
     { const g = f.P(uc, ib + D / 2); GLOWB(g[0], 3.36, g[1], 1.4, 0.04, 0.2, 0xfff6e0, ry); }
     const dw = 0.8, fc = home ? 0x9a948a : 0x3a3d42;
-    for (const q of [[u0 + 0.1, uc - dw], [uc + dw, u1 - 0.1]]) {
+    if (temple) { for (const q of [[u0 + 0.1, sub.d0], [sub.d1, u1 - 0.1]]) RB(q[0], i0 - 0.28, q[1], i0 - 0.02, 1.77, 3.3, 0xa83a26, { top: false }); RB(sub.d0, i0 - 0.28, sub.d1, i0 - 0.02, 3.26, 0.32, 0x6a2a1a, { bottom: true }); } // 正殿：裡面看到的前牆與門楣
+    else for (const q of [[u0 + 0.1, uc - dw], [uc + dw, u1 - 0.1]]) {
       RC(q[0], i0 - 0.12, q[1], i0 + 0.06, 3.4);
       RB(q[0], i0 - 0.1, q[1], i0 + 0.04, home ? 0.64 : 0.39, home ? 1.0 : 0.5, home ? 0xd8d2c4 : 0x55585e);
       RB(q[0], i0 - 0.05, q[1], i0 - 0.01, home ? 1.84 : 1.59, home ? 1.4 : 1.9, 0xffffff, { top: false }, gls);
       if (home) RB(q[0], i0 - 0.1, q[1], i0 + 0.04, 2.97, 0.86, 0xd8d2c4, { bottom: true });
       RB(q[0], i0 - 0.08, q[0] + 0.07, i0 + 0.02, 1.59, 2.9, fc, { top: false }); RB(q[1] - 0.07, i0 - 0.08, q[1], i0 + 0.02, 1.59, 2.9, fc, { top: false });
     }
-    if (!home) RB(u0 + 0.1, i0 - 0.1, u1 - 0.1, i0 + 0.04, 2.97, 0.86, 0x2c2e33, { bottom: true }); else RB(uc - dw, i0 - 0.1, uc + dw, i0 + 0.04, 2.87, 1.06, 0xd8d2c4, { bottom: true });
+    if (temple) { /* 前面已經畫好 */ } else if (!home) RB(u0 + 0.1, i0 - 0.1, u1 - 0.1, i0 + 0.04, 2.97, 0.86, 0x2c2e33, { bottom: true }); else RB(uc - dw, i0 - 0.1, uc + dw, i0 + 0.04, 2.87, 1.06, 0xd8d2c4, { bottom: true });
     /* ===== 室內擺設：每種店都有自己的設備、商品、牆上的東西，不會空空的。
        擺設很多，所以玩家走到附近才真的擺出來（W.update 管理），走遠就收掉；建區塊時只先算店員站哪裡 ===== */
     const furnish = (det, glow, gls, coll) => {
@@ -958,14 +1000,14 @@ function* buildTileGen(tx, tz, hold) {
       for (let y = 0.45; y < 1.9; y += 0.38) for (let u = ua + 0.12, k = 0; u < ub - 0.1; u += 0.13, k++) CYL(u, ob + 0.05, y + 0.12, 0.045, 0.045, 0.24, pk(s + k + Math.round(y * 10)));
       for (let u = ua + (ub - ua) / 3; u < ub - 0.1; u += (ub - ua) / 3) RB(u - 0.015, ob + 0.03, u + 0.015, ob + 0.06, 1.12, 1.75, 0x9a9ea4);
     };
-    const table = (u, o, w, d, col, chairs, chairCol) => { SOLID(u - w / 2, o - d / 2, u + w / 2, o + d / 2, 0.74, col); if (chairs) for (const s of [-1, 1]) { CYL(u + s * (w / 2 + 0.32), o, 0.37, 0.18, 0.16, 0.46, chairCol || 0xc0392b); } };
+    const table = (u, o, w, d, col, chairs, chairCol) => { SOLID(u - w / 2, o - d / 2, u + w / 2, o + d / 2, 0.74, col); if (chairs && !coll) for (const s of [-1, 1]) { const sp = f.P(u + s * (w / 2 + 0.32), o), tp = f.P(u, o); T.seats.push({ x: sp[0], z: sp[1], yaw: Math.atan2(tp[0] - sp[0], tp[1] - sp[1]), tx: tp[0], tz: tp[1], tyRel: 0.75, tile: T }); } if (chairs) for (const s of [-1, 1]) { CYL(u + s * (w / 2 + 0.32), o, 0.37, 0.18, 0.16, 0.46, chairCol || 0xc0392b); } };
     const bowlSet = (u, o) => { CYL(u - 0.15, o, 0.92, 0.1, 0.06, 0.08, 0xf2f2ee); CYL(u + 0.12, o - 0.08, 0.95, 0.035, 0.035, 0.14, 0xb3122a); CYL(u + 0.18, o + 0.04, 0.95, 0.035, 0.035, 0.14, 0x3a2a1a); RB(u + 0.02, o + 0.1, u + 0.12, o + 0.2, 0.92, 0.08, 0xd8c8a8); };
     const poster = (side, o, y, w, h, col) => { const uu = side < 0 ? u0 + 0.105 : u1 - 0.105; RB(uu - 0.01, o - w / 2, uu + 0.01, o + w / 2, y, h, col); };
     const backPanel = (ua, ub, y, h, col, lit) => RB(ua, ib + 0.02, ub, ib + 0.06, y, h, col, null, lit ? glow : det);
     const ceilFan = (u, o) => { CYL(u, o, 3.25, 0.03, 0.03, 0.3, 0x6a6d72); CYL(u, o, 3.08, 0.12, 0.12, 0.1, 0xe0ddd4); for (let k = 0; k < 3; k++) { const a = k * 2.094 + rnd(9); const p = f.P(u + Math.cos(a) * 0.45, o + Math.sin(a) * 0.45); det.box(p[0], 3.07, p[1], 0.75, 0.02, 0.13, { color: 0xd8d4c8, ry: ry + a }); } };
     const counterAt = (ua, ub, o, col, reg) => { SOLID(ua, o - 0.3, ub, o + 0.3, 0.95, col || cc); RB(ua - 0.02, o - 0.32, ub + 0.02, o + 0.32, 1.11, 0.04, 0xe0ddd4); if (reg) { RB(ub - 0.55, o - 0.15, ub - 0.2, o + 0.15, 1.2, 0.14, 0x2a2a2c); RB(ub - 0.5, o - 0.05, ub - 0.25, o + 0.08, 1.38, 0.22, 0x1a1a1c); RB(ub - 0.48, o + 0.02, ub - 0.27, o + 0.06, 1.4, 0.16, 0x6ab0ff, null, glow); } };
     // 每家店都有：腰牆磁磚、踢腳板、兩支日光燈、門口踏墊、滅火器、垃圾桶、牆上時鐘
-    if (!home) {
+    if (!home && type !== 'temple') {
       const tc = [0xd8dcd8, 0xe6dcc8, 0xc8d4dc, 0xe8d0c0][Math.floor(rnd(4) * 4)];
       RB(u0 + 0.1, ib + 0.05, u0 + 0.125, i0 - 0.15, 0.62, 0.96, tc); RB(u1 - 0.125, ib + 0.05, u1 - 0.1, i0 - 0.15, 0.62, 0.96, tc); RB(u0 + 0.1, ib + 0.02, u1 - 0.1, ib + 0.05, 0.62, 0.96, tc);
       for (const o of [ib + D * 0.3, ib + D * 0.72]) RB(uc - 0.62, o - 0.05, uc + 0.62, o + 0.05, 3.33, 0.05, 0xfffaf0, null, glow);
@@ -1102,6 +1144,50 @@ function* buildTileGen(tx, tz, hold) {
       SOLID(uc - 0.9, i0 - 2.0, uc + 0.5, i0 - 1.4, 0.42, 0x6a4a3a); RB(uc - 0.9, i0 - 1.5, uc + 0.5, i0 - 1.4, 0.75, 0.6, 0x5a3e30); SOLID(uc - 0.6, i0 - 1.2, uc + 0.2, i0 - 0.8, 0.4, 0x2a2a2c);
       CYL(u1 - 0.45, i0 - 0.6, 0.35, 0.2, 0.16, 0.45, 0x8a5a34); CYL(u1 - 0.45, i0 - 0.6, 0.95, 0.35, 0.1, 0.8, 0x2e7d32);
       poster(-1, ib + 1.5, 1.7, 0.9, 0.7, 0x8a6a4a); for (let k = 0; k < 4; k++) poster(-1, ib + 1.2 + k * 0.22, 1.75, 0.16, 0.2, 0xf4f0e6);
+    } else if (T2 === 'temple') { // 正殿：神龕裡的主神與兩旁陪祀、神桌（燭台、花、水果）、大香爐、拜墊、紅燈籠、龍柱、匾額、籤筒、功德箱、服務台
+      const RED = 0xa8321e, GOLD = 0xd4af37, WOOD = 0x5a1e0e;
+      RB(u0 + 0.1, ib + 0.02, u1 - 0.1, ib + 0.08, 1.7, 3.3, 0x8a2414);                                                        // 後牆深紅
+      for (const s2 of [-1, 1]) for (let k = 0; k < 3; k++) { const oa = ib + 1.0 + k * 1.6; if (oa + 1.2 > i0 - 0.4) break; RB(s2 < 0 ? u0 + 0.1 : u1 - 0.115, oa, s2 < 0 ? u0 + 0.115 : u1 - 0.1, oa + 1.2, 1.9, 1.5, [0x2a5fa8, 0x2f7a4a, 0x8a5a1a][k]); } // 牆上彩繪
+      // 神龕
+      SOLID(uc - 1.2, ib + 0.08, uc + 1.2, ib + 0.85, 1.05, WOOD); RB(uc - 1.22, ib + 0.83, uc + 1.22, ib + 0.87, 0.6, 0.85, GOLD);
+      RB(uc - 1.2, ib + 0.08, uc + 1.2, ib + 0.85, 2.35, 0.08, WOOD); RB(uc - 1.25, ib + 0.08, uc + 1.25, ib + 0.9, 3.05, 0.25, RED); RB(uc - 1.26, ib + 0.86, uc + 1.26, ib + 0.92, 3.05, 0.18, GOLD);
+      for (const s2 of [-1, 1]) { RB(uc + s2 * 1.15 - 0.05, ib + 0.1, uc + s2 * 1.15 + 0.05, ib + 0.88, 2.2, 1.8, GOLD); RB(uc + s2 * 1.15 - 0.03, ib + 0.86, uc + s2 * 1.15 + 0.03, ib + 0.9, 2.2, 1.6, RED); }
+      const statue = (u, sc, robe) => { // 坐著的神像：寶座、袍子、手、金色的臉、冠
+        const p0 = f.P(u, ib + 0.45); det.box(p0[0], 1.05 + 0.25 * sc, p0[1], 0.62 * sc, 0.5 * sc, 0.5 * sc, { color: 0x3a1a0a, ry });
+        det.ell(p0[0], 1.05 + 0.55 * sc, p0[1], 0.26 * sc, 0.36 * sc, 0.2 * sc, { color: robe, w: 10, h: 7 }); det.ell(p0[0], 1.05 + 0.3 * sc, p0[1], 0.3 * sc, 0.16 * sc, 0.26 * sc, { color: robe, w: 10, h: 6 });
+        const pf = f.P(u, ib + 0.63); det.ell(pf[0], 1.05 + 0.48 * sc, pf[1], 0.12 * sc, 0.06 * sc, 0.06 * sc, { color: GOLD, w: 8, h: 5 });
+        det.ell(p0[0], 1.05 + 0.98 * sc, p0[1], 0.12 * sc, 0.15 * sc, 0.12 * sc, { color: 0xe8b860, w: 10, h: 8 });
+        det.cyl(p0[0], 1.05 + 1.17 * sc, p0[1], 0.13 * sc, 0.1 * sc, 0.12 * sc, 10, { color: GOLD }); det.ell(p0[0], 1.05 + 1.25 * sc, p0[1], 0.05 * sc, 0.05 * sc, 0.05 * sc, { color: 0xc0392b, w: 6, h: 4 });
+        for (let k = 0; k < 5; k++) { const pr = f.P(u + (k - 2) * 0.05 * sc, ib + 0.62); det.cyl(pr[0], 1.05 + 1.08 * sc, pr[1], 0.006, 0.006, 0.12 * sc, 4, { color: 0xffd36b }); } // 冠上的珠簾
+      };
+      statue(uc, 1.0, 0xc0392b); statue(uc - 0.75, 0.7, 0x2f7a4a); statue(uc + 0.75, 0.7, 0x2a5fa8);
+      { const g2 = f.P(uc, ib + 0.75); glow.ell(g2[0], 2.6, g2[1], 0.07, 0.07, 0.07, { color: 0xff6a3a }); }
+      // 匾額
+      RB(uc - 1.1, ib + 0.95, uc + 1.1, ib + 1.0, 3.25, 0.4, GOLD); RB(uc - 1.0, ib + 1.0, uc + 1.0, ib + 1.02, 3.25, 0.32, 0x1a3a6a);
+      // 神桌：紅布、燭台、花瓶、水果、小香爐
+      SOLID(uc - 1.3, ib + 1.05, uc + 1.3, ib + 1.75, 0.95, RED); RB(uc - 1.32, ib + 1.73, uc + 1.32, ib + 1.78, 0.6, 0.8, GOLD); RB(uc - 0.9, ib + 1.75, uc + 0.9, ib + 1.79, 0.6, 0.6, 0xc0392b);
+      for (const s2 of [-1, 1]) {
+        CYL(uc + s2 * 1.05, ib + 1.4, 1.15, 0.05, 0.07, 0.35, GOLD); CYL(uc + s2 * 1.05, ib + 1.4, 1.38, 0.025, 0.025, 0.12, 0xd02a1a); { const g2 = f.P(uc + s2 * 1.05, ib + 1.4); glow.ell(g2[0], 1.48, g2[1], 0.02, 0.04, 0.02, { color: 0xffc040 }); }
+        CYL(uc + s2 * 0.7, ib + 1.3, 1.08, 0.06, 0.08, 0.22, 0xe8e8e0); for (let k = 0; k < 4; k++) { const pf = f.P(uc + s2 * 0.7 + (k - 1.5) * 0.04, ib + 1.3); det.ell(pf[0], 1.25 + (k % 2) * 0.05, pf[1], 0.05, 0.05, 0.05, { color: [0xffd24d, 0xe74c3c, 0xffffff, 0xf39c12][k], w: 6, h: 4 }); }
+        CYL(uc + s2 * 0.35, ib + 1.45, 0.98, 0.14, 0.12, 0.04, 0xe8e8e0); for (let k = 0; k < 5; k++) { const pf = f.P(uc + s2 * 0.35 + (k - 2) * 0.05, ib + 1.45 + (k % 2) * 0.04); det.ell(pf[0], 1.04, pf[1], 0.045, 0.045, 0.045, { color: [0xe74c3c, 0xf1c40f, 0xe67e22, 0x2ecc71, 0xe74c3c][k], w: 6, h: 4 }); }
+      }
+      CYL(uc, ib + 1.4, 1.02, 0.12, 0.1, 0.14, GOLD);
+      // 大香爐（雙耳、香灰、插著的香）放在神桌前
+      SOLID(uc - 0.35, ib + 1.95, uc + 0.35, ib + 2.55, 0.7, WOOD); CYL(uc, ib + 2.25, 0.82, 0.3, 0.26, 0.26, 0x6a5a3a); CYL(uc, ib + 2.25, 0.96, 0.33, 0.33, 0.04, 0x8a7a4a); CYL(uc, ib + 2.25, 0.955, 0.27, 0.27, 0.02, 0x9a958a);
+      for (const s2 of [-1, 1]) { const pe = f.P(uc + s2 * 0.34, ib + 2.25); det.box(pe[0], 1.0, pe[1], 0.06, 0.12, 0.04, { color: 0x6a5a3a, ry }); }
+      for (let k = 0; k < 9; k++) { const pi = f.P(uc + (k % 3 - 1) * 0.09 + (k > 5 ? 0.04 : 0), ib + 2.2 + Math.floor(k / 3) * 0.06); det.cyl(pi[0], 1.1, pi[1], 0.004, 0.004, 0.28, 4, { color: 0x8a3a1a }); glow.ell(pi[0], 1.245, pi[1], 0.008, 0.012, 0.008, { color: 0xff5a20 }); }
+      // 拜墊
+      for (const s2 of [-1, 1]) CYL(uc + s2 * 0.55, ib + 3.2, 0.2, 0.22, 0.2, 0.12, 0xb3122a);
+      // 紅燈籠
+      for (let o = ib + 1.6; o < i0 - 0.6; o += 1.5) for (const s2 of [-1, 1]) { const pl = f.P(uc + s2 * 1.9, o); det.cyl(pl[0], 3.15, pl[1], 0.012, 0.012, 0.5, 4, { color: 0x2a1a0a }); glow.ell(pl[0], 2.7, pl[1], 0.2, 0.26, 0.2, { color: 0xd0201a }); det.cyl(pl[0], 2.96, pl[1], 0.09, 0.09, 0.05, 8, { color: GOLD }); det.cyl(pl[0], 2.44, pl[1], 0.09, 0.09, 0.05, 8, { color: GOLD }); }
+      // 龍柱
+      for (const s2 of [-1, 1]) { const uu = s2 < 0 ? u0 + 0.55 : u1 - 0.55; SOLID(uu - 0.18, i0 - 0.95, uu + 0.18, i0 - 0.6, 3.2, RED); CYL(uu, i0 - 0.78, 3.25, 0.24, 0.22, 0.12, GOLD); for (let t = 0; t < 8; t++) { const a2 = t * 1.2, pd = f.P(uu + Math.cos(a2) * 0.2, i0 - 0.78 + Math.sin(a2) * 0.2); det.ell(pd[0], 0.5 + t * 0.34, pd[1], 0.08, 0.08, 0.08, { color: [0x2f9a6a, GOLD, 0x3a6ea8][t % 3], w: 6, h: 4 }); } }
+      // 籤筒桌、功德箱
+      SOLID(u0 + 0.25, ib + 2.6, u0 + 0.85, ib + 3.3, 0.85, WOOD); CYL(u0 + 0.55, ib + 2.95, 1.05, 0.08, 0.08, 0.26, 0x8a5a2a); for (let k = 0; k < 12; k++) { const pk2 = f.P(u0 + 0.55 + Math.cos(k) * 0.04, ib + 2.95 + Math.sin(k) * 0.04); det.cyl(pk2[0], 1.28, pk2[1], 0.004, 0.004, 0.22, 3, { color: 0xc9a66b }); }
+      SOLID(u0 + 0.3, i0 - 2.3, u0 + 0.8, i0 - 1.8, 0.75, RED); RB(u0 + 0.35, i0 - 1.79, u0 + 0.75, i0 - 1.77, 0.5, 0.3, GOLD);
+      // 服務台（廟公在這裡賣香、點光明燈）
+      SOLID(u1 - 1.4, i0 - 2.4, u1 - 0.3, i0 - 1.85, 0.95, WOOD); RB(u1 - 1.42, i0 - 2.42, u1 - 0.28, i0 - 1.83, 1.11, 0.04, 0x8a5a2a); for (let k = 0; k < 6; k++) CYL(u1 - 1.25 + k * 0.15, i0 - 2.1, 1.2, 0.02, 0.02, 0.14, 0xc0392b);
+      kp = [u1 - 0.85, i0 - 2.8]; kf = 0;
     } else { // 其他店（保險起見）：一樣有櫃台和貨架
       counterAt(uc - 1.0, uc + 1.0, ib + 1.4, cc, true); kp = [uc, ib + 0.75]; shelfO(u0 + 0.1, 1, ib + 2.2, i0 - 0.9, 151); shelfO(u1 - 0.1, -1, ib + 2.2, i0 - 0.9, 161);
     }
@@ -1109,9 +1195,21 @@ function* buildTileGen(tx, tz, hold) {
     };
     const { kp, kf } = furnish(NULLB, NULLB, NULLB, null);
     if (!home) { const c = f.P(uc, 1.5); POOL(c[0], c[1], 3.2, 0.16, 0xffe6b8); }
+    if (/^(eatery|breakfast|drinks)$/.test(type) && uc - u0 > 1.6) { // 店門口的桌椅：騎樓裡（有騎樓）或門口人行道上（沒有騎樓），沒位置就不擺
+      const ut = u0 + 0.75, ot = A > 0 ? -A / 2 : 1.05, os = A > 0 ? [-A / 2 - 0.55, -A / 2 + 0.55] : [0.5, 1.6], tp = f.P(ut, ot), ok = A > 0 || (!W.onRoad(tp[0], tp[1]) && !W.hitsSolid(tp[0], tp[1], 0.9));
+      if (ok) {
+        const top = [0xe8e8e4, 0xd8d8d0, 0xc8ccd0][Math.floor(rnd(171) * 3)], sc = [0xd0302a, 0x2a6ab8, 0x2a9a5a, 0xe8b02a][Math.floor(rnd(172) * 4)], gy = A > 0 ? 0.13 : 0;
+        vc.box(tp[0], gy + 0.735, tp[1], 0.62, 0.03, 0.62, { color: top, ry }); det.box(tp[0], gy + 0.715, tp[1], 0.6, 0.02, 0.6, { color: 0x8a8f96, ry });
+        for (const [du, dob] of [[-0.27, -0.27], [0.27, -0.27], [-0.27, 0.27], [0.27, 0.27]]) { const lp = f.P(ut + du, ot + dob); det.cyl(lp[0], gy + 0.36, lp[1], 0.012, 0.012, 0.72, 5, { color: 0x9aa0a6 }); }
+        W.addCollider(tp[0] - 0.3, tp[1] - 0.3, tp[0] + 0.3, tp[1] + 0.3, 0.8, false, T);
+        for (const o2 of os) { const sp = f.P(ut, o2); det.cyl(sp[0], gy + 0.44, sp[1], 0.165, 0.15, 0.04, 12, { color: sc }); det.cyl(sp[0], gy + 0.22, sp[1], 0.13, 0.15, 0.42, 10, { color: G.models.shade(sc, 0.85) });
+          T.seats.push({ x: sp[0], z: sp[1], yaw: Math.atan2(tp[0] - sp[0], tp[1] - sp[1]), tx: tp[0], tz: tp[1], tyRel: 0.75, tile: T }); }
+      }
+    }
     const kq = f.P(kp[0], kp[1]), dq = f.P(uc, i0 + 0.6), ct = f.P(uc, ib + D * 0.5);
     const rm = { poly: [fl0[0], fl0[1], fl1[0], fl1[1], fl2[0], fl2[1], fl3[0], fl3[1]], x: ct[0], z: ct[1], type, sub: sub || null, name: nm, real, kx: kq[0], kz: kq[1], kyaw: f.yaw + (kf ? H2 : 0), dx: dq[0], dz: dq[1], tile: T };
     if (type === 'lobby') { const e = f.P(uc, ib + 0.9); rm.ex = e[0]; rm.ez = e[1]; rm.b = b; }
+    if (temple) { const sp = f.P(uc, ib + 3.0), bp = f.P(uc, ib + 2.25); rm.pray = { x: sp[0], z: sp[1], yaw: Math.atan2(-f.nx, -f.nz), bx: bp[0], by: 1.0, bz: bp[1] }; }
     rm.furnish = () => { // 真的把擺設做出來（自己的 Mesh、自己的碰撞）
       const d = new Batch(), g = new Batch(), sgl = new Batch(); g.pbr(0, 0, 0); furnish(d, g, sgl, rm); rm.fm = [];
       for (const [bt, mat] of [[d, MAT.vc], [g, MAT.glow], [sgl, MAT.glass]]) { if (!bt.p.length) continue; const m = bt.mesh(mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); if (mat === MAT.glass) m.renderOrder = 2; scene.add(m); rm.fm.push(m); }
@@ -1152,7 +1250,7 @@ function dropTile(T) {
   for (const m of T.meshes) { scene.remove(m); m.geometry.dispose(); }
   for (const s of T.signs) signFree(s);
   W.removeColliders(T); W.removePolys(T);
-  W.rooms = W.rooms.filter(r => r.tile !== T); W.shops = W.shops.filter(s => (!s.room || s.room.tile !== T) && s.tile !== T);
+  W.rooms = W.rooms.filter(r => r.tile !== T); W.shops = W.shops.filter(s => (!s.room || s.room.tile !== T) && s.tile !== T); W.seats = W.seats.filter(s => s.tile !== T);
   for (const q of W.pois) if (q.used === T) q.used = null;
   tiles.delete(T.k);
 }

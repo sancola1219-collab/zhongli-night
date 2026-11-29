@@ -526,7 +526,27 @@ MD.pose = function (h, o) {
         V[12] = -0.4 * on; V[13] = 0.25 * up; V[18] = 0.1 * on;
       }
     }
-    if (o.jump !== null && o.jump !== undefined && !o.aim && !(o.attack > 0)) { // 跳躍：起跳抬膝、手往上擺 → 空中縮腿、手張開保持平衡 → 下降時腿伸直準備落地
+    if (o.seat) { // 坐在塑膠椅上：大腿往前、膝蓋彎、身體往下坐；吃東西時右手（筷子）一口一口拿到嘴邊
+      fast = true; V[12] = V[13] = -1.5; V[14] = V[15] = 1.55; V[3] = -0.47; V[0] = 0.14; V[16] = 0.12; V[17] = -0.12; V[19] = 0; V[20] = 0.12; V[1] = 0; V[2] = 0;
+      V[4] = -0.75; V[6] = -0.2; V[10] = -1.15; V[7] = -0.75; V[9] = 0.2; V[11] = -1.15;
+      if (o.eat >= 0) { const k = o.eat; V[7] = -0.6 - 0.55 * k; V[9] = 0.15 + 0.25 * k; V[11] = -1.2 - 1.05 * k; V[20] = 0.12 + 0.12 * k; V[0] = 0.14 + 0.06 * (1 - k); V[4] = -0.85; V[10] = -1.35; }
+    } else if (o.carry) { // 拿著食物：左手前臂往前抬（杯子直立），邊走邊吃時拿到嘴邊
+      const k = o.eat >= 0 ? o.eat : 0; V[4] = -0.28 - 0.62 * k; V[6] = 0.06 - 0.42 * k; V[10] = -1.45 - 0.85 * k; V[5] = 0; if (o.eat >= 0) V[20] = 0.08 * k;
+    }
+    if (o.pray > 0) { // 拜拜：雙手拿香舉到胸前 → 拜三拜 → 走上前插香 → 合十再拜
+      const t = o.pray, sm = (a, b) => { const x = U.clamp((t - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, k = sm(0, 0.7) * (1 - sm(6.9, 7.4));
+      let bow = 0; if (t > 0.8 && t < 4.4) bow = Math.pow(Math.sin(((t - 0.8) % 1.2) / 1.2 * Math.PI), 1.4); if (t > 5.9 && t < 6.9) bow = Math.sin((t - 5.9) * Math.PI) * 0.7;
+      const ins = sm(4.6, 5.0) * (1 - sm(5.25, 5.7)); fast = true;
+      V[4] = V[7] = -0.95 * k - 0.35 * ins; V[6] = -0.42 * k + 0.3 * ins; V[9] = 0.42 * k - 0.3 * ins; V[10] = V[11] = -1.3 * k + 0.75 * ins; V[5] = V[8] = 0;
+      V[0] = 0.02 + 0.5 * bow + 0.28 * ins; V[20] = 0.22 * bow + 0.15 * ins; V[19] = 0; V[1] = 0; V[18] = 0.06 * ins;
+    } else if (o.climb > 0) { // 爬上車：雙手撐上去、一腳跨上去，身體往前壓
+      const u = o.climb, up = Math.sin(Math.min(1, u * 1.3) * Math.PI * 0.5); fast = true;
+      V[4] = V[7] = -2.3 * (1 - u) - 1.0 * u; V[6] = 0.35; V[9] = -0.35; V[10] = V[11] = -0.5 * (1 - u) - 1.2 * u;
+      V[13] = -1.5 * up; V[15] = 1.7 * up; V[12] = 0.25 - 0.9 * u; V[14] = 0.6 + 0.8 * u; V[0] = 0.55 * (1 - u) + 0.2; V[3] = -0.12 * u; V[20] = -0.25;
+    } else if (o.prep > 0) { // 起跳前先蹲一下、手往後擺
+      const q = Math.sin(Math.min(1, o.prep) * Math.PI * 0.5); fast = true;
+      V[12] = V[13] = -0.6 * q; V[14] = V[15] = 1.15 * q; V[3] = -0.15 * q; V[0] = 0.32 * q; V[4] = V[7] = 0.55 * q; V[10] = V[11] = -0.35 * q; V[20] = 0.1 * q;
+    } else if (o.jump !== null && o.jump !== undefined && !o.aim && !(o.attack > 0)) { // 跳躍：起跳抬膝、手往上擺 → 空中縮腿、手張開保持平衡 → 下降時腿伸直準備落地
       const vy = o.jump, up = U.clamp(vy / 5.6, 0, 1), dn = U.clamp(-vy / 5.6, 0, 1), top = 1 - Math.max(up, dn); fast = true;
       V[12] = 0.3 * up - 0.75 * top - 0.4 * dn; V[13] = -1.05 * up - 0.7 * top - 0.3 * dn;                 // 左腿往後蹬、右膝抬起 → 兩膝縮起 → 腳往下伸
       V[14] = 0.45 * up + 1.15 * top + 0.45 * dn; V[15] = 1.25 * up + 1.05 * top + 0.35 * dn;
@@ -621,6 +641,18 @@ const CARS = {
     cz: [0.55, 0.68, 1.72, 2.2], hl: [0.62, 0.6, 2.3, 0.14, 0.08, 0.05], tl: [0.72, 0.7, -2.36, 0.1, 0.07, 0.04], seams: [0.7, 1.75], truck: true },
 };
 CARS.taxi = CARS.sedan; CARS.police = CARS.sedan;
+/* 車子在本地 z（往前為正）位置的頂面高度：引擎蓋／行李箱是腰線高度，中間是車頂，擋風玻璃那段斜上去；小貨車後面是貨台 */
+MD.carTop = function (type, lz) {
+  const C = CARS[type]; if (!C) return type === 'scooter' ? 0.78 : 1.2;
+  if (C.truck && lz < C.st[0][0]) return 0.95;
+  let belt = C.st[0][1]; for (let i = 0; i < C.st.length - 1; i++) { const a = C.st[i], b = C.st[i + 1]; if (lz >= a[0] && lz <= b[0]) { belt = a[1] + (b[1] - a[1]) * (lz - a[0]) / (b[0] - a[0]); break; } }
+  if (lz > C.st[C.st.length - 1][0]) belt = C.st[C.st.length - 1][1];
+  const cz = C.cz, r0 = cz[0], r1 = cz[1], f1 = cz[cz.length - 2], f0 = cz[cz.length - 1];
+  if (lz <= r0 || lz >= f0) return belt;
+  if (lz < r1) return belt + (C.yr - belt) * (lz - r0) / (r1 - r0);
+  if (lz > f1) return belt + (C.yr - belt) * (f0 - lz) / (f0 - f1);
+  return C.yr;
+};
 function stAt(st, z) {
   if (z <= st[0][0]) return { w: st[0][1], y0: st[0][2], y1: st[0][3] };
   for (let i = 0; i < st.length - 1; i++) if (z <= st[i + 1][0]) { const a = st[i], c = st[i + 1], t = (z - a[0]) / (c[0] - a[0]); return { w: U.lerp(a[1], c[1], t), y0: U.lerp(a[2], c[2], t), y1: U.lerp(a[3], c[3], t) }; }

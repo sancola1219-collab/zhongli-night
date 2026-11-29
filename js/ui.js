@@ -91,7 +91,7 @@ const UI = {
       if (it.ok && !it.ok()) { Sfx.click(); this.sub((typeof it.why === 'function' ? it.why() : it.why) || '現在不能選這個。', 1.8); return; }
       if (it.price && p.money < it.price) { Sfx.click(); this.sub('錢不夠！', 1.5); return; }
       if (it.price) { p.money -= it.price; Sfx.cash(); } else Sfx.click();
-      if (it.fn) it.fn();
+      const bf = { food: p.food, energy: p.energy, hp: p.hp }; if (it.fn) it.fn(); if (it.price && G.meal) G.meal.bought(it.label, bf); // 買到吃的：拿在手上
       if (this.M === M) { if (it.close) this.closeMenu(); else this.renderMenu(); }
       return;
     }

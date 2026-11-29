@@ -95,11 +95,11 @@ GX.init = function (r, sc, cam) {
 /* 依時間（G.clock）與雨量更新天空、光線、霧、反射 */
 GX.update = function (dt, P) {
   const sa = (G.clock - 6) / 12 * Math.PI, el = Math.sin(sa), ce = Math.cos(sa);
-  const dayF = G.dayF = U.clamp(el * 2.5 + 0.25, 0, 1), rn = G.rain || 0, lit = dayF * (1 - rn * 0.5), nt = 1 - dayF;
+  const dayF = G.dayF = U.clamp(el * 2.5 + 0.25, 0, 1), rn = G.rain || 0, lit = dayF * (1 - rn * (G.weather && /storm|typhoon/.test(G.weather.type) ? 0.68 : 0.5)), nt = 1 - dayF;
   const dusk = (dayF > 0.02 && dayF < 0.85) ? 1 - Math.abs(dayF - 0.42) / 0.43 : 0;
   ZEN.copy(Z_NIGHT).lerp(Z_DAY, dayF).lerp(Z_DUSK, dusk * 0.4); HOR.copy(H_NIGHT).lerp(H_DAY, dayF).lerp(H_DUSK, dusk * 0.8);
   const rk = rn * 0.9 * (0.25 + 0.75 * dayF); ZEN.lerp(Z_RAIN, rk); HOR.lerp(H_RAIN, rk);
-  scene.fog.color.copy(HOR); scene.fog.near = U.lerp(140, 50, rn); scene.fog.far = U.lerp(460, 240, rn);
+  scene.fog.color.copy(HOR); const ty = G.weather && G.weather.type === 'typhoon' ? rn : G.weather && G.weather.type === 'storm' ? rn * 0.5 : 0; scene.fog.near = U.lerp(140, 50, rn) - ty * 25; scene.fog.far = U.lerp(460, 240, rn) - ty * 110; // 颱風、大雷雨視線更差
   // 光
   sun.color.copy(WHITE).lerp(WARM, dusk * 0.75); if (dayF < 0.04) sun.color.copy(MOONC);
   sun.intensity = Math.max(0.16, lit * 1.9);
@@ -115,7 +115,7 @@ GX.update = function (dt, P) {
   G.world.setDay(dayF);
   // 天空物件跟著鏡頭
   const cp = camera.position;
-  dome.position.copy(cp); stars.position.copy(cp); clouds.position.set(cp.x, 0, cp.z); clouds.rotation.y += dt * 0.0015;
+  dome.position.copy(cp); stars.position.copy(cp); clouds.position.set(cp.x, 0, cp.z); clouds.rotation.y += dt * (0.0015 + (G.wind ? G.wind.s * 0.0004 : 0));
   const dl = Math.hypot(ce * 90, el * 150, 70), dx = ce * 90 / dl, dy = el * 150 / dl, dz = 70 / dl;
   sunSp.position.set(cp.x + dx * 660, cp.y + dy * 660, cp.z + dz * 660); glowSp.position.copy(sunSp.position);
   const sv = U.clamp((dy + 0.08) * 6, 0, 1) * (1 - rn * 0.9);

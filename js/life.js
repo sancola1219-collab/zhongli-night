@@ -45,7 +45,8 @@ L.consume = function (o) {
 const warnT = {};
 const warn = (k, text, sec) => { if (G.t - (warnT[k] || -999) < sec) return; warnT[k] = G.t; UI.sub(text, 4); };
 L.update = function (dt) {
-  if (G.amen) G.amen.update(dt);
+  if (G.amen) G.amen.update(dt); L.burnTick(dt);
+  L.prayTick(dt);
   const p = P(); if (p.dead || p.skip) return;
   const gh = dt / 30, run = !p.veh && p.speed > 5;                                   // 遊戲時間（小時）
   p.food = Math.max(0, p.food - gh * (4.5 + (run ? 3 : 0)));
@@ -129,6 +130,33 @@ L.shower = function (price, place) {
   const p = P();
   L.skip({ hours: 0.5, kind: 'shower', title: '洗好澡了', apply: () => { p.clean = 100; p.wet = 0; p.energy = Math.min(100, p.energy + 5); }, msg: place ? '在' + place + '洗了個熱水澡。' : '洗了個熱水澡。' });
 };
+/* ---------- 拜拜：站到神桌前，拿香拜三拜，把香插進香爐 ---------- */
+const PRAY_DUR = 7.4;
+L.pray = function () {
+  const p = P(), rm = p.room && p.room.type === 'temple' ? p.room : null, pr = rm && rm.pray;
+  if (pr) { p.x = pr.x; p.z = pr.z; p.yaw = pr.yaw; if (G.cam) G.cam.yaw = pr.yaw; }
+  p.pray = { t: 0, pr, step: 0, placed: false }; G.busy = true;
+  UI.sub('跟廟公買了一份香，在燭火上點著，雙手拿好……', 2.4);
+};
+const PRAY_LINES = [[0.9, '一拜：感謝神明保佑。'], [2.1, '二拜：祈求平安順利。'], [3.3, '三拜：許下心願。'], [4.6, '走上前，把香插進香爐。'], [5.9, '雙手合十，再拜一下。']];
+L.prayTick = function (dt) {
+  const p = P(), q = p.pray; if (!q) return;
+  q.t += dt; G.busy = true; p.speed = 0;
+  while (q.step < PRAY_LINES.length && q.t >= PRAY_LINES[q.step][0]) UI.sub(PRAY_LINES[q.step++][1], 1.6);
+  if (!q.placed && q.t >= 5.15) { q.placed = true; if (q.pr) L.placeIncense(q.pr); }
+  if (q.t >= PRAY_DUR) { p.pray = null; G.busy = false; p.luckDay = G.day; p.energy = Math.min(100, p.energy + 3); UI.sub('誠心拜完了。今天運氣會比較好（刮刮樂比較容易中）。', 4); }
+};
+L.prayT = () => { const q = P().pray; return q ? q.t : 0; };
+/* 香爐裡插著的香（點著的紅點、慢慢冒煙），三分鐘後燒完 */
+let incenseGeo = null, incenseMat = null, tipMat = null;
+L.burning = [];
+L.placeIncense = function (pr) {
+  if (!incenseGeo) { incenseGeo = new THREE.CylinderGeometry(0.0028, 0.0028, 0.3, 5); incenseMat = new THREE.MeshLambertMaterial({ color: 0x8a3a1a }); tipMat = new THREE.MeshBasicMaterial({ color: 0xff5a1e }); }
+  const g = new THREE.Group(); g.position.set(pr.bx, pr.by, pr.bz);
+  for (let k = 0; k < 3; k++) { const st = new THREE.Mesh(incenseGeo, incenseMat), tip = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 4), tipMat); const ox = (k - 1) * 0.03; st.position.set(ox, 0.15, (k % 2) * 0.02); st.rotation.z = (k - 1) * 0.05; tip.position.set(ox + (k - 1) * 0.007, 0.3, (k % 2) * 0.02); g.add(st); g.add(tip); }
+  G.scene.add(g); L.burning.push({ g, t: 180 });
+};
+L.burnTick = function (dt) { for (let i = L.burning.length - 1; i >= 0; i--) { const b = L.burning[i]; b.t -= dt; if (b.t <= 0) { G.scene.remove(b.g); L.burning.splice(i, 1); } } };
 /* 地上的報紙（打地鋪用） */
 L.showPaper = function (on) {
   const p = P();
@@ -187,8 +215,9 @@ L.menus = {
     { label: '刮刮樂（小）', price: 100, fn: scratch(100, [[0.22, 100], [0.1, 200], [0.04, 500], [0.012, 2000], [0.002, 20000]]) },
     { label: '刮刮樂（大）', price: 500, fn: scratch(500, [[0.2, 500], [0.08, 1000], [0.03, 3000], [0.008, 10000], [0.0015, 200000]]) },
   ] }),
-  temple: () => ({ title: '仁海宮', note: () => '廟公：心誠則靈。' + (lucky() ? '（今天已經拜過了）' : ''), items: [
-    { label: '上香拜拜（今天運氣變好）', ok: () => !lucky(), why: '今天已經拜過了。', fn: () => { P().luckDay = G.day; UI.sub('雙手合十，誠心祈求……（今天刮刮樂比較容易中）', 3.5); } },
+  temple: (s) => ({ title: (s && s.name && s.name.replace(/　上香$/, '')) || '廟', note: () => '廟公：心誠則靈。一份香三炷，三十元。' + (lucky() ? '（今天已經拜過了，再拜也可以）' : ''), items: [
+    { label: '買香、上香拜拜（三炷香）', price: 30, close: true, ok: () => !P().veh && P().wanted === 0, why: () => P().wanted ? '廟公：你身上殺氣好重，先去自首吧。' : '先下車。', fn: () => L.pray() },
+    { label: '點光明燈（保佑平安，今天運氣變好、體力回滿）', price: 600, fn: () => { const p = P(); p.luckDay = G.day; p.hp = 100; UI.sub('廟公幫你在光明燈牌位寫上名字：' + (p.pname || '信徒') + '，閤家平安。', 4); } },
     { label: '添香油錢', price: 200, fn: () => { P().luckDay = G.day; P().energy = Math.min(100, P().energy + 5); UI.sub('廟公：感謝感謝，媽祖會保佑你。', 3); } },
     { label: '抽籤', price: 20, close: true, fn: () => { const f = U.pick(FORTUNE); UI.dialog({ name: '仁海宮 籤詩', lines: ['（你擲了三個聖筊，抽到一支籤）', '【' + f[0] + '】' + f[1]] }); } },
     { label: '擲筊問事', fn: () => { const r = Math.random(); UI.sub(r < 0.5 ? '聖筊！神明說好。' : r < 0.75 ? '笑筊……神明在笑你，再想清楚一點。' : '陰筊。神明說不行。', 3); } },

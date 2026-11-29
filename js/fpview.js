@@ -7,7 +7,7 @@
 const FPV = G.fpv = { on: false };
 let vmScene, vmCam, hemi, sun, fill, root, rig = null, curKey = '', kick = 0, ads = 0, flashT = 0, lastVis = null;
 const P = () => G.player;
-FPV.active = () => FPV.on && !P().veh && !P().dead && !P().skip && !P().roofTp;
+FPV.active = () => FPV.on && !P().veh && !P().dead && !P().skip && !P().roofTp && !P().pray;
 FPV.toggle = function () {
   FPV.on = !FPV.on;
   const tc = G.touch && G.touch.on;
@@ -565,6 +565,12 @@ FPV.tpHold = function (h, inst, aimW) {
     if (fl.t) { oL.f[0][0].quaternion.copy(oL.q0.get(oL.f[0][0])).multiply(_tq.setFromEuler(EUL.set(fl.t[0], fl.t[1], fl.t[2]))); flex(oL, 0, 1, fl.t[3]); flex(oL, 0, 2, fl.t[4]); }
   }
   return true;
+};
+/* 第三人稱：把一隻手的手指握起來（拿杯子、拿筷子用） */
+FPV.tpCurl = function (inst, S, chop) {
+  const o = inst['tp' + S] || (inst['tp' + S] = tpArm(inst, S)), fl = chop ? { f: [[0.5, 0.6, 0.3], [0.7, 0.8, 0.4], [1.2, 1.4, 0.9], [1.3, 1.4, 0.9]], t: [0.2, 0, 0.3, 0.3, 0.2] } : TPF.support;
+  for (let i = 1; i < 5; i++) for (let k = 0; k < 3; k++) flex(o, i, k, fl.f[i - 1][k]);
+  o.f[0][0].quaternion.copy(o.q0.get(o.f[0][0])).multiply(_tq.setFromEuler(EUL.set(fl.t[0], fl.t[1], fl.t[2]))); flex(o, 0, 1, fl.t[3]); flex(o, 0, 2, fl.t[4]);
 };
 /* 真人模型（第三人稱）的一隻手臂，整理成跟第一人稱手臂一樣的資料，才能共用 IK、手指彎曲 */
 function tpArm(inst, S) {

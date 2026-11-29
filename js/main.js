@@ -193,9 +193,9 @@ function enterVehicle(v) {
 G.enterVehicle = enterVehicle;
 G.exitVehicle = function (force) {
   const v = P.veh; if (!v) return;
-  const side = v.spec.wid / 2 + 0.9; let placed = false;
+  const side = v.spec.wid / 2 + 0.9, dz0 = v.spec.door || 0; let placed = false; // 大車：從車頭那扇門下車
   for (const s of [1, -1]) { // 先試左側（駕駛座），再試右側
-    const x = v.x + Math.cos(v.yaw) * s * side, z = v.z - Math.sin(v.yaw) * s * side;
+    const x = v.x + Math.cos(v.yaw) * s * side + Math.sin(v.yaw) * dz0, z = v.z - Math.sin(v.yaw) * s * side + Math.cos(v.yaw) * dz0;
     if (!W.blocked(x, z, 0.4)) { P.x = x; P.z = z; placed = true; break; }
   }
   if (!placed) { P.x = v.x; P.z = v.z; W.collide(P, 0.4); }
@@ -370,7 +370,9 @@ function nearestInteract() {
   if (P.roof) { const r = P.roof; if (U.dist(P.x, P.z, r.dx, r.dz) < 2.2) return { label: '搭電梯下樓', act: () => leaveRoof() }; return null; }
   const rm = P.room;
   if (rm && rm.type === 'lobby' && U.dist(P.x, P.z, rm.ex, rm.ez) < 1.8) return { label: '搭電梯到頂樓（' + Math.max(2, Math.round((rm.b.h - 0.6) / 3.3)) + ' 樓）', act: () => goRoof(rm) };
-  if (rm && rm.type !== 'home' && rm.type !== 'lobby') return { label: (FOODT[rm.type] ? '點餐：' : '跟店員買東西：') + rm.name + (E.isOpen(rm.type) ? '' : '（打烊）'), act: () => G.roomMenu(rm) };
+  if (G.meal && G.meal.carry && !P.veh && !P.roof) { const st = G.meal.nearSeat(P.x, P.z, 1.15); if (st) return { label: '坐下來吃' + G.meal.carry.name, act: () => G.meal.sitDown(st) }; }
+  if (rm && rm.type === 'temple' && rm.pray && U.dist(P.x, P.z, rm.pray.x, rm.pray.z) < 2.4) return { label: '拜拜、上香：' + rm.name, act: () => G.roomMenu(rm) };
+  if (rm && rm.type !== 'home' && rm.type !== 'lobby' && rm.type !== 'temple') return { label: (FOODT[rm.type] ? '點餐：' : '跟店員買東西：') + rm.name + (E.isOpen(rm.type) ? '' : '（打烊）'), act: () => G.roomMenu(rm) };
   let bn = null, bd = 2.6;
   for (const n of G.npcs) {
     if (n.hp <= 0 || n.air || !n.persona || n.mission || (n.state !== 'walk' && n.state !== 'return' && n.state !== 'idle' && n.state !== 'chat' && n.state !== 'follow' && n.state !== 'react' && n.state !== 'watch')) continue;
@@ -378,6 +380,7 @@ function nearestInteract() {
   }
   if (bn) return { label: '和' + bn.name + '交談', act: () => E.talkTo(bn) };
   return null;
+  { const st = G.meal && !P.veh && G.meal.nearSeat(P.x, P.z, 0.8); if (st) return { label: '坐下休息', act: () => G.meal.sitDown(st) }; }
 }
 /* 大樓：搭電梯上頂樓。頂樓時不跟這棟樓本身碰撞，改成不能走出屋頂邊緣（女兒牆） */
 const FOODT = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, cvs: 1 };
@@ -403,7 +406,42 @@ function leaveRoof() {
 }
 G.goRoof = goRoof; G.leaveRoof = leaveRoof;
 function updateFoot(dt, busy) {
-  const ox = P.x, oz = P.z;
+/* 車頂、引擎蓋可以站：在車子範圍內（往內縮一點）就回傳那個位置的頂面高度，不在範圍內回傳 -1e9 */
+function vehTopAt(v, x, z, shrink) {
+  if (v.type === 'scooter' || v === P.veh) return -1e9;
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), dx = x - v.x, dz = z - v.z, lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
+  if (Math.abs(lz) > v.spec.len / 2 - shrink || Math.abs(lx) > v.spec.wid / 2 - shrink) return -1e9;
+  return v.y + MD.carTop(v.type, lz);
+}
+/* 靠近車子、面向車子按跳：爬上去（車子不能開太快） */
+function climbTarget() {
+  const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+  for (const v of G.vehicles) {
+    if (v.type === 'scooter' || Math.abs(v.speed) > 3 || Math.abs(v.x - P.x) > v.spec.len / 2 + 1 || Math.abs(v.z - P.z) > v.spec.len / 2 + 1) continue;
+    const vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, lz = dx * vx + dz * vz, lx = -dx * vz + dz * vx, hl = v.spec.len / 2, hw = v.spec.wid / 2;
+    const ox = Math.max(0, Math.abs(lx) - hw), oz = Math.max(0, Math.abs(lz) - hl); if (Math.hypot(ox, oz) > 0.85) continue; // 離車身 85 公分內
+    const tx = U.clamp(lx, -hw + 0.45, hw - 0.45), tz = U.clamp(lz, -hl + 0.5, hl - 0.5), wx = v.x + vx * tz - vz * tx, wz = v.z + vz * tz + vx * tx;
+    const ddx = wx - P.x, ddz = wz - P.z, dl = Math.hypot(ddx, ddz) || 1; if ((ddx * fx + ddz * fz) / dl < 0.35) continue; // 要面向車子
+    return { v, lx: tx, lz: tz };
+  }
+  return null;
+}
+  // 站在車上：跟著車子一起移動、轉向（車子是上一格動的）
+  if (P.onVeh && (!G.vehicles.includes(P.onVeh) || Math.abs(P.y - vehTopAt(P.onVeh, P.x, P.z, -0.3)) > 0.4)) P.onVeh = null; // 傳送、上下車之後就不算站在車上了
+  if (P.onVeh && P.onPrev) { const v = P.onVeh, pr = P.onPrev, dy = v.yaw - pr.yaw, c = Math.cos(dy), s = Math.sin(dy), rx = P.x - pr.x, rz = P.z - pr.z; P.x = v.x + rx * c + rz * s; P.z = v.z - rx * s + rz * c; P.y += v.y - pr.y; P.yaw += dy; cam.yaw += dy; }
+  // 爬車中：雙手撐著，身體沿著弧線上到車頂
+  if (P.climb) {
+    // 三段：先靠到車邊 → 手撐車頂把身體撐上去 → 跨進車頂（座標都跟著車子算，車子動了也沒關係）
+    const c = P.climb, v = c.v; c.t = Math.min(1, c.t + dt / c.dur);
+    const sm = (u, a, b) => { const x = U.clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, u = c.t, h = sm(u, 0, 0.25), k = sm(u, 0.55, 1), up = sm(u, 0.15, 0.7);
+    const lx = U.lerp(U.lerp(c.sx, c.ex, h), c.lx, k), lz = U.lerp(U.lerp(c.sz, c.ez, h), c.lz, k), vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), ty = v.y + MD.carTop(v.type, c.lz);
+    P.x = v.x + vx * lz - vz * lx; P.z = v.z + vz * lz + vx * lx; P.y = U.lerp(c.y0, ty, up) + Math.sin(k * Math.PI) * 0.06; P.vy = 0; P.speed = 0;
+    P.yaw = U.angLerp(P.yaw, Math.atan2((v.x + vx * c.lz - vz * c.lx) - P.x, (v.z + vz * c.lz + vx * c.lx) - P.z) || P.yaw, 8 * dt);
+    if (c.t >= 1) { P.climb = null; P.y = ty; P.onVeh = v; P.onPrev = { x: v.x, z: v.z, y: v.y, yaw: v.yaw }; UI.sub('爬上車頂了。走到邊邊就會跳下去。', 2); }
+    else P.onPrev = { x: v.x, z: v.z, y: v.y, yaw: v.yaw };
+    return;
+  }
+  const ox = P.x, oz = P.z; let carTop = -1e9, onCar = null;
   let f = 0, s = 0;
   if (!busy) { f = (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0); s = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0); }
   const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
@@ -420,15 +458,23 @@ function updateFoot(dt, busy) {
   } else {
     W.collide(P, 0.4);
     { const rm = W.roomAt(P.x, P.z); if (rm !== P.room) { P.room = rm; if (rm) UI.sub('走進：' + rm.name, 1.6); } } // 走進店面或民宅
-    for (const v of G.vehicles) { if (Math.abs(v.x - P.x) > 5 || Math.abs(v.z - P.z) > 5) continue; if (E.pushOut(P, 0.4, v)) W.collide(P, 0.4); }
+    for (const v of G.vehicles) {
+      if (Math.abs(v.x - P.x) > v.spec.len / 2 + 1 || Math.abs(v.z - P.z) > v.spec.len / 2 + 1) continue;
+      const top = vehTopAt(v, P.x, P.z, 0.12);
+      if (top > -1e8 && P.y >= top - 0.35) { if (top > carTop) { carTop = top; onCar = v; } continue; } // 在車上：不推開
+      if (E.pushOut(P, 0.4, v)) W.collide(P, 0.4);
+    }
   }
-  const gy = P.roof ? P.roof.y : W.groundY(P.x, P.z);
-  if (!busy && Input.hit('Space') && P.y <= gy + 0.02) { P.vy = 5.6; P.jumpT = 0; }
+  let gy = P.roof ? P.roof.y : W.groundY(P.x, P.z); if (onCar && carTop > gy) gy = carTop;
+  if (!busy && Input.hit('Space') && P.y <= gy + 0.02 && !(P.jumpPrep > 0)) { const ct = !onCar && climbTarget(); if (ct) { const v = ct.v, vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, sz = dx * vx + dz * vz, sx = -dx * vz + dz * vx, hw = v.spec.wid / 2 + 0.32, hl = v.spec.len / 2 + 0.32; P.climb = { v, lx: ct.lx, lz: ct.lz, sx, sz, ex: U.clamp(sx, -hw, hw), ez: U.clamp(sz, -hl, hl), y0: P.y, t: 0, dur: 0.85 }; P.jumpT = undefined; return; } P.jumpPrep = 0.1; } // 先蹲一下再跳
+  if (P.jumpPrep > 0) { P.jumpPrep -= dt; if (P.jumpPrep <= 0) { P.jumpPrep = 0; P.vy = 6; P.jumpT = 0; } }
+  if (!onCar && P.jumpT === undefined && P.y > gy + 0.45) P.jumpT = 0; // 從車頂走下去：也有空中、落地的動作
   P.vy -= 17 * dt; P.y += P.vy * dt;
   if (P.y < gy) { if (P.y < gy - 1e-4 && P.vy < -2.5 && P.jumpT !== undefined) P.landT = 0.32; P.y = gy; P.vy = 0; P.jumpT = undefined; } // 落地：屈膝緩衝一下
   else if (P.jumpT !== undefined) P.jumpT += dt;
   P.landT = Math.max(0, (P.landT || 0) - dt);
 
+  P.onVeh = onCar && P.y <= carTop + 0.02 ? onCar : null; if (P.onVeh) P.onPrev = { x: P.onVeh.x, z: P.onVeh.z, y: P.onVeh.y, yaw: P.onVeh.yaw };
   const wd = WEAPONS[P.cur], gun = !wd.melee;
   if (gun && (Input.mb[2] || P.aimT > 0)) P.yaw = U.angLerp(P.yaw, cam.yaw, 20 * dt);
   if (!busy && gun && Input.mb[2]) { // 舉槍瞄準會嚇到路人
@@ -458,7 +504,7 @@ function updateDriving(dt, busy) {
   if (busy) { i.thr = 0; i.st = 0; i.hb = true; }
   else {
     i.thr = (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0); i.st = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0); i.hb = K('Space');
-    if (Input.hit('KeyH')) { Sfx.horn(1); E.notice('horn', v.x + Math.sin(v.yaw) * 7, v.z + Math.cos(v.yaw) * 7, 10); E.panic(v.x + Math.sin(v.yaw) * 6, v.z + Math.cos(v.yaw) * 6, 6, null, 'gun'); }
+    if (Input.hit('KeyH')) { if (v.spec.big && Sfx.airHorn) Sfx.airHorn(1); else Sfx.horn(1); E.notice('horn', v.x + Math.sin(v.yaw) * 7, v.z + Math.cos(v.yaw) * 7, 10); E.panic(v.x + Math.sin(v.yaw) * 6, v.z + Math.cos(v.yaw) * 6, 6, null, 'gun'); }
   }
   let prompt = '[F] 下車';
   if (!busy) {
@@ -494,8 +540,10 @@ function updatePlayer(dt) {
     if (Input.hit('KeyZ') && !P.veh) G.life.trySleep();
     if (Input.hit('KeyO')) { sun.castShadow = !sun.castShadow; G.userShadow = sun.castShadow; UI.sub(sun.castShadow ? '陰影：開' : '陰影：關', 1.2); }
   }
+    if (Input.hit('KeyG') && G.meal) G.meal.eatWalk();                               // 邊走邊吃
   if (P.veh) updateDriving(dt, busy); else updateFoot(dt, busy);
 }
+  if (P.sit) { if (!busy && (Input.hit('KeyE') || K('KeyW') || K('KeyS') || K('KeyA') || K('KeyD') || Input.hit('Space'))) G.meal.standUp(); else { P.speed = 0; return; } } // 坐著：按 E 或走路就站起來
 /* 車輛／NPC 更新完之後，把玩家模型對齊 */
 function syncPlayer(dt) {
   const g = P.h.g;
@@ -514,7 +562,7 @@ function syncPlayer(dt) {
   }
   P.phase += dt * P.speed * 2.3;
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0 });
+  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : 0, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
   g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z);
 }
 
@@ -569,6 +617,7 @@ function updateWeather(dt) {
   if (G.wT === undefined) G.wT = U.rand(150, 300);
   G.wT -= dt;
   if (G.wT <= 0) { G.raining = !G.raining; G.wT = G.raining ? U.rand(80, 140) : U.rand(240, 480); if (G.raining) UI.sub('午後雷陣雨來了，路面變滑，小心駕駛。', 4); }
+  if (G.weather) { if (rain) rain.visible = false; G.weather.update(dt); return; } // 雨絲、水花、閃電、颱風在 weather.js
   G.rain = U.clamp(G.rain + (G.raining ? 1 : -1) * dt / 6, 0, 1);
   rain.visible = G.rain > 0.02;
   if (!rain.visible) return;
@@ -646,6 +695,7 @@ function tick(dt) {
   E.update(dt);
   syncPlayer(dt);
   MS.update(dt); if (G.nav) G.nav.update(dt); if (G.fpv) G.fpv.update(dt);
+  if (G.meal) G.meal.update(dt); // 手上、桌上的食物
   FX.update(dt); W.update(dt);
   updateCamera(dt);
   UI.update(dt); if (G.tickN % 2 === 0) E.bubbles();
