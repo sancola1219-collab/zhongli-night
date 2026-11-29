@@ -647,15 +647,23 @@ const VSPEC = {
   truck:   { len: 4.7,  wid: 1.72, max: 27, acc: 8,  turn: 1.9,  hp: 140, r: 1.1,  name: '小發財貨車' },
   sports:  { len: 4.4,  wid: 1.92, max: 54, acc: 19, turn: 2.3,  hp: 95,  r: 1.16, name: '跑車' },
   scooter: { len: 1.85, wid: 0.7,  max: 27, acc: 13, turn: 2.9,  hp: 55,  r: 0.55, name: '機車' },
+  // 大型車：mass 碰撞時的重量、brk 煞車減速度、cam 開車時鏡頭距離（聯結車掛拖車時再拉遠）
+  bus:     { len: 11.2, wid: 2.5,  max: 22, acc: 3.2, turn: 0.62, hp: 340, r: 1.25, name: '公車',   big: true, mass: 6, brk: 10, cam: 15,   camY: 3.2 },
+  dump:    { len: 8.6,  wid: 2.5,  max: 21, acc: 3.0, turn: 0.66, hp: 380, r: 1.25, name: '砂石車', big: true, mass: 7, brk: 9,  cam: 13,   camY: 3.0 },
+  tanker:  { len: 9.4,  wid: 2.5,  max: 21, acc: 3.0, turn: 0.62, hp: 360, r: 1.25, name: '油罐車', big: true, mass: 7, brk: 9,  cam: 13.5, camY: 3.0 },
+  semi:    { len: 6.3,  wid: 2.5,  max: 20, acc: 2.6, turn: 0.7,  hp: 420, r: 1.25, name: '聯結車', big: true, mass: 6, brk: 9,  cam: 12,   camY: 3.4 },
+  trailer: { len: 12.6, wid: 2.5,  max: 20, acc: 0,   turn: 0,    hp: 420, r: 1.25, name: '聯結車', big: true, mass: 8, brk: 9 },
 };
+/* 大車的前軸 fa、後軸 ra（雙軸取中間）、聯結車鞍座 hitch、拖車插銷 king、車門位置 door：跟 trucks.js 的模型一致 */
+for (const k in VSPEC) { const B = MD.BIG && MD.BIG[k]; if (VSPEC[k].big && B) Object.assign(VSPEC[k], { fa: B.fa, ra: B.ra, hitch: B.hitch, king: B.king, door: B.door || 0 }); }
 E.VSPEC = VSPEC;
 const CCOL = [0xe6e8ea, 0xa9adb3, 0x1c1c1e, 0x2b4c7e, 0x8b1e1e, 0x4a5a3a, 0xc9b28a, 0x5a6470, 0x3a2a22];
 const SCOL = [0xd8342a, 0x2f7fd0, 0xf1c40f, 0xecf0f1, 0x2ecc71, 0x34495e, 0xff8fb1, 0x1c1c1e, 0x8e44ad];
 const LIGHT_GEO = () => E._lg || (E._lg = new THREE.BoxGeometry(0.44, 0.08, 0.26));
 E.spawnVehicle = function (type, x, z, yaw, o) {
-  o = o || {}; const spec = VSPEC[type];
-  const color = o.color !== undefined ? o.color : type === 'taxi' ? 0xf2c40f : type === 'police' ? 0xf4f4f4 : type === 'truck' ? 0x2a5fa8 : type === 'scooter' ? U.pick(SCOL) : type === 'sports' ? U.pick([0xc0182a, 0xf39c12, 0x1abc9c, 0xf4f4f4]) : U.pick(CCOL);
-  const gopt = { cargo: type === 'truck' ? U.randi(0, 3) : 0, box: o.box };
+  o = o || {}; const spec = VSPEC[type], big = !!spec.big, bopt = {};
+  const color = o.color !== undefined ? o.color : big ? MD.bigPaint(type, bopt) : type === 'taxi' ? 0xf2c40f : type === 'police' ? 0xf4f4f4 : type === 'truck' ? 0x2a5fa8 : type === 'scooter' ? U.pick(SCOL) : type === 'sports' ? U.pick([0xc0182a, 0xf39c12, 0x1abc9c, 0xf4f4f4]) : U.pick(CCOL);
+  const gopt = big ? Object.assign(bopt, o.gopt || {}) : { cargo: type === 'truck' ? U.randi(0, 3) : 0, box: o.box };
   const g = new THREE.Mesh(MD.vehGeo(type, color, gopt), G.mat.pbr); g.castShadow = true; g.rotation.order = 'YXZ';
   const v = {
     type, spec, x, z, y: W.groundY(x, z), yaw, vdir: yaw, speed: 0, steer: 0, hp: spec.hp,
@@ -668,13 +676,16 @@ E.spawnVehicle = function (type, x, z, yaw, o) {
     const ry = MD.vehInfo(type).roof + 0.09; r.position.set(0.37, ry, -0.2); bl.position.set(-0.37, ry, -0.2); r.visible = bl.visible = false; g.add(r); g.add(bl); v.lights = [r, bl];
   }
   g.position.set(x, v.y, z); g.rotation.y = yaw; scene.add(g); G.vehicles.push(v);
+  if (big) bigInit(v, o);
   return v;
 };
 E.removeVeh = function (v) {
-  if (G.player.veh === v) return false;
+  if (G.player.veh === v || (v.tow && G.player.veh === v.tow)) return false;
   if (v.rider) { MD.freeHuman(v.rider); v.rider = null; }
   scene.remove(v.g); const i = G.vehicles.indexOf(v); if (i >= 0) G.vehicles.splice(i, 1); v.removed = true;
   if (v.home && !v.noRespawn) E.respawnQ.push({ spot: v.home, type: v.homeType || v.type, t: G.t + 60 });
+  if (v.trl && !v.trl.removed) { const t = v.trl; v.trl = null; t.tow = null; E.removeVeh(t); } // 聯結車：車頭、拖車一起收
+  if (v.tow && !v.tow.removed) { const h = v.tow; v.tow = null; h.trl = null; E.removeVeh(h); }
   return true;
 };
 E.recolor = function (v, color) { v.color = color; v.lodCur = 0; v.g.geometry = MD.vehGeo(v.type, color, v.gopt); };
@@ -712,7 +723,7 @@ E.ejectDriver = function (v) {
 const ZERO = { thr: 0, st: 0, hb: false };
 function staticCollide(v) {
   const s = v.spec, sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
-  const offs = v.type === 'scooter' ? [0] : [s.len * 0.28, -s.len * 0.28];
+  const offs = v.type === 'scooter' ? [0] : s.big ? bigOffs(s) : [s.len * 0.28, -s.len * 0.28];
   let hn = null;
   for (const off of offs) {
     const q = { x: v.x + sn * off, z: v.z + cs * off }, n = W.collide(q, s.r);
@@ -723,10 +734,10 @@ function staticCollide(v) {
     if (vn < 0) {
       const imp = -vn, sp = Math.abs(v.speed);
       if (imp > 7) {
-        E.damageVeh(v, (imp - 5) * 1.5, false);
+        E.damageVeh(v, (imp - 5) * (s.big ? 0.8 : 1.5), false);
         Sfx.crash(Sfx.vol(v.x, v.z) * Math.min(1, imp / 20));
         FX.part(v.x + sn * 2, 0.7, v.z + cs * 2, 'spark', 6, 4);
-        if (v.driver === 'player') { G.shake = Math.max(G.shake, Math.min(1, imp / 25)); if (v.type === 'scooter' && imp > 14) G.hurtPlayer((imp - 10) * 1.5, null); }
+        if (v.driver === 'player') { G.shake = Math.max(G.shake, Math.min(1, imp / (s.big ? 14 : 25))); if (v.type === 'scooter' && imp > 14) G.hurtPlayer((imp - 10) * 1.5, null); }
       }
       v.speed *= Math.max(0, 1 - (imp / (sp + 0.01)) * 0.85);
     }
@@ -735,28 +746,31 @@ function staticCollide(v) {
 }
 /* 玩家／追逐警車用的街機式物理（含甩尾、油量、雨天打滑） */
 E.physDrive = function (v, thr, st, hb, dt) {
-  const s = v.spec;
+  const s = v.spec, big = !!s.big; // 大車：方向盤回得慢、加速慢、煞車距離長、倒車慢，而且是以後軸為中心轉（車頭甩出去）
   if (v.fuel <= 0 && thr > 0) thr = 0;
-  v.steer = U.lerp(v.steer, st, Math.min(1, 8 * dt));
+  v.steer = U.lerp(v.steer, st, Math.min(1, (big ? 3.2 : 8) * dt));
   const max = s.max * (v.hp < s.hp * 0.3 ? 0.6 : 1);
-  if (thr > 0) { v.speed += (v.speed < 0 ? 28 : s.acc * Math.max(0, 1 - v.speed / max)) * dt; v.fuel = Math.max(0, v.fuel - dt * 0.0016 * (0.4 + Math.abs(v.speed) / s.max)); }
-  else if (thr < 0) { if (v.speed > 0.5) v.speed -= 26 * dt; else { v.speed -= s.acc * 0.5 * dt; if (v.speed < -9) v.speed = -9; } }
-  else v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (2 + Math.abs(v.speed) * 0.25) * dt);
-  if (hb) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), 16 * dt);
+  if (thr > 0) { v.speed += (v.speed < 0 ? (big ? 12 : 28) : s.acc * Math.max(0, 1 - v.speed / max)) * dt; v.fuel = Math.max(0, v.fuel - dt * 0.0016 * (0.4 + Math.abs(v.speed) / s.max)); }
+  else if (thr < 0) { if (v.speed > 0.5) v.speed -= (s.brk || 26) * dt; else { v.speed -= s.acc * 0.5 * dt; const rv = big ? -4.5 : -9; if (v.speed < rv) v.speed = rv; } }
+  else v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (big ? 0.9 + Math.abs(v.speed) * 0.07 : 2 + Math.abs(v.speed) * 0.25) * dt);
+  if (hb) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (big ? 8 : 16) * dt);
   const tr = s.turn / (1 + Math.abs(v.speed) / 22) * (hb ? 1.5 : 1);
+  const piv = big && s.ra !== undefined, prx = piv ? v.x + Math.sin(v.yaw) * s.ra : 0, prz = piv ? v.z + Math.cos(v.yaw) * s.ra : 0;
   v.yaw -= v.steer * tr * U.clamp(v.speed / 5, -1, 1) * dt;
+  if (piv) { v.x = prx - Math.sin(v.yaw) * s.ra; v.z = prz - Math.cos(v.yaw) * s.ra; }
   const wet = (G.rain || 0) > 0.3 ? 0.6 : 1;
-  v.vdir = U.angLerp(v.vdir, v.yaw, (hb ? 1.8 : v.type === 'scooter' ? 12 : 7) * wet * dt);
+  v.vdir = U.angLerp(v.vdir, v.yaw, (hb ? (big ? 2.6 : 1.8) : v.type === 'scooter' ? 12 : big ? 10 : 7) * wet * dt);
   v.x += Math.sin(v.vdir) * v.speed * dt; v.z += Math.cos(v.vdir) * v.speed * dt;
   staticCollide(v);
+  if (piv) { v.rx = v.x + Math.sin(v.yaw) * s.ra; v.rz = v.z + Math.cos(v.yaw) * s.ra; v.fx = undefined; }
 };
 function blockedAhead(v) {
-  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), p = G.player, reach = 4 + v.speed * 0.9;
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), p = G.player, reach = v.spec.big ? 6 + v.speed * 1.5 : 4 + v.speed * 0.9;
   for (const o of G.vehicles) {
-    if (o === v) continue;
+    if (o === v || o === v.trl) continue;
     const dx = o.x - v.x, dz = o.z - v.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
     const fd = dx * fx + dz * fz; if (fd <= 0 || fd > reach + o.spec.len / 2 + v.spec.len / 2) continue;
-    if (Math.abs(dx * fz - dz * fx) < (v.spec.wid + o.spec.wid) / 2 + 0.25) return (o.ai && o.ai.mode !== 'free') ? 'ai' : 'obst';
+    if (Math.abs(dx * fz - dz * fx) < (v.spec.wid + o.spec.wid) / 2 + 0.25) { const oa = (o.tow || o).ai; if (oa && oa.bus && oa.bus.dwell > 0) return 'stop'; return (oa && oa.mode !== 'free') ? 'ai' : 'obst'; } // 拖車算車頭的；停站的公車：後面的車會繞過去
   }
   if (!p.veh && !p.dead) {
     const dx = p.x - v.x, dz = p.z - v.z, fd = dx * fx + dz * fz;
@@ -785,8 +799,9 @@ function chooseNext(v) {
     const fwd = o.a === jEnd; if (!allowed(o, fwd)) continue;
     const d = edgeDir(o, jEnd), straight = d[0] * din[0] + d[1] * din[1];
     let sc = straight * 1.6 + (10 - o.c) * 0.25 + Math.random() * 1.8;
+    if (v.spec.big) sc += straight * 1.5 - (bigRoad(v.type, o) ? 0 : 8); // 大車：少轉彎、不開進小路
     if (tg) { const tx = tg.x - J.x, tz = tg.z - J.z, tl = Math.hypot(tx, tz) || 1; sc = (d[0] * tx + d[1] * tz) / tl * 4 + Math.random() * 0.8; }
-    if (sc > bs) { bs = sc; best = { e: o, fwd, turn: straight < 0.7 }; }
+    if (sc > bs) { bs = sc; best = { e: o, fwd, turn: straight < 0.7, right: d[1] * din[0] - d[0] * din[1] > 0.3 }; }
   }
   ai.next = best || { e: ai.e, fwd: !ai.fwd, turn: true };
   return true;
@@ -794,29 +809,31 @@ function chooseNext(v) {
 /* 一般車流：沿車道行駛、路口轉彎減速、紅燈停、遇障礙煞車或繞過 */
 function laneDrive(v, dt) {
   const ai = v.ai;
-  if (!ai.next) chooseNext(v);
+  if (!ai.next) { chooseNext(v); if (v.spec.big && ai.next.e === ai.e && !v.g.visible) { E.removeVeh(v); return; } } // 大車走到死路：沒人看到就收掉（不在原地迴轉）
   let tgt = ai.cruise * (ai.e.c <= 4 ? 1.15 : ai.e.c <= 5 ? 1 : ai.e.c <= 7 ? 0.72 : 0.5);
   const blk = blockedAhead(v);
   if (blk && !(ai.police && blk === 'ai')) {
     tgt = 0; ai.stuck += dt;
     if (ai.stuck > 8) tgt = 2.5;
-    if (ai.stuck > 1.5 && !ai.honked && blk === 'obst') { Sfx.horn(Sfx.vol(v.x, v.z) * 0.8); ai.honked = true; }
+    if (ai.stuck > 1.5 && !ai.honked && blk === 'obst') { if (v.spec.big && Sfx.airHorn) Sfx.airHorn(Sfx.vol(v.x, v.z) * 0.8); else Sfx.horn(Sfx.vol(v.x, v.z) * 0.8); ai.honked = true; }
     if (ai.stuck > 2.5 && blk !== 'ai' && !(ai.dodge > 0)) ai.dodge = 7;
   } else { ai.stuck = 0; ai.honked = false; }
   const rem = ai.fwd ? ai.e.len - ai.s : ai.s, J = W.junctions[ai.fwd ? ai.e.b : ai.e.a];
-  if (ai.next.turn && rem < 18) tgt = Math.min(tgt, 4.5 + rem * 0.35);
+  if (ai.next.turn && rem < (v.spec.big ? 26 : 18)) tgt = Math.min(tgt, v.spec.big ? 2.8 + rem * 0.22 : 4.5 + rem * 0.35); // 大車轉彎更慢
+  if (v.spec.big) tgt = bigHold(v, ai, J, rem, tgt, dt); // 前面路口的出口塞住就停在線前；公車靠站
   if (J.sig && !(ai.police && G.player.wanted > 0)) { // 紅綠燈
     const d = edgeDir(ai.e, ai.fwd ? ai.e.b : ai.e.a), lt = W.lightState(W.lightGroup(J, d[0], d[1])), ds = rem - (J.r + 4.4) - v.spec.len / 2;
     if (lt !== 'g' && ds > -1.2 && ds < 5 + v.speed * 1.3 && (lt === 'r' || ds > 5)) { tgt = 0; ai.stuck = 0; }
   }
   if (G.train) tgt = G.train.laneStop(v, ai, rem, tgt); // 平交道：警報響、柵欄放下就停在柵欄前（train.js）
-  v.speed += U.clamp(tgt - v.speed, -24 * dt, 5 * dt); if (v.speed < 0) v.speed = 0;
+  v.speed += U.clamp(tgt - v.speed, -(v.spec.big ? 9 : 24) * dt, (v.spec.big ? 1.5 : 5) * dt); if (v.speed < 0) v.speed = 0; // 大車起步慢、煞車距離長
   ai.s += (ai.fwd ? 1 : -1) * v.speed * dt;
   if (ai.s > ai.e.len || ai.s < 0) { // 進入下一段
     const over = ai.s > ai.e.len ? ai.s - ai.e.len : -ai.s, n = ai.next;
-    ai.e = n.e; ai.fwd = n.fwd; ai.s = n.fwd ? Math.min(over, n.e.len) : Math.max(0, n.e.len - over); ai.next = null; ai.dodge = 0; ai.off = laneOff(v, ai.e);
+    ai.e = n.e; ai.fwd = n.fwd; ai.s = n.fwd ? Math.min(over, n.e.len) : Math.max(0, n.e.len - over); ai.next = null; ai.dodge = 0; ai.off = laneOff(v, ai.e); ai.cameR = !!n.right;
   }
   let off = ai.off; if (ai.dodge > 0) { ai.dodge -= dt; off -= 3.2; tgt = blk ? 1.5 : Math.min(tgt, 6); }
+  if (v.spec.big) { bigFollow(v, bigLanePt(v, ai, off - ai.off), Math.min(1, dt * 6), dt); return; } // 大車：前軸沿車道、後軸被拖著走
   const q = W.edgePt(ai.e, ai.s, off * (ai.fwd ? 1 : -1)), k = Math.min(1, dt * (v.speed > 8 ? 5 : 7));
   const ox = v.x, oz = v.z; v.x += (q.x - v.x) * k; v.z += (q.z - v.z) * k;
   const mx = v.x - ox, mz = v.z - oz; if (mx * mx + mz * mz > 1e-5) v.yaw = U.angLerp(v.yaw, Math.atan2(mx, mz), Math.min(1, 9 * dt));
@@ -825,11 +842,12 @@ function laneDrive(v, dt) {
 /* 在某段路上放一台會跑的車 */
 function makeAIOn(type, e, fwd, s, extra) {
   const off0 = type === 'scooter' ? 2 : 1.6, q = W.edgePt(e, s, off0 * (fwd ? 1 : -1));
-  for (const o of G.vehicles) if (Math.abs(o.x - q.x) < 9 && Math.abs(o.z - q.z) < 9) return null;
+  const cl = VSPEC[type].big ? (type === 'semi' ? 18 : 12) : 9; for (const o of G.vehicles) if (Math.abs(o.x - q.x) < cl && Math.abs(o.z - q.z) < cl) return null;
   const yaw = Math.atan2(q.dx * (fwd ? 1 : -1), q.dz * (fwd ? 1 : -1));
   const v = E.spawnVehicle(type, q.x, q.z, yaw, Object.assign({ fuel: U.rand(0.5, 1) }, extra || {}));
   v.ai = { e, fwd, s, off: 0, cruise: 11, next: null, stuck: 0, mode: 'lane' }; v.ai.off = laneOff(v, e);
   const q2 = W.edgePt(e, s, v.ai.off * (fwd ? 1 : -1)); v.x = q2.x; v.z = q2.z; v.g.position.set(v.x, v.y, v.z);
+  if (v.spec.big) bigPlace(v);
   return v;
 }
 function randomEdgeNear(cx, cz, rMin, rMax, filter) {
@@ -843,31 +861,43 @@ function randomEdgeNear(cx, cz, rMin, rMax, filter) {
 }
 E.spawnTraffic = function (far) {
   const p = G.player;
-  const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 7 && e.len > 12); if (!ne) return null;
-  const r = Math.random(), type = r < 0.42 ? 'scooter' : r < 0.6 ? 'sedan' : r < 0.69 ? 'hatch' : r < 0.77 ? 'suv' : r < 0.83 ? 'van' : r < 0.92 ? 'taxi' : r < 0.98 ? 'truck' : 'sports';
-  let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd;
-  const box = (type === 'scooter' && Math.random() < 0.22) ? U.pick([0xe91e63, 0x2ecc71, 0xf39c12]) : undefined;
-  const v = makeAIOn(type, ne.e, fwd, ne.s, { box }); if (!v) return null;
-  v.ai.cruise = type === 'scooter' ? U.rand(10, 14) : U.rand(10, 14);
+  const r = Math.random(); let type = r < 0.38 ? 'scooter' : r < 0.55 ? 'sedan' : r < 0.63 ? 'hatch' : r < 0.705 ? 'suv' : r < 0.76 ? 'van' : r < 0.84 ? 'taxi' : r < 0.885 ? 'truck' : r < 0.9 ? 'sports' : r < 0.93 ? 'bus' : r < 0.955 ? 'semi' : r < 0.978 ? 'dump' : 'tanker'; // 大型車約一成（公車常停站、待得久，比例少給一點）
+  if (type === 'bus' && (G.clock < 5.5 || G.clock >= 23.5)) type = 'semi'; // 半夜沒有公車，跑夜車的聯結車比較多
+  let v = null;
+  if (VSPEC[type].big) for (let t = 0; t < 4 && !v; t++) { // 大馬路上車多：多找幾個有空位的地方
+    const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => bigRoad(type, e) && e.len > 30); if (!ne) break;
+    let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd; v = makeAIOn(type, ne.e, fwd, ne.s);
+  }
+  if (!v) {
+    if (VSPEC[type].big) type = 'sedan';
+    const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 7 && e.len > 12); if (!ne) return null;
+    let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd;
+    const box = (type === 'scooter' && Math.random() < 0.22) ? U.pick([0xe91e63, 0x2ecc71, 0xf39c12]) : undefined;
+    v = makeAIOn(type, ne.e, fwd, ne.s, { box }); if (!v) return null;
+  }
+  v.ai.cruise = VSPEC[type].big ? U.rand(8, 10.5) : U.rand(10, 14);
   if (type === 'scooter') addRider(v);
   return v;
 };
 function circlesOf(v) {
   if (v.type === 'scooter') return [{ x: v.x, z: v.z }];
+  if (v.spec.big) { const sn = Math.sin(v.yaw), cs = Math.cos(v.yaw); return bigOffs(v.spec).map(o => ({ x: v.x + sn * o, z: v.z + cs * o })); }
   const o = v.spec.len * 0.28, sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
   return [{ x: v.x + sn * o, z: v.z + cs * o }, { x: v.x - sn * o, z: v.z - cs * o }];
 }
+const laneOf = v => { const o = v.tow || v; return !!(o.ai && o.ai.mode !== 'free'); };                          // 拖車跟著車頭算
+const actOf = v => { const o = v.tow || v; return o.driver === 'player' || !!o.ai || Math.abs(v.speed) > 0.3; };
 function vehCollisions() {
   const V = G.vehicles;
   for (let i = 0; i < V.length; i++) {
-    const a = V[i], aLane = !!(a.ai && a.ai.mode !== 'free');
-    const aAct = a.driver === 'player' || !!a.ai || Math.abs(a.speed) > 0.3;
+    const a = V[i], aLane = laneOf(a);
+    const aAct = actOf(a);
     for (let j = i + 1; j < V.length; j++) {
-      const b = V[j], ddx = b.x - a.x, ddz = b.z - a.z;
-      if (Math.abs(ddx) > 7 || Math.abs(ddz) > 7) continue;
-      const bLane = !!(b.ai && b.ai.mode !== 'free');
+      const b = V[j], ddx = b.x - a.x, ddz = b.z - a.z, lim = Math.max(7, (a.spec.len + b.spec.len) / 2 + 1);
+      if (Math.abs(ddx) > lim || Math.abs(ddz) > lim || a.trl === b || b.trl === a) continue; // 車頭和自己的拖車不互撞
+      const bLane = laneOf(b);
       if (aLane && bLane) continue;
-      const bAct = b.driver === 'player' || !!b.ai || Math.abs(b.speed) > 0.3;
+      const bAct = actOf(b);
       if (!aAct && !bAct) continue;
       let best = 0, bn = null;
       for (const pa of circlesOf(a)) for (const pb of circlesOf(b)) {
@@ -875,22 +905,24 @@ function vehCollisions() {
         if (pen > best && d > 1e-4) { best = pen; bn = { x: dx / d, z: dz / d }; }
       }
       if (!bn) continue;
-      const mass = v => (v.dead ? 3 : 1) * (v.type === 'scooter' ? 0.25 : 1) * (v.ai && v.ai.mode !== 'free' ? 2 : 1);
+      const mass = v => (v.dead ? 3 : 1) * (v.type === 'scooter' ? 0.25 : 1) * (laneOf(v) ? 2 : 1) * (v.spec.mass || 1); // 大車很重：撞上去像撞牆，它撞你會把你推走
       const ma = mass(a), mb = mass(b), sa = mb / (ma + mb), sb = ma / (ma + mb);
       a.x -= bn.x * best * sa; a.z -= bn.z * best * sa; b.x += bn.x * best * sb; b.z += bn.z * best * sb;
       const va = { x: Math.sin(a.vdir) * a.speed, z: Math.cos(a.vdir) * a.speed }, vb = { x: Math.sin(b.vdir) * b.speed, z: Math.cos(b.vdir) * b.speed };
       const rel = (va.x - vb.x) * bn.x + (va.z - vb.z) * bn.z;
       if (rel > 1) {
-        if (va.x * bn.x + va.z * bn.z > 0 && !aLane) a.speed *= 1 - 0.45 * sa - 0.1;
-        if (vb.x * bn.x + vb.z * bn.z < 0 && !bLane) b.speed *= 1 - 0.45 * sb - 0.1;
+        const ka = ma >= mb * 2.5 ? 0.3 * sa : 0.45 * sa + 0.1 * Math.min(1, sa * 3), kb = mb >= ma * 2.5 ? 0.3 * sb : 0.45 * sb + 0.1 * Math.min(1, sb * 3); // 重很多的那台幾乎不減速
+        if (va.x * bn.x + va.z * bn.z > 0 && !aLane) a.speed *= 1 - ka;
+        if (vb.x * bn.x + vb.z * bn.z < 0 && !bLane) b.speed *= 1 - kb;
+        if (rel > 5) { if (ma >= mb * 2.5) knockCar(b, bn.x, bn.z, rel * sb, a); else if (mb >= ma * 2.5) knockCar(a, -bn.x, -bn.z, rel * sa, b); } // 被大車撞：整台車被推出車道
         if (rel > 3) { // 機車被撞：立刻翻倒，騎士摔出去
           if (b.type === 'scooter' && (a.type !== 'scooter' || rel > 8)) E.knockScooter(b, bn.x, bn.z, rel, a.driver === 'player');
           if (a.type === 'scooter' && (b.type !== 'scooter' || rel > 8)) E.knockScooter(a, -bn.x, -bn.z, rel, b.driver === 'player');
         }
         if (rel > 7) {
           const byP = a.driver === 'player' || b.driver === 'player', dmg = (rel - 5) * 1.3;
-          E.damageVeh(a, dmg * (a.type === 'scooter' ? 1.5 : 1), b.driver === 'player');
-          E.damageVeh(b, dmg * (b.type === 'scooter' ? 1.5 : 1), a.driver === 'player');
+          E.damageVeh(a, dmg * (a.type === 'scooter' ? 1.5 : 1) * U.clamp(Math.sqrt(mb / ma), 0.35, 2.2), (b.tow || b).driver === 'player'); // 輕的那台傷得重
+          E.damageVeh(b, dmg * (b.type === 'scooter' ? 1.5 : 1) * U.clamp(Math.sqrt(ma / mb), 0.35, 2.2), (a.tow || a).driver === 'player');
           Sfx.crash(Sfx.vol(a.x, a.z) * Math.min(1, rel / 20));
           FX.part((a.x + b.x) / 2, 0.8, (a.z + b.z) / 2, 'spark', 8, 4);
           if (byP) {
@@ -962,6 +994,7 @@ function vehHitPeds(v) {
   }
 }
 E.damageVeh = function (v, d, byPlayer) {
+  if (v.tow) { if (!v.tow.removed) E.damageVeh(v.tow, d * 0.6, byPlayer); return; } // 撞到拖車：算在車頭上
   if (v.dead) return;
   v.hp -= d; if (byPlayer) v.blame = true;
   if (v.hp <= 0 && v.burn <= 0) {
@@ -979,11 +1012,13 @@ function explode(v) {
   if (v.rider) { v.g.remove(v.rider.g); MD.freeHuman(v.rider); v.rider = null; }
   v.lodCur = 0; v.g.geometry = MD.vehGeo(v.type, 0x232325, { wreck: true, cargo: v.gopt.cargo, box: v.gopt.box });
   if (v.glass) v.glass.visible = false; // 玻璃炸碎
+  if (v.trl && !v.trl.dead) { const t = v.trl; t.dead = true; t.speed = 0; t.wreckT = 0; t.lodCur = 0; t.g.geometry = MD.vehGeo('trailer', 0x232325, { wreck: true }); }
+  if (v.type === 'tanker') for (const o of [-2.6, 1.8]) FX.explosion(v.x + Math.sin(v.yaw) * o, v.z + Math.cos(v.yaw) * o); // 油罐車：整條罐子一起炸
   E.setDriver(v, null);
   if (v.lights) v.lights.forEach(l => { l.visible = false; });
   FX.explosion(v.x, v.z);
   // 機車油箱小，爆炸威力與範圍都比汽車小（不然一整排機車會連環爆）
-  const sm = v.type === 'scooter', R = sm ? 5 : 9, hd = sm ? 90 : 170, pd = sm ? 60 : 110, vd = sm ? 40 : 80;
+  const sm = v.type === 'scooter', K = v.type === 'tanker' ? 1.8 : v.spec.big ? 1.25 : 1, R = (sm ? 5 : 9) * K, hd = sm ? 90 : 170 * K, pd = sm ? 60 : 110 * K, vd = sm ? 40 : 80 * K; // 油罐車爆炸範圍大很多
   if (p.veh === v) { G.exitVehicle(true); G.hurtPlayer(500, null); }
   else if (!p.dead) { const d = U.dist(v.x, v.z, p.x, p.z); if (d < R) G.hurtPlayer((1 - d / R) * pd, null); }
   for (const n of G.npcs.slice()) {
@@ -1054,6 +1089,7 @@ function spawnPoliceCar() {
 }
 E.spawnPoliceCar = spawnPoliceCar;
 function updateVehicle(v, dt) {
+  if (v.tow) { trailerIdle(v, dt); return; } // 拖車：位置由車頭帶著走（towTrailer）
   if (v.fallen) { // 倒在地上：滑行、磨出火花，慢慢停下來
     const k = Math.min(1, dt * 4); v.slx -= v.slx * k * 0.6; v.slz -= v.slz * k * 0.6;
     v.x += v.slx * dt; v.z += v.slz * dt; const q = { x: v.x, z: v.z }; if (W.collide(q, 0.45)) { v.x = q.x; v.z = q.z; v.slx *= -0.2; v.slz *= -0.2; }
@@ -1072,13 +1108,226 @@ function updateVehicle(v, dt) {
   } else if (v.hp < v.spec.hp * 0.35 && Math.random() < dt * 6) FX.part(v.x + Math.sin(v.yaw) * 1.4, 1.0, v.z + Math.cos(v.yaw) * 1.4, 'smoke', 1, 0.4);
   if (v.driver === 'player') { const i = v.inp || ZERO; E.physDrive(v, i.thr, i.st, i.hb, dt); }
   else if (v.ai) { if (v.ai.police) policeDrive(v, dt); else laneDrive(v, dt); }
-  else if (Math.abs(v.speed) > 0.05) E.physDrive(v, 0, 0, true, dt);
+  else if (Math.abs(v.speed) > 0.05) { if (v.slideT > 0) v.slideT -= dt; E.physDrive(v, 0, 0, !(v.slideT > 0), dt); } // 被大車撞開的車：先滑一下
   else v.speed = 0;
   if (v.removed) return;
-  if (Math.abs(v.speed) > 0.4) vehHitPeds(v);
+  if (v.spec.big) bigHitPeds(v); else if (Math.abs(v.speed) > 0.4) vehHitPeds(v); // 大車很長：用整個車身判斷撞人、推人
   v.g.position.set(v.x, v.y, v.z); v.g.rotation.y = v.yaw;
+  if (v.spec.big) bigTick(v, dt);
   if (v.type === 'scooter') v.g.rotation.z = v.steer * Math.min(1, Math.abs(v.speed) / 10) * 0.32;
 }
+
+/* ================= 大型車：公車、砂石車、油罐車、聯結車 =================
+   參考點仍是車身中心（ai.s 也是中心沿路的位置，紅綠燈、平交道的判斷跟一般車一樣）。
+   轉彎：前軸對準車道上前方 fa 公尺的點，後軸被拖著走（所以有內輪差、轉彎半徑大），車身方向＝後軸指向前軸。
+   聯結車的拖車是另一台「車」（type 'trailer'，t.tow＝車頭），插銷掛在車頭的鞍座上，每格跟著車頭重算位置與角度。 */
+const bigRoad = (type, e) => type === 'bus' ? e.c <= 7 && e.w >= 6.4 : type === 'semi' ? (e.c <= 4 && e.w >= 8) || e.w >= 10 : (e.c <= 5 && e.w >= 7) || e.w >= 9; // 聯結車只走寬的大路
+function bigOffs(s) { // 沿車身排一串圓（撞牆、撞車用）
+  if (s.offs) return s.offs;
+  const n = Math.max(2, Math.ceil((s.len - s.r * 2) / (s.r * 1.2)) + 1), a = s.len / 2 - s.r * 0.9, o = [];
+  for (let k = 0; k < n; k++) o.push(-a + 2 * a * k / (n - 1));
+  return (s.offs = o);
+}
+function bigInit(v, o) {
+  v.parts = MD.bigDecor ? MD.bigDecor(v) : null; v.doorK = 0;
+  if (v.type === 'semi' && !o.noTrailer) { const t = E.spawnVehicle('trailer', v.x, v.z, v.yaw, { fuel: 1 }); t.tow = v; v.trl = t; }
+  bigPlace(v);
+}
+function bigPlace(v) { // 把前後軸、拖車擺直（剛生成、被傳送之後）
+  const s = v.spec, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+  if (s.ra !== undefined) { v.rx = v.x + fx * s.ra; v.rz = v.z + fz * s.ra; } v.fx = undefined;
+  const t = v.trl; if (!t) return;
+  const hx = v.x + fx * s.hitch, hz = v.z + fz * s.hitch, k = t.spec.king;
+  t.yaw = t.vdir = v.yaw; t.x = hx - fx * k; t.z = hz - fz * k; t.rx = hx - fx * (k - t.spec.ra); t.rz = hz - fz * (k - t.spec.ra); t.px = t.x; t.pz = t.z;
+  t.y = W.groundY(t.x, t.z); t.g.position.set(t.x, t.y, t.z); t.g.rotation.y = t.yaw;
+}
+/* 右轉要轉得開：進路口前先靠路中間，轉進去時車頭先切到內側車道（甚至壓過中線），後輪、拖車才不會壓上轉角的人行道。
+   左轉的內側是路口中間，空間夠，不必。聯結車拖車長，靠得更多、距離更長 */
+function bigOffAt(v, e, fromJ, toJ, right0, right1) {
+  const base = laneOff(v, e), Rr = v.trl ? 24 : 16, wIn = right1 ? Math.max(0, 1 - toJ / Rr) : 0, wOut = right0 ? Math.max(0, 1 - fromJ / Rr) : 0;
+  return base - Math.max(0, base - 0.2) * wIn - (base + (v.trl ? 1.5 : 0.8)) * wOut;
+}
+/* 前軸要對準的車道點：從車身中心沿路往前 fa 公尺（超過這段路就接到下一段） */
+function bigLanePt(v, ai, dOff) {
+  const s = ai.s + (ai.fwd ? v.spec.fa : -v.spec.fa), len = ai.e.len, n = ai.next, bus = ai.bus;
+  if (s >= 0 && s <= len) {
+    const from = ai.fwd ? s : len - s; let off = bigOffAt(v, ai.e, from, len - from, ai.cameR, n && n.right) + dOff;
+    if (bus && bus.k > 0) off += (bus.off - off) * bus.k; // 公車進站：往路邊靠
+    return W.edgePt(ai.e, s, off * (ai.fwd ? 1 : -1));
+  }
+  if (!n) return W.edgePt(ai.e, U.clamp(s, 0, len), (ai.off + dOff) * (ai.fwd ? 1 : -1));
+  const over = Math.min(s > len ? s - len : -s, n.e.len), off = bigOffAt(v, n.e, over, n.e.len - over, n.right, false) + dOff;
+  return W.edgePt(n.e, n.fwd ? over : n.e.len - over, off * (n.fwd ? 1 : -1));
+}
+/* 前軸往車道點靠過去，後軸被拖著走 */
+function bigFollow(v, q, k, dt) {
+  const s = v.spec, wb = s.fa - s.ra, fx0 = Math.sin(v.yaw), fz0 = Math.cos(v.yaw);
+  if (v.fx === undefined || v.rx === undefined || Math.abs(Math.hypot(v.fx - v.rx, v.fz - v.rz) - wb) > 1.5 || Math.hypot(q.x - v.fx, q.z - v.fz) > 8) { v.fx = v.x + fx0 * s.fa; v.fz = v.z + fz0 * s.fa; v.rx = v.x + fx0 * s.ra; v.rz = v.z + fz0 * s.ra; }
+  v.fx += (q.x - v.fx) * k; v.fz += (q.z - v.fz) * k;
+  let dx = v.fx - v.rx, dz = v.fz - v.rz; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+  v.rx = v.fx - dx * wb; v.rz = v.fz - dz * wb;
+  const yaw = Math.atan2(dx, dz), om = dt > 0 ? U.angDiff(v.yaw, yaw) / dt : 0;
+  v.steer = U.lerp(v.steer, U.clamp(-Math.atan2(wb * om, Math.max(2, v.speed)) / 0.45, -1, 1), Math.min(1, 5 * dt)); // 前輪轉角（畫輪胎用）
+  v.yaw = yaw; v.vdir = yaw; v.x = v.rx - dx * s.ra; v.z = v.rz - dz * s.ra; v.y = W.groundY(v.x, v.z);
+}
+/* 拖車：插銷掛在車頭鞍座上，拖車後軸被拉著走；折角有上限；玩家開的時候拖車也會被牆、柱子擋住 */
+function towTrailer(h, dt) {
+  const t = h.trl, s = h.spec, ts = t.spec, Lt = ts.king - ts.ra, hfx = Math.sin(h.yaw), hfz = Math.cos(h.yaw);
+  const hx = h.x + hfx * s.hitch, hz = h.z + hfz * s.hitch;
+  if (t.px !== undefined) { t.rx += t.x - t.px; t.rz += t.z - t.pz; } // 被別台車撞開：後軸跟著移
+  let dx = hx - t.rx, dz = hz - t.rz; const L = Math.hypot(dx, dz);
+  if (!(L > 0.5) || Math.abs(L - Lt) > 3) { bigPlace(h); return; } // 被傳送了：重新擺直
+  dx /= L; dz /= L;
+  let ang = U.angDiff(h.yaw, Math.atan2(dx, dz)); const lim = 1.35;
+  if (Math.abs(ang) > lim) { ang = Math.sign(ang) * lim; dx = Math.sin(h.yaw + ang); dz = Math.cos(h.yaw + ang); }
+  t.rx = hx - dx * Lt; t.rz = hz - dz * Lt;
+  if (h.driver === 'player' || !h.ai) {
+    let px = 0, pz = 0, hit = false;
+    for (const o of bigOffs(ts)) { const q = { x: hx - dx * (ts.king - o), z: hz - dz * (ts.king - o) }, x0 = q.x, z0 = q.z; if (W.collide(q, ts.r * 0.95)) { const w = U.clamp((ts.king - o) / Lt, 0, 1.3); px += (q.x - x0) * w; pz += (q.z - z0) * w; hit = true; } }
+    if (hit) {
+      t.rx += px; t.rz += pz; dx = hx - t.rx; dz = hz - t.rz; const L2 = Math.hypot(dx, dz) || 1; dx /= L2; dz /= L2; t.rx = hx - dx * Lt; t.rz = hz - dz * Lt;
+      const sp = Math.abs(h.speed); if (sp > 6 && !(t.hitT > G.t)) { t.hitT = G.t + 0.5; E.damageVeh(h, (sp - 5) * 0.6, false); Sfx.crash(Sfx.vol(t.x, t.z) * 0.7); FX.part(t.x, 1, t.z, 'spark', 5, 3); if (h.driver === 'player') G.shake = Math.max(G.shake, 0.45); }
+      h.speed *= 1 - Math.min(0.5, dt * 2.5);
+    }
+  }
+  t.yaw = t.vdir = Math.atan2(dx, dz); t.x = hx - dx * ts.king; t.z = hz - dz * ts.king; t.y = W.groundY(t.x, t.z); t.speed = h.speed * Math.cos(ang); t.steer = 0;
+  t.px = t.x; t.pz = t.z; t.blame = h.blame;
+  t.g.position.set(t.x, t.y, t.z); t.g.rotation.y = t.yaw;
+  bigHitPeds(t);
+}
+function trailerIdle(t, dt) {
+  if (t.tow.removed) { t.tow = null; return; }
+  if (t.dead) { t.wreckT += dt; if (Math.random() < dt * 2) FX.part(t.x, 2.5, t.z, 'smoke', 1, 0.5); }
+}
+/* 每格：拖車、公車車門與跪姿、停車時的洩氣聲 */
+function bigTick(v, dt) {
+  if (v.trl) { if (v.trl.removed) v.trl = null; else towTrailer(v, dt); }
+  if (v.type === 'bus') { v.g.rotation.z = 0.02 * (v.doorK || 0); if (v.parts) MD.bigPose(v, v.g.visible && !v.lodCur && !v.dead); } // 停站時車身往路邊微微傾斜
+  const sp = Math.abs(v.speed);
+  if (sp > 4) v.brkArm = true; else if (sp < 0.2 && v.brkArm) { v.brkArm = false; if (Sfx.airBrake) Sfx.airBrake(Sfx.vol(v.x, v.z)); } // 煞車停住時「嘶——」
+}
+/* 大車撞人：整個車身都算；車頭撞到（或開很快）會把人撞飛，慢慢擦過只是推開。停著的大車也會擋住人 */
+function bigHitPeds(v) {
+  const sp = Math.abs(v.speed), p = G.player, own = v.tow || v, byP = own.driver === 'player';
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), hl = v.spec.len / 2 + 0.3, hw = v.spec.wid / 2 + 0.3, R2 = (hl + 1) * (hl + 1), dir = Math.sign(v.speed) || 1;
+  for (const n of G.npcs) {
+    if (n.air || n.hp <= 0 || n.indoor) continue;
+    const dx = n.x - v.x, dz = n.z - v.z; if (dx * dx + dz * dz > R2) continue;
+    const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx; if (Math.abs(lz) > hl || Math.abs(lx) > hw) continue;
+    if (n.y > v.y + MD.carTop(v.type, lz) - 0.35) continue;
+    const front = dir > 0 ? lz > hl - 1.6 : lz < -hl + 1.6;
+    if (sp > 2.5 && n.type !== 'giver' && (front || sp > 6)) {
+      const sd = lx >= 0 ? 1 : -1;
+      n.vx = fx * dir * (sp * 1.05 + 2) - fz * sd * 2.2; n.vz = fz * dir * (sp * 1.05 + 2) + fx * sd * 2.2; n.vy = 3.5 + sp * 0.22; n.air = true; n.y += 0.05;
+      E.hurtNPC(n, 25 + sp * 7, byP ? 'player' : null, 'car'); Sfx.punch(Sfx.vol(n.x, n.z) * 1.5); if (byP) G.shake = Math.max(G.shake, 0.3);
+    } else pushOut(n, 0.3, v);
+  }
+  if (p.veh || p.dead || p.climb || byP || p.onVeh === v) return;
+  const dx = p.x - v.x, dz = p.z - v.z; if (dx * dx + dz * dz > R2) return;
+  const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
+  if (Math.abs(lz) >= hl || Math.abs(lx) >= hw || p.y >= v.y + MD.carTop(v.type, lz) - 0.35) return; // 站在車上的人不算
+  const front = dir > 0 ? lz > hl - 1.6 : lz < -hl + 1.6;
+  if (sp > 3 && (front || sp > 7) && G.t - (p.hitT || -9) > 0.8) { p.hitT = G.t; Sfx.punch(1); if (G.throwPlayer) G.throwPlayer(fx * dir, fz * dir, sp * 1.4); else G.hurtPlayer(sp * 4, null); }
+  else if (pushOut(p, 0.4, v)) W.collide(p, 0.4);
+}
+/* 被大車撞到的汽車：離開車道被推出去，駕駛下車 */
+function knockCar(c, nx, nz, sp, src) {
+  if (c.type === 'scooter' || c.dead || c.tow || c.driver === 'player' || c.mission || c.spec.big || c.inc) return;
+  if (c.ai) { if (c.ai.police) return; c.ai = null; c.cleanup = true; crashDriver(c, (src.tow || src).driver === 'player'); }
+  c.vdir = Math.atan2(nx, nz); c.speed = Math.min(16, sp * 1.05 + 1.5); c.slideT = 0.7; c.yaw += (Math.random() - 0.5) * 0.5; // 先滑出去一小段才開始減速
+}
+function crashDriver(c, byP) {
+  let look = null;
+  if (typeof c.drvKind === 'number') { const d = MD.DRV[c.drvKind % 5]; look = Object.assign(E.randLook(), { female: false, face: 0, shirt: d[0], hair: d[1], skin: MD.SKIN[c.drvKind % 4], hairStyle: 'short', top: 'tee', bottom: 'pants', hat: null, logo: null, mask: false, glasses: 'sun' }); }
+  c.drvKind = undefined;
+  const ps = U.pick(PERSONAS), side = c.spec.wid / 2 + 0.9, x = c.x + Math.cos(c.yaw) * side, z = c.z - Math.sin(c.yaw) * side;
+  const n = E.spawnNPC({ type: 'civ', persona: ps, name: '駕駛', look: look || E.randLook(), x, z, temp: true, state: 'flee', fleeT: 6, fx: c.x, fz: c.z, trait: U.pick(TRAITS[ps.id] || ['chill']) });
+  W.collide(n, 0.35); E.say(n, U.pick(['我的車！！', '大車了不起喔！', '你怎麼開車的啦！', '夭壽喔，撞成這樣……']), 3);
+  if (byP && ps.react === 'fight' && Math.random() < 0.5) { n.state = 'fight'; n.aggr = true; }
+}
+/* 路口：出口那段路上有停著的車、空間不夠整台車開過去，就停在停止線前，不要卡在路口中間 */
+function exitClear(v, ai) {
+  const n = ai.next, need = v.spec.len + (v.trl ? v.trl.spec.len : 0) + 3;
+  for (const o of G.vehicles) { const oa = o.ai; if (o === v || !oa || oa.e !== n.e || oa.fwd !== n.fwd || o.type === 'scooter') continue; const d = n.fwd ? oa.s : n.e.len - oa.s; if (d < need && o.speed < 3) return false; }
+  return true;
+}
+function bigHold(v, ai, J, rem, tgt, dt) {
+  if ((J.e || []).length >= 3 && ai.next.e !== ai.e) {
+    const ds = rem - (J.r + 4.4) - v.spec.len / 2;
+    if (ds > -0.5 && ds < 6 + v.speed * 1.6 && !exitClear(v, ai)) { tgt = ds < 1.5 ? 0 : Math.min(tgt, ds * 0.6); ai.stuck = 0; ai.holdJ = true; } else ai.holdJ = false;
+  }
+  if (v.type === 'bus') tgt = busStop(v, ai, tgt, dt);
+  return tgt;
+}
+/* 公車站牌：每個站牌對到最近的那段路、在路的哪一邊（右側行駛，順向時停右邊的站） */
+let STOPS = null;
+function stopsOn(e) {
+  if (!STOPS) {
+    STOPS = new Map();
+    for (const b of W.busStops) {
+      const ne = W.nearestEdge(b.x, b.z, 14, o => o.c <= 7); if (!ne) continue;
+      const pt = W.edgePt(ne.e, ne.s, 0), side = ((b.x - pt.x) * -pt.dz + (b.z - pt.z) * pt.dx) >= 0 ? 1 : -1;
+      let a = STOPS.get(ne.e.id); if (!a) STOPS.set(ne.e.id, a = []); a.push({ s: ne.s, side, b });
+    }
+  }
+  return STOPS.get(e.id) || [];
+}
+E.busStopsOn = stopsOn;
+/* 公車：看到前方站牌就減速、靠右、讓前門對準站牌停下；開門 6～9 秒讓人上下車，關門後再開回車道 */
+function busStop(v, ai, tgt, dt) {
+  const B = ai.bus || (ai.bus = { k: 0, dwell: 0, last: null, out: 0, off: 0 });
+  if (B.dwell > 0) {
+    B.dwell -= dt;
+    if (B.dwell < 1.6 && B.door && (B.wait || 0) < 7 && G.npcs.some(n => n.boardBus === v && U.dist(n.x, n.z, B.door.x, B.door.z) < 12)) { B.dwell = 1.6; B.wait = (B.wait || 0) + dt; } // 還有人走過來要上車：門再等一下
+    v.doorK = B.dwell > 1.4 ? Math.min(1, v.doorK + dt * 1.2) : Math.max(0, v.doorK - dt * 1.2);
+    busPax(v, B, dt);
+    if (B.dwell <= 0) { B.dwell = 0; B.out = 28; v.doorK = 0; for (const n of G.npcs) if (n.boardBus === v) n.boardBus = null; }
+    return 0;
+  }
+  if (v.doorK > 0) v.doorK = Math.max(0, v.doorK - dt * 1.2);
+  if (B.out > 0) { B.out -= v.speed * dt; B.k = Math.max(0, B.out / 28); } else B.k = 0;
+  let best = null, bd = 1e9; const side = ai.fwd ? 1 : -1;
+  for (const st of stopsOn(ai.e)) { if (st.side !== side || st.b === B.last) continue; const d = (ai.fwd ? st.s - ai.s : ai.s - st.s) - v.spec.door; if (d > -1.5 && d < bd) { bd = d; best = st; } }
+  if (best && bd < 55) {
+    B.off = Math.max(laneOff(v, ai.e), ai.e.w / 2 - 1.45); B.k = Math.max(B.k, U.clamp(1 - (bd - 4) / 30, 0, 1)); B.next = best;
+    tgt = Math.min(tgt, Math.sqrt(2 * 1.0 * Math.max(0, bd)) + 0.25);
+    if (bd < 0.8 && v.speed < 0.7) { B.dwell = U.rand(6, 9); B.wait = 0; B.last = best.b; B.k = 1; B.at = best; B.stops = (B.stops || 0) + 1; busArrive(v, B); }
+  } else B.next = null;
+  return tgt;
+}
+function busDoor(v, out) { const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); return { x: v.x + fx * v.spec.door - fz * (v.spec.wid / 2 + out), z: v.z + fz * v.spec.door + fx * (v.spec.wid / 2 + out), rx: -fz, rz: fx }; } // 前門（右側）
+function busArrive(v, B) {
+  B.alight = []; B.door = null; const p = G.player; if (U.dist(v.x, v.z, p.x, p.z) > 75) return; // 玩家附近才做上下車的人
+  const door = B.door = busDoor(v, 0.45); let k = 0;
+  for (const n of G.npcs) { // 上車：站牌附近在走路的人走到車門
+    if (k >= 2) break;
+    if (n.type !== 'civ' || n.state !== 'walk' || n.leader || n.group || n.mission || n.inc || n.indoor || n.temp || n.report || n.boardBus) continue;
+    if (U.dist(n.x, n.z, door.x, door.z) > 14 || Math.random() < 0.35) continue;
+    n.state = 'return'; n.rt = { x: door.x, z: door.z }; n.rtT = 0; n.boardBus = v; k++;
+  }
+  const m = U.randi(0, 2); for (let i = 0; i < m; i++) B.alight.push(1.3 + i * 1.4); // 下車：0～2 個人
+}
+function busPax(v, B, dt) {
+  if (!B.door) return;
+  if (B.alight.length && v.doorK > 0.85) { B.alight[0] -= dt; if (B.alight[0] <= 0) { B.alight.shift(); const d = busDoor(v, -0.35), n = mkCiv({ x: d.x, z: d.z, state: 'return', yaw: Math.atan2(d.rx, d.rz) }); n.y = W.groundY(n.x, n.z); n.rt = { x: d.x + d.rx * 3 + Math.sin(v.yaw) * U.rand(-3, 3), z: d.z + d.rz * 3 + Math.cos(v.yaw) * U.rand(-3, 3) }; n.rtT = 0; } }
+  if (v.doorK > 0.6) { const gone = G.npcs.filter(n => n.boardBus === v && U.dist(n.x, n.z, B.door.x, B.door.z) < 1.4); for (const n of gone) E.removeNPC(n); B.boarded = (B.boarded || 0) + gone.length; }
+}
+/* 路邊停車位：大馬路（四線道以上）邊、前後有空間的少數車位停大貨車 */
+function parkBig(s) {
+  if (W.hash(Math.round(s.x * 7) + 13, Math.round(s.z * 7) - 5) > 0.1) return false;
+  const ne = W.nearestEdge(s.x, s.z, 9); if (!ne || ne.e.c > 5 || ne.e.w < 12) return false;
+  for (const o of PARK) if (o !== s && Math.abs(o.x - s.x) < 11 && Math.abs(o.z - s.z) < 11) return false;
+  const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw); for (const k of [-4, 4]) if (W.hitsSolid(s.x + fx * k, s.z + fz * k, 1.25)) return false;
+  return U.pick(['dump', 'dump', 'tanker', 'semi']);
+}
+/* 上車按鍵 F 的距離：大車量到車身（駕駛座不必剛好在旁邊）；拖車上不了，要走到車頭 */
+E.reachDist = function (v, x, z) {
+  if (!v.spec.big) return U.dist(v.x, v.z, x, z) - (v.type === 'scooter' ? 0 : 0.8);
+  if (v.tow) return 1e9;
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), dx = x - v.x, dz = z - v.z, lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
+  return Math.hypot(Math.max(0, Math.abs(lx) - v.spec.wid / 2), Math.max(0, Math.abs(lz) - v.spec.len / 2)) + 1.0;
+};
+E.bigPlace = bigPlace;
 
 /* ================= 警察系統 ================= */
 E.clearWanted = function () { const p = G.player; p.wanted = 0; p.heat = 0; p.evadeT = 0; p.seen = false; p.lastSeen = null; E.dispatched = false; };
@@ -1183,8 +1432,10 @@ function parkTick(max) {
       if (s.v.removed || !untouched(s.v)) { s.v = null; s.gone = true; continue; } // 被開走、撞爛的就不再補
       if (d > R + 60 && !s.v.g.visible) { E.removeVeh(s.v); s.v = null; }
     } else if (!s.gone && d < R && made < max) {
-      if (G.vehicles.some(o => Math.abs(o.x - s.x) < (s.car ? 4 : 0.8) && Math.abs(o.z - s.z) < (s.car ? 4 : 0.8))) continue;
-      const v = E.spawnVehicle(s.car ? PARKT[Math.floor(W.hash(Math.round(s.x * 3), Math.round(s.z * 3)) * PARKT.length)] : 'scooter', s.x, s.z, s.yaw);
+      if (s.car && s.big === undefined) s.big = parkBig(s); // 少數夠寬的大馬路邊停的是大貨車
+      const cl = s.big ? 7 : s.car ? 4 : 0.8;
+      if (G.vehicles.some(o => Math.abs(o.x - s.x) < cl && Math.abs(o.z - s.z) < cl)) continue;
+      const v = E.spawnVehicle(s.big || (s.car ? PARKT[Math.floor(W.hash(Math.round(s.x * 3), Math.round(s.z * 3)) * PARKT.length)] : 'scooter'), s.x, s.z, s.yaw, { noTrailer: true });
       v.home0 = { x: v.x, z: v.z }; v.parked = true; s.v = v; made++;
     }
   }
@@ -1272,7 +1523,7 @@ E.update = function (dt) {
     if (vis) { MD.setLOD(n.h, d2 < HI2 ? 1 : d2 > LO2 ? 0 : n.h.lod); const sh = d2 < 1100; if (n.h.shOn !== sh) { n.h.shOn = sh; n.h.g.traverse(o => { if (o.isMesh) o.castShadow = sh; }); } } // 靠近才換成高精細模型；33 公尺外不投影
   }
   for (const v of V) {
-    const dx = v.x - p.x, dz = v.z - p.z, d2 = dx * dx + dz * dz, vis = d2 < ((v.ai || v.driver) ? 25600 : v.type === 'scooter' ? 8100 : 14400); v.g.visible = vis; // 停著的車近一點才畫
+    const dx = v.x - p.x, dz = v.z - p.z, d2 = dx * dx + dz * dz, vis = d2 < (((v.tow || v).ai || (v.tow || v).driver) ? 25600 : v.type === 'scooter' ? 8100 : 14400); v.g.visible = vis; // 停著的車近一點才畫
     if (v.rider) { const rv = vis && d2 < 12100; v.rider.g.visible = rv; if (rv && PP) PP.want(v.rider, d2 + 200, null); if (rv) { MD.setLOD(v.rider, d2 < HI2 ? 1 : d2 > LO2 ? 0 : v.rider.lod); const sh = d2 < 1100; if (v.rider.shOn !== sh) { v.rider.shOn = sh; v.rider.g.traverse(o => { if (o.isMesh) o.castShadow = sh; }); } } }
     if (vis && !v.dead) { // 遠處換簡化車殼、收起玻璃與駕駛、不投影
       const lod = (v.lodCur ? d2 > 2500 : d2 > 3600) ? 1 : 0;

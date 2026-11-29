@@ -178,6 +178,7 @@ G.attack = attack;
 
 /* ---------- 車輛 ---------- */
 function enterVehicle(v) {
+  if (v.tow) v = v.tow; // 拖車：上的是車頭
   if (v.dead || P.veh) return;
   if (v.ai) {
     if (v.ai.police) { G.crime(4, v.x, v.z, { alarm: true }); const c = E.spawnCop(v.x - Math.cos(v.yaw) * 1.9, v.z + Math.sin(v.yaw) * 1.9, false); W.collide(c, 0.35); }
@@ -588,7 +589,7 @@ function updateCamera(dt) {
   if (Input.mdx || Input.mdy || ax || ay) cam.idle = 0; else cam.idle += dt;
   const v = P.veh; let td, tx = P.x, ty, tz = P.z;
   if (v) {
-    td = v.type === 'scooter' ? 6.5 : 9; ty = P.y + 1.7;
+    td = v.spec.cam ? v.spec.cam + (v.trl ? 6 : 0) : v.type === 'scooter' ? 6.5 : 9; ty = P.y + (v.spec.camY || 1.7); // 大車：鏡頭拉遠拉高（聯結車要看得到拖車）
     if (cam.idle > 1.2 && Math.abs(v.speed) > 2) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); }
   } else {
     const gun = !WEAPONS[P.cur].melee; td = gun && Input.mb[2] ? 3 : P.room ? 2.7 : 5; ty = P.y + 1.65;

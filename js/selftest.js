@@ -310,6 +310,89 @@ window.SelfTest = function () {
     } finally { TR.riding = null; p.ticket = null; for (const t of TR.trains) if (t.mode === 'hold') { t.mode = 'run'; t.holdT = 0; } }
   }
 
+  // 16. 大型車：公車、砂石車、油罐車、聯結車
+  { const MD = G.models, NT = E.N_TRAFFIC, NC = E.N_CIV;
+    const aiOn = (type, e, fwd, s, cruise) => { const off = Math.max(1.4, Math.min(e.w / 4, 3.4)), q = W.edgePt(e, s, off * (fwd ? 1 : -1)), v = E.spawnVehicle(type, q.x, q.z, Math.atan2(q.dx * (fwd ? 1 : -1), q.dz * (fwd ? 1 : -1)), { fuel: 1 }); v.ai = { e, fwd, s, off, cruise: cruise || 9, next: null, stuck: 0, mode: 'lane' }; E.bigPlace(v); return v; };
+    try {
+    // 車流裡大約一成是大車
+    fresh(); G.clock = 15; T.tp(ST.x, ST.z, ST.yaw); let nAll = 0, nBig = 0; const kinds = {};
+    for (let k = 0; k < 6; k++) { G.sim(5); for (const v of G.vehicles) if (v.ai && !v.ai.police) { nAll++; if (v.spec.big) { nBig++; kinds[v.spec.name] = 1; } } }
+    ok('車流裡大約一成是大型車（公車、砂石車、油罐車、聯結車）', nBig / nAll > 0.04 && nBig / nAll < 0.22, Math.round(nBig / nAll * 100) + '%（' + Object.keys(kinds).join('、') + '）');
+    // 模型：近看細緻、遠處簡化；聯結車自動掛拖車
+    const vc = {}; let lodOK = true; for (const t of ['bus', 'dump', 'tanker', 'semi', 'trailer']) { const o = {}, c = MD.bigPaint(t, o), hi = MD.vehGeo(t, c, o).attributes.position.count, lo = MD.vehGeo(t, c, Object.assign({ lod: 1 }, o)).attributes.position.count; vc[t] = hi; if (lo > hi * 0.4) lodOK = false; }
+    const sv = E.spawnVehicle('semi', ST.x, ST.z, 0, { fuel: 1 }), hooked = !!sv.trl && sv.trl.tow === sv; E.removeVeh(sv);
+    ok('大車模型細緻（遠處換簡化版），聯結車自動掛上貨櫃拖車', vc.bus > 30000 && vc.dump > 12000 && vc.tanker > 12000 && vc.semi > 12000 && vc.trailer > 8000 && lodOK && hooked && sv.trl === null, Object.keys(vc).map(k => k + ' ' + Math.round(vc[k] / 1000) + 'k').join('、') + ' 頂點');
+    // 聯結車在真實路口右轉：拖車跟著折、轉完拉直，插銷一直掛在鞍座上
+    let pick = null;
+    for (const e of W.edges) { if (e.c > 5 || e.w < 8.5 || e.o || e.len < 70) continue; const J = W.junctions[e.b]; if (!J.e || J.e.length < 3 || U.dist(J.x, J.z, ST.x, ST.z) > 3500) continue; const a = W.edgePt(e, e.len - 1, 0);
+      for (const id of J.e) { const o = W.edges[id]; if (o === e || o.c > 5 || o.w < 8.5 || o.len < 50) continue; const fwd = o.a === e.b; if ((o.o === 1 && !fwd) || (o.o === -1 && fwd)) continue; const p0 = W.edgePt(o, fwd ? 2 : o.len - 2, 0), dx = p0.dx * (fwd ? 1 : -1), dz = p0.dz * (fwd ? 1 : -1); if (dz * a.dx - dx * a.dz > 0.7 && Math.abs(dx * a.dx + dz * a.dz) < 0.6) { pick = { e, o, fwd, J }; break; } }
+      if (pick) break; }
+    if (pick) {
+      const J = pick.J, sig0 = J.sig; fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; T.tp(J.x + 40, J.z - 60); clearAround(J.x, J.z, 200); J.sig = false;
+      const v = aiOn('semi', pick.e, true, pick.e.len - 50); let amax = 0, gap = 0;
+      for (let t = 0; t < 20; t += 0.25) { if (v.ai.e === pick.e) v.ai.next = { e: pick.o, fwd: pick.fwd, turn: true, right: true }; G.sim(0.25); amax = Math.max(amax, Math.abs(U.angDiff(v.yaw, v.trl.yaw))); const hx = v.x + Math.sin(v.yaw) * v.spec.hitch, hz = v.z + Math.cos(v.yaw) * v.spec.hitch, t2 = v.trl, kx = t2.x + Math.sin(t2.yaw) * t2.spec.king, kz = t2.z + Math.cos(t2.yaw) * t2.spec.king; gap = Math.max(gap, U.dist(hx, hz, kx, kz)); }
+      const aEnd = Math.abs(U.angDiff(v.yaw, v.trl.yaw)); J.sig = sig0;
+      ok('聯結車在路口右轉：拖車跟著折過去、轉完拉直，一直掛在車頭上', v.ai.e === pick.o && amax > 0.4 && aEnd < 0.12 && gap < 0.05, '最大折角 ' + Math.round(amax * 57.3) + '°、轉完 ' + Math.round(aEnd * 57.3) + '°');
+      // 前面路口的出口被停住的車擋住：大車停在停止線前，不開進去卡住路口；車子開走後才走
+      E.removeVeh(v); clearAround(J.x, J.z, 200); J.sig = false;
+      const blk = aiOn('sedan', pick.o, pick.fwd, pick.fwd ? 6 : pick.o.len - 6, 0.01), dv = aiOn('dump', pick.e, true, pick.e.len - 45); dv.ai.next = { e: pick.o, fwd: pick.fwd, turn: true, right: true }; G.sim(14);
+      const ds = (pick.e.len - dv.ai.s) - (J.r + 4.4) - dv.spec.len / 2, waited = dv.ai.e === pick.e && ds > -0.6 && dv.speed < 0.5;
+      E.removeVeh(blk); for (let t = 0; t < 30 && dv.ai.e === pick.e; t++) { dv.ai.next = { e: pick.o, fwd: pick.fwd, turn: true, right: true }; G.sim(0.5); }
+      ok('前面路口出口塞住時，大車停在停止線前不開進路口，路通了才走', waited && dv.ai.e === pick.o, '停在線前 ' + ds.toFixed(1) + ' m');
+      E.removeVeh(dv); J.sig = sig0;
+    } else { ok('聯結車在路口右轉：拖車跟著折過去、轉完拉直，一直掛在車頭上', false, '找不到測試路口'); ok('前面路口出口塞住時，大車停在停止線前不開進路口，路通了才走', false, '找不到測試路口'); }
+    // 公車沿路開，到站牌前靠右停、前門對準站牌、開門讓人上下車、關門再開走
+    let bp = null; for (const e of W.edges) { if (e.c > 5 || e.w < 8 || e.len < 120 || e.o) continue; for (const st of E.busStopsOn(e)) if (st.side === 1 && st.s > 70 && st.s < e.len - 15 && U.dist(st.b.x, st.b.z, ST.x, ST.z) < 2500) { bp = { e, st }; break; } if (bp) break; }
+    if (bp) {
+      fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; const sp = W.edgePt(bp.e, bp.st.s, 0); T.tp(bp.st.b.x + sp.dx * 25 - sp.dz * 3, bp.st.b.z + sp.dz * 25 + sp.dx * 3); clearAround(sp.x, sp.z, 150);
+      const bus = aiOn('bus', bp.e, true, bp.st.s - 60, 10); let dmax = 0, lat = 0, door = 1e9, tStop = -1, tGo = -1;
+      for (let t = 0; t < 45 && tGo < 0; t += 0.25) { G.sim(0.25); const B = bus.ai.bus || {}; if (B.dwell > 0 && tStop < 0) tStop = t; if (tStop >= 0 && !(B.dwell > 0) && bus.speed > 2 && !bus.doorK) tGo = t; if ((bus.doorK || 0) > dmax) { dmax = bus.doorK; const q = W.edgePt(bp.e, bus.ai.s, 0); lat = (bus.x - q.x) * -q.dz + (bus.z - q.z) * q.dx; door = Math.abs(bus.ai.s + bus.spec.door - bp.st.s); } }
+      const B = bus.ai.bus || {}; ok('公車沿路開到站牌（' + bp.st.b.name + '）：靠右停、前門對準站牌、開門再關門開走', B.stops >= 1 && dmax > 0.9 && lat > bus.ai.off + 0.3 && door < 1.5 && tGo > 0, '靠右 ' + lat.toFixed(1) + ' m、前門離站牌 ' + door.toFixed(1) + ' m、' + tStop + ' 秒到站、' + tGo + ' 秒開走');
+      E.removeVeh(bus);
+    } else ok('公車沿路開到站牌：靠右停、前門對準站牌、開門再關門開走', false, '找不到測試站牌');
+    // 玩家開大車：起步慢、煞車距離長、轉彎半徑大、鏡頭拉遠
+    let road = null; for (const e of W.edges) { if (e.c > 4 || e.len < 260 || e.o) continue; const a0 = W.edgePt(e, 0, 0), a1 = W.edgePt(e, e.len, 0); if (U.dist(a0.x, a0.z, a1.x, a1.z) > e.len * 0.985 && U.dist(a0.x, a0.z, ST.x, ST.z) < 2500) { road = e; break; } }
+    const feel = type => {
+      fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; const q = W.edgePt(road, 30, 0), yaw = Math.atan2(q.dx, q.dz); T.tp(q.x, q.z); clearAround(q.x, q.z, 300); // 從路中間出發、往左轉，量迴轉半徑時才不會撞到路邊
+      const v = E.spawnVehicle(type, q.x, q.z, yaw, { fuel: 1 }); T.place(v, q.x, q.z, yaw); if (v.spec.big) E.bigPlace(v); p.x = v.x + Math.cos(yaw) * 2.4; p.z = v.z - Math.sin(yaw) * 2.4; T.tap('KeyF'); const inV = p.veh === v; G.god = true;
+      let t = 0; Input.keys.KeyW = true; while (v.speed < 13.9 && t < 30) { G.sim(1 / 30); t += 1 / 30; } Input.keys.KeyW = false; const t50 = t, cam = G.cam.dist;
+      const x0 = v.x, z0 = v.z; Input.keys.KeyS = true; t = 0; while (v.speed > 0.3 && t < 15) { G.sim(1 / 30); t += 1 / 30; } Input.keys.KeyS = false; const brk = U.dist(x0, z0, v.x, v.z);
+      Input.keys.KeyW = true; t = 0; while (v.speed < 3.3 && t < 8) { G.sim(1 / 30); t += 1 / 30; } Input.keys.KeyW = false; Input.keys.KeyA = true; G.sim(1.2); const pts = []; for (let i = 0; i < 12; i++) { G.sim(0.25); if (v.speed < 3) { Input.keys.KeyW = true; G.sim(0.1); Input.keys.KeyW = false; } pts.push([v.x, v.z]); } Input.keys.KeyA = false;
+      const A2 = pts[0], B2 = pts[5], C2 = pts[10], area = Math.abs((B2[0] - A2[0]) * (C2[1] - A2[1]) - (C2[0] - A2[0]) * (B2[1] - A2[1])) / 2, R = U.dist(B2[0], B2[1], C2[0], C2[1]) * U.dist(A2[0], A2[1], C2[0], C2[1]) * U.dist(A2[0], A2[1], B2[0], B2[1]) / (4 * area);
+      G.exitVehicle(true); const out2 = { inV, t50, brk, R, cam, trl: v.trl ? Math.abs(U.angDiff(v.yaw, v.trl.yaw)) : 0, exitOK: !W.blocked(p.x, p.z, 0.38) }; E.removeVeh(v); return out2;
+    };
+    const fc = feel('sedan'), fs = feel('semi'), fb = feel('bus');
+    ok('玩家可以開大車（F），起步慢、煞車距離長、轉彎半徑大，聯結車的拖車跟著轉、鏡頭拉遠', fs.inV && fb.inV && fs.exitOK && fs.t50 > fc.t50 * 3 && fs.brk > fc.brk * 2 && fs.R > fc.R * 2.2 && fb.t50 > fc.t50 * 3 && fs.trl > 0.2 && fs.cam > 15,
+      '0→50 公里：轎車 ' + fc.t50.toFixed(1) + ' 秒、聯結車 ' + fs.t50.toFixed(1) + '、公車 ' + fb.t50.toFixed(1) + '；煞停 ' + fc.brk.toFixed(1) + '／' + fs.brk.toFixed(1) + ' m；迴轉半徑 ' + fc.R.toFixed(1) + '／' + fs.R.toFixed(1) + ' m');
+    // 撞擊有份量：轎車撞停著的公車會被擋死；砂石車撞車流裡的轎車會把它推出車道、駕駛下車
+    fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; { const q0 = W.edgePt(road, 100, 0); T.tp(q0.x, q0.z); clearAround(q0.x, q0.z, 300); } G.god = true;
+    const off = Math.max(1.4, Math.min(road.w / 4, 3.4)), bus2 = aiOn('bus', road, true, 140, 0.01); G.sim(0.2);
+    let q = W.edgePt(road, 100, off), yaw = Math.atan2(q.dx, q.dz); const car = E.spawnVehicle('sedan', q.x, q.z, yaw, { fuel: 1 }); T.place(car, q.x, q.z, yaw); p.x = car.x + Math.cos(yaw) * 2.4; p.z = car.z - Math.sin(yaw) * 2.4; T.tap('KeyF');
+    const bx = bus2.x, bz = bus2.z, ch0 = car.hp; Input.keys.KeyW = true; let t = 0, v0 = 0; while (t < 8 && U.dist(car.x, car.z, bus2.x, bus2.z) > 8.4) { v0 = car.speed; G.sim(1 / 30); t += 1 / 30; } Input.keys.KeyW = false; G.sim(0.3);
+    const carStop = car.speed < v0 * 0.3, busMove = U.dist(bx, bz, bus2.x, bus2.z), carDmg = ch0 - car.hp; G.exitVehicle(true); E.removeVeh(car); E.removeVeh(bus2);
+    const vic = aiOn('sedan', road, true, 150, 0.01); G.sim(0.2); q = W.edgePt(road, 95, off); const tr = E.spawnVehicle('dump', q.x, q.z, yaw, { fuel: 1 }); T.place(tr, q.x, q.z, yaw); E.bigPlace(tr); p.x = tr.x + Math.cos(yaw) * 2.4; p.z = tr.z - Math.sin(yaw) * 2.4; T.tap('KeyF');
+    const n0 = G.npcs.length; Input.keys.KeyW = true; t = 0; let s0 = 0; while (t < 20 && U.dist(tr.x, tr.z, vic.x, vic.z) > 7) { s0 = tr.speed; G.sim(1 / 30); t += 1 / 30; } G.sim(0.3); const s1 = tr.speed; Input.keys.KeyW = false; G.sim(1);
+    ok('撞擊有份量：轎車撞上公車被擋死、公車幾乎不動；砂石車撞開車流裡的轎車、駕駛下車，砂石車幾乎不減速', carStop && busMove < 0.3 && carDmg > 20 && !vic.ai && s1 > s0 * 0.7 && G.npcs.length > n0,
+      '轎車受損 ' + Math.round(carDmg) + '、公車移動 ' + busMove.toFixed(2) + ' m；砂石車 ' + Math.round(s0 * 3.6) + '→' + Math.round(s1 * 3.6) + ' 公里');
+    G.exitVehicle(true); E.removeVeh(tr); E.removeVeh(vic);
+    // 大車撞到路人：撞飛、重傷
+    const bus3 = aiOn('bus', road, true, 60, 9); G.sim(2); const fq = W.edgePt(road, bus3.ai.s + 22, off), man = E.spawnNPC({ type: 'civ', state: 'idle', name: '路人', x: fq.x, z: fq.z, temp: true }); man.pause = 99; const mh = man.hp;
+    bus3.ai.cruise = 9; for (let i = 0; i < 40 && !man.air && man.hp === mh; i++) { bus3.speed = Math.max(bus3.speed, 8); G.sim(0.1); }
+    ok('大車撞到路人會把人撞飛', man.hp < mh - 40, '路人剩 ' + Math.max(0, Math.round(man.hp)) + ' 血'); E.removeVeh(bus3);
+    // 爬上大車車頂（站的高度用 MD.carTop）
+    if (MD.carTopBase) {
+      fresh(); const q2 = W.edgePt(road, 120, 3.2), y2 = Math.atan2(q2.dx, q2.dz), res = [];
+      for (const type of ['bus', 'dump', 'tanker']) { const v = E.spawnVehicle(type, q2.x, q2.z, y2, { fuel: 1 }); T.place(v, q2.x, q2.z, y2); E.bigPlace(v); const lx = Math.cos(y2), lz = -Math.sin(y2), sd = v.spec.wid / 2 + 0.55; T.tp(v.x + lx * sd, v.z + lz * sd); p.yaw = G.cam.yaw = Math.atan2(-lx, -lz); G.sim(0.1); T.tap('Space'); G.sim(1.4); res.push(p.onVeh === v && Math.abs(p.y - v.y - MD.carTop(type, 0)) < 0.05 ? v.spec.name + ' ' + (p.y - v.y).toFixed(2) + ' m' : v.spec.name + ' ✘'); p.onVeh = null; T.tp(q2.x + 30, q2.z); E.removeVeh(v); }
+      ok('爬得上大車的車頂（公車冷氣機、砂石車斗裡的砂、油罐車走道）', res.every(r => r.indexOf('✘') < 0), res.join('、'));
+    } else ok('爬上大車車頂（主程式還沒有爬車頂的功能，略過）', true);
+    // 效能：6 台大車在旁邊跑，每格多花的時間
+    fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; { const q0 = W.edgePt(road, 100, 0); T.tp(q0.x, q0.z); clearAround(q0.x, q0.z, 300); }
+    const tick = n => { const a = []; for (let i = 0; i < n; i++) { const t0 = performance.now(); E.update(1 / 60); a.push(performance.now() - t0); } a.sort((x, y) => x - y); return a[a.length >> 1]; };
+    const base = tick(90); const bigs = ['bus', 'semi', 'dump', 'tanker', 'bus', 'dump'].map((ty, i) => aiOn(ty, road, i % 2 === 0, 60 + i * 30, 9)); G.sim(0.5); const withBig = tick(90); bigs.forEach(v => E.removeVeh(v));
+    ok('效能：6 台大車在旁邊開，車流更新每格多不到 1 ms', withBig - base < 1, '每格 ' + base.toFixed(2) + ' → ' + withBig.toFixed(2) + ' ms');
+    } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; Input.keys.KeyW = Input.keys.KeyS = Input.keys.KeyD = Input.keys.KeyA = false; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
+  }
+
   // 12. 角色與存檔（第 9 格）
   fresh(); const keep = { char: p.char, pname: p.pname, look: p.look };
   const ch = G.CHARS[2]; G.newGame(ch, '測試員', 9); TestKit(); const s9 = G.readSlot(9);
