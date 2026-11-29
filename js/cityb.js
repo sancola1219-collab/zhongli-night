@@ -8,6 +8,9 @@ W.setRange = (load, drop) => { LOAD_R = load; DROP_R = drop; }; // 手機版載�
 const S = { asphalt: 0, pavers: 1, stone: 2, grass: 3, concrete: 4, field: 5, soil: 6, white: 7, gravel: 8, dark: 9, forest: 10 };
 const SHOP = { grocery: 8, shutter: 9, eatery: 10, clothes: 11, scooter: 12, pharmacy: 13, half: 14, drinks: 15 };
 const WALLC = [0xd9d6cc, 0xcbb894, 0xc9a59a, 0x9aa79b, 0xa9b4bd, 0x9b6f58, 0x56646f, 0x8a9096];
+// 水：水面顏色（小地圖、大地圖的水色 W.WATER_MAP 是照遊戲裡白天看到的水面取的）、護岸水泥、河床、欄杆顏色
+const WCOL = { river: 0x49695e, canal: 0x45645b, drain: 0x525e4c, pond: 0x3d6461 }, WALLK = { river: 0xaba89e, canal: 0xb2afa5, drain: 0xa7a49a, pond: 0x9a8f7a }, BEDK = { river: 0x8a8474, canal: 0x7c7262, drain: 0x766a5a, pond: 0x5f5646 }, RAILK = [0x4f7d62, 0x8d979e, 0x3f6e8c, 0xd5d5cf];
+let wLast = null; // 上一段欄杆的終點（接著畫的時候不要重複立柱子）
 let scene = null;
 const MAT = W.mat = {};
 const rgb = Batch.rgb;
@@ -93,6 +96,17 @@ function signCell(text, vert, style) {
 }
 function signFree(s) { if (--s.n > 0) return; signs.delete(s.k); (s.vert ? freeV : freeH).push(s.id); }
 
+/* 水面的波紋法線貼圖：幾組整數波長的正弦波疊起來（可以無縫重複） */
+function waterNormals() {
+  const N = 256, c = cnv(N, N), x = c.getContext('2d'), id = x.createImageData(N, N), d = id.data, h = new Float32Array(N * N), wv = [];
+  for (let k = 0; k < 16; k++) { let kx = 0, kz = 0; while (!kx && !kz) { kx = Math.round((Math.random() - 0.5) * 14); kz = Math.round((Math.random() - 0.5) * 14); } wv.push([kx, kz, 1 / Math.hypot(kx, kz), Math.random() * TAU]); }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let v = 0; for (const w of wv) v += w[2] * Math.sin(TAU * (w[0] * i + w[1] * j) / N + w[3]); h[j * N + i] = v; }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const dx = h[j * N + (i + 1) % N] - h[j * N + (i + N - 1) % N], dz = h[((j + 1) % N) * N + i] - h[((j + N - 1) % N) * N + i], s = 2.2, l = Math.hypot(dx * s, dz * s, 1), o = 4 * (j * N + i);
+    d[o] = (-dx * s / l * 0.5 + 0.5) * 255; d[o + 1] = (-dz * s / l * 0.5 + 0.5) * 255; d[o + 2] = (1 / l * 0.5 + 0.5) * 255; d[o + 3] = 255;
+  }
+  x.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
 function makeMats() {
   const ga = groundAtlas(); MAT.ground = atlasMat(ga);
   const ba = buildingAtlas(false), be = buildingAtlas(true); MAT.bld = atlasMat(ba, be);
@@ -107,7 +121,11 @@ function makeMats() {
   MAT.glow.customProgramCacheKey = () => 'glowsig';
   const st = new THREE.CanvasTexture(signC); st.encoding = THREE.sRGBEncoding; st.anisotropy = 4; MAT.signTex = st;
   MAT.sign = new THREE.MeshBasicMaterial({ map: st, toneMapped: false, transparent: false });
-  MAT.water = new THREE.MeshPhongMaterial({ color: 0x2a6a86, shininess: 120, specular: 0x8fb8d8, transparent: true, opacity: 0.88 });
+  // 水面：會反射天空、有細小波紋（法線貼圖慢慢移動），顏色由頂點色決定（河、圳、排水溝、埤塘不一樣）
+  MAT.water = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.05, transparent: true, opacity: 0.93, normalMap: waterNormals(), normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 1 });
+  // 水上的地面挖掉：先畫水域的形狀到模板緩衝（看不見），之後畫的一般地面在那裡不畫，就看得到凹下去的河道
+  MAT.mask = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilFail: THREE.ReplaceStencilOp });
+  MAT.groundS = atlasMat(ga); Object.assign(MAT.groundS, { stencilWrite: true, stencilWriteMask: 0, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilFail: THREE.KeepStencilOp });
   MAT.glass = new THREE.MeshStandardMaterial({ color: 0x9fb4c4, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
   const pc = cnv(128, 128), px = pc.getContext('2d'), gr = px.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.55)'); gr.addColorStop(0.65, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); px.fillStyle = gr; px.fillRect(0, 0, 128, 128);
   const pt = new THREE.CanvasTexture(pc); pt.encoding = THREE.sRGBEncoding;
@@ -171,11 +189,14 @@ const cutAt = (c, s, pad) => { for (let k = 0; k < c.length; k += 2) if (Math.ab
 function spans(c, s0, s1, pad) { const out = []; let a = s0; const step = 0.5; let on = !cutAt(c, s0, pad), st = s0; for (let s = s0 + step; s <= s1 + 1e-6; s += step) { const v = !cutAt(c, Math.min(s, s1), pad); if (v !== on) { if (on) out.push(st, s); on = v; st = s; } } if (on) out.push(st, s1); return out; }
 
 /* 產生一個區塊。寫成 generator：遊戲進行中每個畫面只做幾毫秒（W.stepBuild），走路開車都不會卡；開場、傳送時一次做完 */
-function buildTile(tx, tz) { const g = buildTileGen(tx, tz, {}); let r; while (!(r = g.next()).done); return r.value; }
+function buildTile(tx, tz) { const g = buildTileGen(tx, tz, {}); let r, t1 = performance.now(); while (!(r = g.next()).done) { if (W.prof.on) t1 = profStep(r, t1); } return r.value; }
+/* 測試用（W.prof.on = true 才記）：每一步最久花多少毫秒（W.prof.max）、總共花多少（W.prof.sum） */
+function profStep(r, t1) { const t2 = performance.now(), k = r.done ? 'done' : String(r.value).replace(/^b\d+$/, 'b'), d = t2 - t1, P = W.prof; P.max = P.max || {}; P.sum = P.sum || {}; if (!(P.max[k] >= d)) P.max[k] = d; P.sum[k] = (P.sum[k] || 0) + d; return t2; }
 function* buildTileGen(tx, tz, hold) {
   const X0 = tx * TILE, Z0 = tz * TILE, X1 = X0 + TILE, Z1 = Z0 + TILE, K = key(tx, tz);
   const T = { tx, tz, k: K, meshes: [], rooms: [], shops: [], signs: [], parkCars: [], parkScooters: [], x: X0 + TILE / 2, z: Z0 + TILE / 2 }; hold.T = T;
   const gnd = new Batch(), bl = new Batch(), vc = new Batch(), det = new Batch(), glow = new Batch(), pool = new Batch(), wat = new Batch(), gls = new Batch(), sg = new Batch();
+  const base = new Batch(), msk = new Batch(); // base：一般地面（水上的部分會被挖掉）；msk：水域的形狀（模板）
   glow.pbr(0, 0, 0);
   const inT = (x, z) => x >= X0 && x < X1 && z >= Z0 && z < Z1;
   const thin = (x, z, r, h) => W.addCollider(x - r, z - r, x + r, z + r, h, true, T);
@@ -187,36 +208,29 @@ function* buildTileGen(tx, tz, hold) {
     const ci = Math.floor(i / 32), cj = Math.floor(j / 32); let d = 0, rd = 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { d += W.density(ci + a, cj + b); const sg = W.segGrid.get(key(ci + a, cj + b)); if (sg) for (const v of sg) if (R[v >> 12].c <= 9) rd++; }
     const urb = W.density(ci, cj) >= 1 || (d >= 2 && rd >= 3) || rd >= 8 || Math.hypot(i + 16, j + 16) < 350, slot = urb ? S.concrete : S.grass;
-    quadFlat(gnd, [i, j, i + 32, j, i + 32, j + 32, i, j + 32], 0, slot, slot === S.grass ? 0xd8e0c8 : 0xffffff, slot === S.grass ? 6 : 8);
+    quadFlat(base, [i, j, i + 32, j, i + 32, j + 32, i, j + 32], 0, slot, slot === S.grass ? 0xd8e0c8 : 0xffffff, slot === S.grass ? 6 : 8);
   }
   yield 'ground';
   /* 土地使用 */
   const LS = { 1: [S.concrete, 0xf2f0ea, 8], 2: [S.concrete, 0xffffff, 8], 3: [S.concrete, 0xd8d8d8, 8], 4: [S.field, 0xffffff, 12], 5: [S.grass, 0xffffff, 6], 6: [S.forest, 0xffffff, 8], 7: [S.gravel, 0xd0d0d0, 4], 8: [S.soil, 0xffffff, 6], 9: [S.stone, 0xffffff, 4], 10: [S.concrete, 0xe8e4dc, 8], 11: [S.grass, 0xffffff, 6], 12: [S.grass, 0xe8ffe0, 6], 13: [S.dark, 0xffffff, 6], 14: [S.concrete, 0xeeeeee, 8], 16: [S.stone, 0xffffff, 4] };
   for (const l of W.landTile.get(K) || []) {
     const ls = LS[l.t]; if (!ls) continue; const p = G2.clip(l.p, X0, Z0, X1, Z1); if (p.length < 6) continue;
-    polyFlat(gnd, p, l.t === 13 ? 0.025 : 0.02, ls[0], ls[1], ls[2]);
+    polyFlat(base, p, l.t === 13 ? 0.025 : 0.02, ls[0], ls[1], ls[2]);
     if (l.t === 6 || l.t === 11) { // 樹林、公園裡種樹
       const bb = l.bb, n = Math.min(60, Math.floor(G2.area(p) / (l.t === 6 ? 90 : 220)));
       for (let q = 0; q < n; q++) { const x = X0 + hash(l.n * 31 + q, tx * 7 + tz) * TILE, z = Z0 + hash(q * 17 + 5, tz * 13 + tx) * TILE; if (!G2.pip(p, x, z) || W.onRoad(x, z) || W.hitsSolid(x, z, 1.2)) continue; tree(x, z, 0.8 + hash(q, 9) * 0.5); }
     }
   }
   yield 'land';
-  /* 水 */
-  for (const w of W.waterTile.get(K) || []) {
-    if (w.poly) { const p = G2.clip(w.p, X0, Z0, X1, Z1); if (p.length >= 6) polyFlat(wat, p, 0.035, 0, 0xffffff, 8); continue; }
-    const p = w.p;
-    for (let i = 0; i + 3 < p.length; i += 2) { const mx = (p[i] + p[i + 2]) / 2, mz = (p[i + 1] + p[i + 3]) / 2; if (!inT(mx, mz)) continue;
-      band(wat, p[i], p[i + 1], p[i + 2], p[i + 3], -w.w / 2, w.w / 2, 0.035, 0, 0xffffff, 8);
-      if (w.w >= 5) { band(gnd, p[i], p[i + 1], p[i + 2], p[i + 3], w.w / 2, w.w / 2 + 1.2, 0.04, S.concrete, 0xd0ccc4, 4); band(gnd, p[i], p[i + 1], p[i + 2], p[i + 3], -w.w / 2 - 1.2, -w.w / 2, 0.04, S.concrete, 0xd0ccc4, 4); }
-    }
-  }
+  /* 水：河道、圳溝、埤塘挖到地面以下，河岸牆、河床、水面、護欄；路跨過水的地方是橋 */
+  yield* waterTile();
   /* 鐵路 */
   for (const rl of W.railTile.get(K) || []) {
-    if (rl.tu) continue; const p = rl.p, y = rl.b ? 6.5 : 0.06;
+    if (rl.tu) continue; const elevR = rl.b && rl.L > 150, p = rl.p, y = elevR ? 6.5 : 0.06; // 短的鐵路橋（過溪）和地面同高，長的高架橋才架高
     for (let i = 0; i + 3 < p.length; i += 2) {
       const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3], mx = (ax + bx) / 2, mz = (az + bz) / 2; if (!inT(mx, mz)) continue;
       const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue; const dx = (bx - ax) / L, dz = (bz - az) / L, rx = -dz, rz = dx;
-      if (rl.b) { vc.box(mx, y - 0.5, mz, 5, 1, L + 0.1, { color: 0x9a9890, ry: Math.atan2(dx, dz) }); if (i % 6 === 0) vc.box(ax, (y - 1) / 2, az, 1.4, y - 1, 1.4, { color: 0x8a8880 }); }
+      if (elevR) { vc.box(mx, y - 0.5, mz, 5, 1, L + 0.1, { color: 0x9a9890, ry: Math.atan2(dx, dz) }); if (i % 6 === 0) vc.box(ax, (y - 1) / 2, az, 1.4, y - 1, 1.4, { color: 0x8a8880 }); }
       else band(gnd, ax, az, bx, bz, -2.2, 2.2, y, S.gravel, 0xffffff, 3);
       for (const s of [-0.54, 0.54]) vc.box(mx + rx * s, y + 0.1, mz + rz * s, 0.08, 0.14, L + 0.02, { color: 0x6a6e74, ry: Math.atan2(dx, dz) });
       for (let q = 0.3; q < L; q += 0.7) det.box(ax + dx * q, y + 0.03, az + dz * q, 0.22, 0.08, 2.0, { color: 0x5a4a3a, ry: Math.atan2(dx, dz) + H2 });
@@ -236,7 +250,7 @@ function* buildTileGen(tx, tz, hold) {
       continue;
     }
     const y = roadY(r), slot = r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, hw = r.w / 2;
-    band(gnd, ax, az, bx, bz, -hw, hw, y, slot, r.c === 12 ? 0xd8d4cc : 0xffffff, r.c >= 10 ? 4 : 8);
+    band(r.c >= 10 ? base : gnd, ax, az, bx, bz, -hw, hw, y, slot, r.c === 12 ? 0xd8d4cc : 0xffffff, r.c >= 10 ? 4 : 8); // 步道、小路放在會被挖掉的地面（沿著河的步道不會浮在水上）
     if (r.c > 9) continue;
     const s0 = r.len[i], s1 = r.len[i + 1], cuts = cutsOf(r), L = s1 - s0; if (L < 0.05) continue;
     const dx = (bx - ax) / L, dz = (bz - az) / L, P = (s, o) => [ax + dx * (s - s0) - dz * o, az + dz * (s - s0) + dx * o];
@@ -272,7 +286,7 @@ function* buildTileGen(tx, tz, hold) {
   }
   yield 'roads';
   /* 道路接縫：每個轉折點補一個圓 */
-  for (const v of W.vtxTile.get(K) || []) { const r = R[v >> 12]; if (r.tu || r.elev) continue; const i = v & 4095; disc(gnd, r.p[2 * i], r.p[2 * i + 1], r.w / 2, roadY(r) - 0.002, r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, r.c === 12 ? 0xd8d4cc : 0xffffff, 8, r.w > 9 ? 14 : 10); }
+  for (const v of W.vtxTile.get(K) || []) { const r = R[v >> 12]; if (r.tu || r.elev) continue; const i = v & 4095; disc(r.c >= 10 ? base : gnd, r.p[2 * i], r.p[2 * i + 1], r.w / 2, roadY(r) - 0.002, r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, r.c === 12 ? 0xd8d4cc : 0xffffff, 8, r.w > 9 ? 14 : 10); }
   yield 'joins';
   /* 路口：斑馬線、停止線、紅綠燈 */
   for (const q of junctionsIn(X0, Z0, X1, Z1)) {
@@ -330,6 +344,7 @@ function* buildTileGen(tx, tz, hold) {
   yield 'x';
   /* --- 輸出 Mesh --- */
   const add = (b, mat, cast, recv, det2) => { if (!b.p.length) return; const m = b.mesh(mat); m.castShadow = !!cast; m.receiveShadow = !!recv; m.matrixAutoUpdate = false; m.updateMatrix(); if (det2) m.userData.det = true; scene.add(m); T.meshes.push(m); return m; };
+  add(base, MAT.groundS, false, true); const mm = add(msk, MAT.mask); if (mm) mm.renderOrder = -5; // 模板要比地面先畫
   add(gnd, MAT.ground, false, true); yield 'm-gnd'; add(bl, MAT.bld, true, true); yield 'm-bl'; add(vc, MAT.vc, true, true); yield 'm-vc'; add(det, MAT.vc, false, true, true); yield 'm-det';
   add(glow, MAT.glow); const pm = add(pool, MAT.pool); if (pm) { pm.renderOrder = 1; pm.userData.pool = true; pm.visible = MAT.pool.opacity > 0.01; }
   add(wat, MAT.water, false, true); const gm = add(gls, MAT.glass); if (gm) gm.renderOrder = 2; add(sg, MAT.sign);
@@ -339,6 +354,178 @@ function* buildTileGen(tx, tz, hold) {
   tiles.set(K, T);
   for (const fn of W.onTile) fn(T);
   return T;
+
+  /* ===== 水：河道、圳溝、埤塘（地面以下）、河岸、護欄、橋 ===== */
+  function* waterTile() {
+    if (W.noWater) return; // 測試用：比較有沒有河道時的建造時間
+    let n = 0;
+    for (const u of W.wTileL.get(K) || []) { lineUnit(u); if (++n % 3 === 0) yield 'w-line'; }
+    yield 'w-lines';
+    for (const u of W.wTileP.get(K) || []) yield* polyUnit(u);
+    for (const c of W.wTileC.get(K) || []) { bridge(c); yield 'w-br'; }
+  }
+  /* 牆面朝向 (nx,nz)：自己決定頂點順序 */
+  function face(b, ax, az, bx, bz, y0, y1, nx, nz, slot, col, uS, u0) { wallQ(b, ax, az, bx, bz, y0, y1, slot, col, u0 || 0, uS, uS, ((bz - az) * nx - (bx - ax) * nz) >= 0 ? 1 : -1); }
+  /* 朝下的帶狀面（橋面下緣） */
+  function bandDown(b, ax, az, bx, bz, o0, o1, y, slot, col, uvS) {
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (L < 0.02) return; const rx = -dz / L, rz = dx / L;
+    let A = [ax + rx * o0, y, az + rz * o0], B = [bx + rx * o0, y, bz + rz * o0], C = [bx + rx * o1, y, bz + rz * o1], D = [ax + rx * o1, y, az + rz * o1];
+    if ((B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) > 0) { const t = B; B = D; D = t; }
+    const uv = q => [q[0] / uvS, -q[2] / uvS]; b.pbr(slot, 0, 0); b.quadUV(A, B, C, D, DN, DN, DN, DN, rgb(col), uv(A), uv(B), uv(C), uv(D));
+  }
+  /* 任意四邊形（斜坡）：法線往上 */
+  function quad3(b, A, B, C, D, slot, col, uvS) {
+    let ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = D[0] - A[0], vy = D[1] - A[1], vz = D[2] - A[2];
+    if (uz * vx - ux * vz < 0) { const t = B; B = D; D = t; ux = B[0] - A[0]; uy = B[1] - A[1]; uz = B[2] - A[2]; vx = D[0] - A[0]; vy = D[1] - A[1]; vz = D[2] - A[2]; }
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1, N = [nx / l, ny / l, nz / l];
+    const uv = q => [q[0] / uvS, -q[2] / uvS]; b.pbr(slot, 0, 0); b.quadUV(A, B, C, D, N, N, N, N, rgb(col), uv(A), uv(B), uv(C), uv(D));
+  }
+  /* 一段岸邊 a→b（(nx,nz) 指向岸上）：哪幾段是真的岸（外面是陸地，要做護岸牆），哪幾段要做壓頂和欄杆（不在橋上） */
+  function bankIv(u, ax, az, bx, bz, nx, nz) {
+    const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.2)), wall = [], rail = []; let w0 = -1, r0 = -1;
+    for (let i = 0; i <= n; i++) {
+      let wOK = false, rOK = false;
+      if (i < n) { const t = (i + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.3, z = az + (bz - az) * t + nz * 0.3; wOK = !W.wetOther(x, z, u); rOK = wOK && !W.inCorr(x, z, 0.3); }
+      if (wOK && w0 < 0) w0 = i; else if (!wOK && w0 >= 0) { wall.push(w0 / n, i / n); w0 = -1; }
+      if (rOK && r0 < 0) r0 = i; else if (!rOK && r0 >= 0) { rail.push(r0 / n, i / n); r0 = -1; }
+    }
+    return [wall, rail, L];
+  }
+  /* 垂直護岸：水面下長青苔、水線一圈水痕、上面是水泥 */
+  function bankWall(u, x0, z0, x1, z1, nx, nz, u0) {
+    const wy = u.wy, by = u.by;
+    face(gnd, x0, z0, x1, z1, by, wy - 0.05, -nx, -nz, S.concrete, 0x5e6552, 3, u0);
+    face(gnd, x0, z0, x1, z1, wy - 0.05, wy + 0.3, -nx, -nz, S.concrete, 0x7a7a68, 3, u0);
+    face(gnd, x0, z0, x1, z1, wy + 0.3, 0.055, -nx, -nz, S.concrete, WALLK[u.kind], 3, u0);
+  }
+  /* 岸上的壓頂與欄杆（河、圳：矮牆＋金屬欄杆；排水溝：水泥矮牆；埤塘：綠色鐵網圍籬） */
+  function bankTop(u, x0, z0, x1, z1, nx, nz) {
+    const L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) return;
+    const ry = Math.atan2(x1 - x0, z1 - z0), k = u.kind, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, tx = (x1 - x0) / L, tz = (z1 - z0) / L;
+    const cont = wLast && Math.abs(wLast[0] - x0) < 0.02 && Math.abs(wLast[1] - z0) < 0.02; wLast = [x1, z1];
+    const posts = (sp, fn) => { const m = Math.max(1, Math.round(L / sp)); for (let i = cont ? 1 : 0; i <= m; i++) { const s = L * i / m; fn(x0 + tx * s, z0 + tz * s); } };
+    if (k === 'drain') { vc.box(mx + nx * 0.1, 0.22, mz + nz * 0.1, 0.2, 0.44, L + 0.03, { color: 0xb3b0a6, ry }); return; }
+    quadFlat(gnd, [x0, z0, x1, z1, x1 + nx * 0.42, z1 + nz * 0.42, x0 + nx * 0.42, z0 + nz * 0.42], 0.05, S.concrete, 0xc6c2b8, 3); // 壓頂
+    const ox = nx * 0.2, oz = nz * 0.2;
+    if (k === 'pond') {
+      const fc = 0x2f5a3c; posts(2.4, (x, z) => vc.box(x + ox, 0.62, z + oz, 0.06, 1.16, 0.06, { color: fc }));
+      vc.box(mx + ox, 1.17, mz + oz, 0.05, 0.05, L, { color: fc, ry }); vc.box(mx + ox, 0.14, mz + oz, 0.04, 0.04, L, { color: fc, ry });
+      for (const y of [0.42, 0.68, 0.93]) det.box(mx + ox, y, mz + oz, 0.016, 0.016, L, { color: 0x3d6648, ry }); // 鐵絲（看得穿）
+      return;
+    }
+    const rc = RAILK[Math.floor(hash(u.f.id === undefined ? (u.n + 7) : u.f.id, 41) * 4)];
+    vc.box(mx + ox, 0.2, mz + oz, 0.24, 0.32, L + 0.02, { color: 0xbab6ac, ry });                       // 矮牆
+    posts(2.0, (x, z) => vc.box(x + ox, 0.72, z + oz, 0.07, 0.72, 0.07, { color: rc }));               // 欄杆柱
+    vc.box(mx + ox, 1.08, mz + oz, 0.07, 0.05, L, { color: rc, ry }); vc.box(mx + ox, 0.74, mz + oz, 0.04, 0.04, L, { color: rc, ry });
+  }
+  /* 線狀水道的一段 */
+  function lineUnit(u) {
+    for (const q of u.pcs || [u.p]) { quadFlat(msk, q, 0, 0, 0xffffff, 8); quadFlat(gnd, q, u.by, u.kind === 'river' ? S.gravel : S.soil, BEDK[u.kind], 3); quadFlat(wat, q, u.wy, 0, WCOL[u.kind], 6); }
+    const q = u.p;
+    wLast = null;
+    for (let k = 0; k < 4; k++) {
+      const e = u.e[k]; if (e !== 'b' && e !== 'w') continue;
+      const ax = q[2 * k], az = q[2 * k + 1], bx = q[(2 * k + 2) % 8], bz = q[(2 * k + 3) % 8], L0 = Math.hypot(bx - ax, bz - az); if (L0 < 0.02) continue;
+      const nx = (bz - az) / L0, nz = -(bx - ax) / L0, iv = bankIv(u, ax, az, bx, bz, nx, nz), wall = iv[0], rail = iv[1], L = iv[2], P = t => [ax + (bx - ax) * t, az + (bz - az) * t];
+      for (let i = 0; i < wall.length; i += 2) { const A = P(wall[i]), B = P(wall[i + 1]); bankWall(u, A[0], A[1], B[0], B[1], nx, nz, wall[i] * L); }
+      for (let i = 0; i < rail.length; i += 2) { const A = P(rail[i]), B = P(rail[i + 1]); bankTop(u, A[0], A[1], B[0], B[1], nx, nz); }
+      if (e === 'w' && wall.length) { // 涵洞口：擋土牆上一個黑黑的出水口
+        const cw = Math.min(u.f.w * 0.6, 3), ch = Math.min((0.05 - u.by) * 0.62, 1.7), cx = (ax + bx) / 2 - nx * 0.04, cz = (az + bz) / 2 - nz * 0.04;
+        vc.box(cx, u.by + 0.12 + ch / 2, cz, cw, ch, 0.04, { color: 0x121416, ry: Math.atan2(nx, nz) });
+        vc.box(cx - nx * 0.02, u.by + 0.12 + ch + 0.08, cz - nz * 0.02, cw + 0.4, 0.16, 0.08, { color: 0x9c998f, ry: Math.atan2(nx, nz) });
+      }
+    }
+    // 大一點的河：河床上有幾顆石頭、護岸上有排水口
+    if (u.kind !== 'drain') {
+      const L = Math.hypot(u.bx - u.ax, u.bz - u.az), dx = (u.bx - u.ax) / (L || 1), dz = (u.bz - u.az) / (L || 1), hw = u.f.hw;
+      for (let s = 7 + hash(u.id, 3) * 9; s < L - 2; s += 13 + hash(Math.round(s), u.id) * 10) {
+        const side = hash(Math.round(s * 3), u.id + 5) < 0.5 ? 1 : -1, off = side * hw * (0.55 + hash(Math.round(s), 9) * 0.3), x = u.ax + dx * s - dz * off, z = u.az + dz * s + dx * off;
+        if (W.waterUnitAt(x, z) !== u) continue;
+        const r0 = 0.35 + hash(Math.round(s), 2) * 0.5; det.ell(x, u.by + r0 * 0.35, z, r0, r0 * 0.55, r0 * 0.8, { color: 0x7d786c, color2: 0x5c5a4f, w: 6, h: 4 });
+        if (u.kind === 'river' && hash(Math.round(s), 13) < 0.4) { // 排水口
+          const wx = u.ax + dx * s - dz * side * (hw - 0.03), wz = u.az + dz * s + dx * side * (hw - 0.03);
+          if (W.waterUnitAt(wx - dz * side * 0.3, wz + dx * side * 0.3) === u) vc.box(wx, u.wy + 0.75, wz, 0.55, 0.55, 0.06, { color: 0x1a1c1d, ry: Math.atan2(dx, dz) + H2 });
+        }
+      }
+    }
+  }
+  /* 面狀水域（埤塘、OSM 畫成面的河道） */
+  function* polyUnit(u) {
+    const p = G2.clip(u.p, X0, Z0, X1, Z1);
+    if (p.length >= 6) { polyFlat(msk, p, 0, 0, 0xffffff, 8); polyFlat(gnd, p, u.by, S.soil, BEDK[u.kind], 4); polyFlat(wat, p, u.wy, 0, WCOL[u.kind], 6); }
+    yield 'w-poly';
+    const q = u.p, m = q.length / 2, I = u.inr; wLast = null; let len = 0;
+    for (let k = 0; k < m; k++) {
+      if (len > 120) { len = 0; yield 'w-bank'; } // 長的岸邊分幾次做
+      const a = 2 * k, b = (a + 2) % q.length, ax = q[a], az = q[a + 1], bx = q[b], bz = q[b + 1];
+      if (!inT((ax + bx) / 2, (az + bz) / 2)) { wLast = null; continue; }
+      const L0 = Math.hypot(bx - ax, bz - az); if (L0 < 0.02) continue; const nx = (bz - az) / L0, nz = -(bx - ax) / L0; len += L0;
+      const iv = bankIv(u, ax, az, bx, bz, nx, nz), wall = iv[0], rail = iv[1], L = iv[2], P = t => [ax + (bx - ax) * t, az + (bz - az) * t];
+      for (let i = 0; i < wall.length; i += 2) {
+        const t0 = wall[i], t1 = wall[i + 1], A = P(t0), B = P(t1);
+        if (I) { const l = (s, e, t) => s + (e - s) * t; quad3(gnd, [A[0], 0.03, A[1]], [B[0], 0.03, B[1]], [l(I[a], I[b], t1), u.by, l(I[a + 1], I[b + 1], t1)], [l(I[a], I[b], t0), u.by, l(I[a + 1], I[b + 1], t0)], S.grass, 0xaab890, 3); } // 埤塘：長草的斜坡
+        else bankWall(u, A[0], A[1], B[0], B[1], nx, nz, t0 * L);
+      }
+      for (let i = 0; i < rail.length; i += 2) { const A = P(rail[i]), B = P(rail[i + 1]); bankTop(u, A[0], A[1], B[0], B[1], nx, nz); }
+    }
+  }
+  /* 橋：橋面就是原本的路面（車道畫在不會被挖掉的那一層），這裡補上橋版、護欄、橋頭柱、橋墩 */
+  function bridge(c) {
+    const hc = c.hc, ry = Math.atan2(c.dx, c.dz), P = (s, o) => [c.ax + c.dx * s - c.dz * o, c.az + c.dz * s + c.dx * o];
+    const s0 = Math.max(0, c.s0 - 0.6), s1 = Math.min(c.L, c.s1 + 0.6), A = P(s0, 0), B = P(s1, 0), foot = c.k === 'foot', rail = c.k === 'rail';
+    bandDown(gnd, A[0], A[1], B[0], B[1], -hc - 0.34, hc + 0.34, -0.85, S.concrete, 0x8d8a82, 3);                 // 橋面下緣
+    if (foot) band(gnd, A[0], A[1], B[0], B[1], -c.w / 2 - 0.3, c.w / 2 + 0.3, 0.07, S.concrete, 0xcac6bc, 2);    // 人行橋的橋面
+    else if (rail) { band(gnd, A[0], A[1], B[0], B[1], -hc, -2.2, 0.07, S.concrete, 0xbdb9b0, 2); band(gnd, A[0], A[1], B[0], B[1], 2.2, hc, 0.07, S.concrete, 0xbdb9b0, 2); }
+    else { const hw = c.w / 2; band(gnd, A[0], A[1], B[0], B[1], -hc - 0.02, -hw, 0.1, S.concrete, 0xc8c4ba, 2); band(gnd, A[0], A[1], B[0], B[1], hw, hc + 0.02, 0.1, S.concrete, 0xc8c4ba, 2); } // 橋邊的水泥護緣
+    const style = hash(c.id, 17) < 0.5 ? 0 : 1, mc = [0x5e6b74, 0x3f6e5a, 0x8d4a3c, 0x9aa2a8][Math.floor(hash(c.id, 23) * 4)];
+    for (const sd of [1, -1]) {
+      const runs = []; let r0 = -1, last = -1;
+      for (let s = Math.max(0, c.s0 - 3); s <= Math.min(c.L, c.s1 + 3) + 1e-6; s += 0.5) {
+        const q = P(s, sd * (hc + 0.16)), ok = W.wetAt(q[0], q[1]) && !W.inCorr(q[0], q[1], 0.05, c);
+        if (ok) { if (r0 < 0) r0 = s; last = s; } else if (r0 >= 0 && s - last > 1.6) { runs.push(r0, last); r0 = -1; }
+      }
+      if (r0 >= 0) runs.push(r0, last);
+      for (let k = 0; k < runs.length; k += 2) {
+        const a = Math.max(0, runs[k] - 0.9), b = Math.min(c.L, runs[k + 1] + 0.9), L = b - a; if (L < 0.5) continue;
+        const pa = P(a, sd * (hc + 0.16)), pb = P(b, sd * (hc + 0.16)), mx = (pa[0] + pb[0]) / 2, mz = (pa[1] + pb[1]) / 2, ox = -c.dz * sd, oz = c.dx * sd;
+        const fa = P(a, sd * (hc + 0.33)), fb = P(b, sd * (hc + 0.33)); face(gnd, fa[0], fa[1], fb[0], fb[1], -0.85, 0.06, ox, oz, S.concrete, 0xb4b0a6, 2); // 橋版外側
+        const each = (sp, fn) => { const m = Math.max(1, Math.round(L / sp)); for (let i = 0; i <= m; i++) { const q = P(a + L * i / m, sd * (hc + 0.16)); fn(q[0], q[1], i, m); } };
+        if (rail) { vc.box(mx, 0.6, mz, 0.34, 1.2, L, { color: 0xa9a59b, ry }); vc.box(mx, 1.23, mz, 0.4, 0.06, L, { color: 0xc4c0b6, ry }); continue; } // 鐵路橋：整面水泥護牆
+        if (foot) { // 人行橋：細欄杆
+          vc.box(mx, 0.08, mz, 0.2, 0.16, L, { color: 0xb9b5ab, ry }); vc.box(mx, 1.05, mz, 0.06, 0.05, L, { color: mc, ry }); vc.box(mx, 0.6, mz, 0.04, 0.04, L, { color: mc, ry });
+          each(1.6, (x, z) => vc.box(x, 0.58, z, 0.06, 0.95, 0.06, { color: mc }));
+        } else if (style === 0) { // 水泥矮牆＋金屬欄杆
+          vc.box(mx, 0.3, mz, 0.32, 0.6, L, { color: 0xbdb9ae, ry }); vc.box(mx, 0.62, mz, 0.38, 0.05, L, { color: 0xd3cfc5, ry });
+          vc.box(mx, 1.12, mz, 0.08, 0.06, L, { color: mc, ry });
+          each(1.8, (x, z) => vc.box(x, 0.88, z, 0.1, 0.5, 0.1, { color: mc }));
+          const nb = Math.max(2, Math.round(L / 0.24)); for (let i = 1; i < nb; i++) { const q = P(a + L * i / nb, sd * (hc + 0.16)); det.box(q[0], 0.87, q[1], 0.028, 0.46, 0.028, { color: mc }); }
+        } else { // 整面水泥護欄，內側有一格一格的凹板
+          vc.box(mx, 0.53, mz, 0.3, 1.06, L, { color: 0xbab6ab, ry }); vc.box(mx, 1.09, mz, 0.38, 0.07, L, { color: 0xd0ccc2, ry });
+          each(2.2, (x, z, i, m) => { if (i === m) return; const q = P(a + L * (i + 0.5) / m, sd * (hc + 0.005)); det.box(q[0], 0.56, q[1], 0.01, 0.62, Math.min(1.6, L / m - 0.4), { color: 0xa29e94, ry }); });
+        }
+        // 橋頭柱（上面有小燈、直式名牌刻河川名稱）
+        for (const s of [a, b]) {
+          const q = P(s, sd * (hc + 0.2)); if (W.inCorr(q[0], q[1], 0.1, c) || W.wetAt(q[0], q[1])) continue;
+          vc.box(q[0], 0.7, q[1], 0.58, 1.4, 0.58, { color: 0xcdc8bb, ry }); vc.box(q[0], 1.45, q[1], 0.72, 0.1, 0.72, { color: 0xb3aea2, ry }); vc.box(q[0], 1.56, q[1], 0.42, 0.12, 0.42, { color: 0xb3aea2, ry });
+          GLOWB(q[0], 1.72, q[1], 0.2, 0.2, 0.2, 0xffe6b0); thin(q[0], q[1], 0.32, 1.5);
+          const bn = c.r && /橋$/.test(W.name(c.r.n)) ? W.name(c.r.n) : '', wn = c.wn >= 0 ? W.name(c.wn).replace(/\s*\(.*\)$/, '') : ''; // 橋頭一邊刻橋名（OSM 的橋名）、另一邊刻河川名
+          if (!foot && (bn || wn)) { const nm = ((s === a && bn) || wn || bn).slice(0, 6), cell = signCell(nm, true, 'plaque'); if (cell) { T.signs.push(cell); signQuad(q[0] - ox * 0.295, 0.8, q[1] - oz * 0.295, -ox, -oz, 0.24, Math.min(1.0, 0.2 * nm.length + 0.2), cell); } }
+        }
+      }
+    }
+    // 橋墩：跨距長的橋，在水裡立橋墩（順著水流方向）
+    const span = c.s1 - c.s0;
+    if (span > 14) {
+      const n = Math.max(1, Math.round(span / 12) - 1);
+      for (let k = 1; k <= n; k++) {
+        const s = c.s0 + span * k / (n + 1), q = P(s, 0), u = W.waterUnitAt(q[0], q[1]); if (!u) continue;
+        let fx = -c.dz, fz = c.dx; if (u.t === 1) { const l = Math.hypot(u.bx - u.ax, u.bz - u.az) || 1; fx = (u.bx - u.ax) / l; fz = (u.bz - u.az) / l; }
+        const sn = Math.abs(c.dx * fz - c.dz * fx), Lp = Math.min(2 * (hc + 0.3) / Math.max(0.35, sn), 3 * (hc + 0.3)), h = -0.85 - u.by, yc = (u.by - 0.85) / 2;
+        vc.box(q[0], yc, q[1], 0.9, h, Lp, { color: 0x9c988e, ry: Math.atan2(fx, fz) });
+        for (const e of [-1, 1]) vc.cyl(q[0] + fx * e * Lp / 2, yc, q[1] + fz * e * Lp / 2, 0.45, 0.45, h, 10, { color: 0x9c988e });
+      }
+    }
+  }
 
   /* ===== 街道家具 ===== */
   /* 一個小吃攤：不鏽鋼推車、遮雨棚、招牌、燈泡、鍋子、托盤、板凳。人站在攤子靠馬路那一側點餐 */
@@ -996,10 +1183,16 @@ W.loadAround = function (x, z, all) { // all=true：一次把附近全部產生�
   return want.length;
 };
 /* 每個畫面花幾毫秒繼續做區塊 */
-W.stepBuild = function (ms) { if (!job) return; const t0 = performance.now(); do { if (job.gen.next().done) { job = null; return; } } while (performance.now() - t0 < ms); };
+W.stepBuild = function (ms) {
+  if (!job) return; const t0 = performance.now(); let t1 = t0;
+  do {
+    const r = job.gen.next(); t1 = W.prof.on ? profStep(r, t1) : performance.now();
+    if (r.done) { job = null; return; }
+  } while (t1 - t0 < ms);
+};
 W.ensure = function (x, z) { W.loadAround(x, z, true); };
 W.setDay = function (dayF) {
-  const n = 1 - dayF; MAT.bld.emissiveIntensity = n * 1.15; MAT.glow.color.setScalar(0.5 + n * 0.5);
+  const n = 1 - dayF; MAT.bld.emissiveIntensity = n * 1.15; if (MAT.water) MAT.water.envMapIntensity = 0.32 * (0.3 + 0.7 * dayF); // 反射天空不要太亮，水才會是綠綠灰灰的溪水色 MAT.glow.color.setScalar(0.5 + n * 0.5);
   const pn = Math.max(0, n - 0.3) / 0.7; MAT.pool.opacity = pn * 0.5;
   for (const t of tiles.values()) for (const m of t.meshes) if (m.userData.pool) m.visible = pn > 0.02;
 };
@@ -1008,6 +1201,7 @@ W.update = function (dt) {
   const s = W.lightState('A'), s2 = W.lightState('B'), code = c => c === 'r' ? 0 : c === 'y' ? 1 : 2; W.uSig.value.set(code(s), code(s2));
   lt -= dt; const p = G.player;
   W.furnishTick(dt); W.stepBuild(G.sim && G.simming ? 50 : 5);
+  if (MAT.water && MAT.water.normalMap) { const t = G.t || 0; MAT.water.normalMap.offset.set((t * 0.011) % 1, (t * 0.0065) % 1); } // 水面波紋慢慢流動
   if (lt <= 0 && p) { lt = 0.12; W.loadAround(p.x, p.z, false); const c = G.camera ? G.camera.position : p; for (const t of tiles.values()) for (const m of t.meshes) if (m.userData.det) m.visible = Math.hypot(t.x - c.x, t.z - c.z) < 290; }
 };
 W.tileCount = () => tiles.size;

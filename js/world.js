@@ -385,7 +385,7 @@ function shopTex() {
 const SIGNPAL = [['#c0392b', '#ffffff'], ['#1e6fb8', '#ffffff'], ['#e67e22', '#ffffff'], ['#1e8f4e', '#ffffff'], ['#7d3c98', '#ffffff'], ['#f4d03f', '#b3122a'], ['#fdfdfd', '#c0392b'], ['#151515', '#f4d03f'], ['#fdfdfd', '#1e6fb8']];
 function signTex(text, vert, style) {
   let hsh = 7; for (let i = 0; i < text.length; i++) hsh = (hsh * 31 + text.charCodeAt(i)) >>> 0;
-  const pal = style === 'road' ? ['#0b6b3f', '#ffffff'] : SIGNPAL[hsh % SIGNPAL.length], bg = pal[0], fg = pal[1];
+  const pal = style === 'road' ? ['#0b6b3f', '#ffffff'] : style === 'plaque' ? ['#2c2e2f', '#eadfc2'] : SIGNPAL[hsh % SIGNPAL.length], bg = pal[0], fg = pal[1]; // plaque：橋頭柱上的石刻名牌
   if (vert) return canvasTex(64, 256, (c) => {
     c.fillStyle = bg; c.fillRect(0, 0, 64, 256); c.fillStyle = fg;
     const n = text.length, fs = Math.min(50, 236 / n);

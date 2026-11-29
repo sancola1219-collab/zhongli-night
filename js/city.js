@@ -239,6 +239,7 @@ W.collide = function (p, r) {
     }
   }
   eachPoly(p.x - r, p.z - r, p.x + r, p.z + r, (poly) => { const h = pushOut(p, r, poly); if (h) hit = h; });
+  { const wh = waterPush(p, r); if (wh) hit = wh; } // 河、圳、埤塘：擋在岸邊（橋上可以過）
   const bb = M.bounds, m = 40;
   if (p.x < bb[0] - m) { p.x = bb[0] - m; hit = { x: 1, z: 0 }; } else if (p.x > bb[2] + m) { p.x = bb[2] + m; hit = { x: -1, z: 0 }; }
   if (p.z < bb[1] - m) { p.z = bb[1] - m; hit = { x: 0, z: 1 }; } else if (p.z > bb[3] + m) { p.z = bb[3] + m; hit = { x: 0, z: -1 }; }
@@ -246,6 +247,7 @@ W.collide = function (p, r) {
 };
 W.blocked = function (x, z, r) { const q = { x, z }; W.collide(q, r); return Math.abs(q.x - x) > 1e-4 || Math.abs(q.z - z) > 1e-4; };
 W.hitsSolid = function (x, z, r) {
+  if (W.waterBlock(x, z, r)) return true; // 水裡（橋上不算）
   let hit = false;
   for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
     const a = W.grid.get(key(i, j)); if (!a) continue;
@@ -343,6 +345,307 @@ W.nearestEdge = function (x, z, maxD, filter) {
 const edgeByRoad = new Map(); for (const e of E) push(edgeByRoad, e.ri, e);
 W.edgeAt = function (ri, s) { const a = edgeByRoad.get(ri); if (!a) return null; const r = R[ri]; for (const e of a) if (s >= r.len[e.i0] - 1e-6 && s <= r.len[e.i1] + 1e-6) return e; return null; };
 
+/* ---------- 河川、圳溝、埤塘（水面在地面以下）與橋 ---------- */
+// 線狀水道（河、溪、圳、排水溝）每一段是一個四邊形，兩岸用斜接接起來；埤塘和 OSM 畫成面的河道是多邊形。
+// cityb.js 會把水上的地面挖掉（模板緩衝），畫河岸牆、河床、水面、護欄；道路、鐵路和水重疊的地方是「橋」（可以走、可以開車）。
+// 其他地方的水會把人和車擋在岸邊（岸邊有護欄、矮牆或圍籬），不會走進河裡。
+const WLV = { river: [-2.3, -2.95], canal: [-1.45, -1.85], drain: [-0.8, -1.0], pond: [-0.6, -1.35] }; // 水面、河床的高度
+const WRANK = { river: 3, canal: 2, drain: 1, pond: 0 };
+const lineKind = w => w >= 15 ? 'river' : w >= 5 ? 'canal' : 'drain';
+const wU = W.wUnits = [], wGrid = new Map(), weGrid = new Map(), clGrid = new Map(), cGrid = new Map(), wCor = W.wCorr = [];
+const wTileL = W.wTileL = new Map(), wTileP = W.wTileP = new Map(), wTileC = W.wTileC = new Map();
+const bbOf = p => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } return [x0, z0, x1, z1]; };
+const cellsOf = (x0, z0, x1, z1, fn) => { for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) fn(key(i, j)); };
+const revP = p => { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); return q; };
+const nd2 = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz; let t = L > 1e-12 ? ((px - ax) * dx + (pz - az) * dz) / L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const x = ax + dx * t - px, z = az + dz * t - pz; return x * x + z * z; }; // 點到線段距離平方（不產生陣列）
+const segDist2 = (ax, az, bx, bz, cx, cz, dx, dz) => G2.segX(ax, az, bx, bz, cx, cz, dx, dz) >= 0 ? 0 : Math.min(nd2(cx, cz, ax, az, bx, bz), nd2(dx, dz, ax, az, bx, bz), nd2(ax, az, cx, cz, dx, dz), nd2(bx, bz, cx, cz, dx, dz));
+const polyLen = p => { let L = 0; for (let i = 2; i < p.length; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return L; };
+M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
+{
+  const t0 = performance.now();
+  /* 1. 面狀水域：去掉重複（OSM 的同一個埤塘在兩次下載裡各出現一次），統一成逆時針（外法線＝(dz,-dx)） */
+  const polys = [], seen = new Set();
+  const addP = (src, n) => {
+    let p = src.slice(); if (p.length >= 8 && p[0] === p[p.length - 2] && p[1] === p[p.length - 1]) p.length -= 2;
+    if (p.length < 6) return; const k = p.slice(0, 4).join(',') + ':' + p.length; if (seen.has(k)) return; seen.add(k);
+    const a = G2.area(p); if (Math.abs(a) < 12) return; if (a < 0) p = revP(p);
+    polys.push({ p, n, bb: bbOf(p), area: Math.abs(a) });
+  };
+  M.waterP.forEach(w => addP(w.p, w.n)); M.land.forEach(l => { if (l.t === 15) addP(l.p, l.n); });
+  /* 2. 線狀水道：同寬、首尾相接的接成一條（OSM 常把一條圳切成好幾段） */
+  const lines = [], ek = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
+  for (const w of M.waterL) { const p = []; for (let i = 0; i < w.p.length; i += 2) if (!p.length || Math.hypot(w.p[i] - p[p.length - 2], w.p[i + 1] - p[p.length - 1]) > 0.05) p.push(w.p[i], w.p[i + 1]); if (p.length >= 4 && polyLen(p) > 2) lines.push({ p, w: w.w, n: w.n }); }
+  {
+    const ends = new Map(), addE = (k, i) => { let a = ends.get(k); if (!a) ends.set(k, a = []); a.push(i); }, dead = new Set();
+    lines.forEach((l, i) => { addE(ek(l.p[0], l.p[1]), i); addE(ek(l.p[l.p.length - 2], l.p[l.p.length - 1]), i); });
+    const grow = (i) => {
+      const l = lines[i];
+      for (let g = 0; g < 80; g++) {
+        const k = ek(l.p[l.p.length - 2], l.p[l.p.length - 1]), at = (ends.get(k) || []).filter(j => !dead.has(j));
+        if (at.length !== 2) return; // 三條以上在同一點是匯流處，不接
+        const j = at[0] === i ? at[1] : at[0]; if (j === i || lines[j].w !== l.w) return;
+        let q = lines[j].p; if (ek(q[0], q[1]) !== k) q = revP(q); if (ek(q[0], q[1]) !== k) return;
+        l.p = l.p.concat(q.slice(2)); if (l.n < 0) l.n = lines[j].n; dead.add(j);
+        const fa = ends.get(ek(q[q.length - 2], q[q.length - 1])); if (fa) { const x = fa.indexOf(j); if (x >= 0) fa[x] = i; }
+        const ka = ends.get(k); if (ka) ends.set(k, ka.filter(x => x !== i && x !== j));
+      }
+    };
+    for (let i = 0; i < lines.length; i++) { if (dead.has(i)) continue; grow(i); const l = lines[i]; l.p = revP(l.p); grow(i); }
+    for (let i = lines.length - 1; i >= 0; i--) if (dead.has(i)) lines.splice(i, 1);
+  }
+  const F = W.wLines = lines; F.forEach((f, i) => { f.id = i; f.hw = f.w / 2; f.kind = lineKind(f.w); f.bb = bbOf(f.p); f.len = polyLen(f.p); });
+  // 水道中心線的格子索引（找支流匯入、找「步道有沒有跨過水」用）
+  for (const f of F) for (let i = 0; i + 3 < f.p.length; i += 2) { const p = f.p, m = f.hw; cellsOf(Math.min(p[i], p[i + 2]) - m, Math.min(p[i + 1], p[i + 3]) - m, Math.max(p[i], p[i + 2]) + m, Math.max(p[i + 1], p[i + 3]) + m, k => push(clGrid, k, f.id * 65536 + i / 2)); }
+  /* 3. 面狀水域是埤塘還是河道：裡面有一段水道流過就算那條水道的一部分，名字有「埤、陂、池」的是埤塘 */
+  for (const P of polys) {
+    const nm = W.name(P.n); let best = null;
+    if (!/埤|陂|池|潭|湖/.test(nm)) for (const f of F) {
+      const bb = f.bb; if (bb[2] < P.bb[0] || bb[0] > P.bb[2] || bb[3] < P.bb[1] || bb[1] > P.bb[3]) continue;
+      let L = 0; for (let i = 0; i + 3 < f.p.length; i += 2) { const mx = (f.p[i] + f.p[i + 2]) / 2, mz = (f.p[i + 1] + f.p[i + 3]) / 2; if (mx > P.bb[0] && mx < P.bb[2] && mz > P.bb[1] && mz < P.bb[3] && pip(P.p, mx, mz)) L += Math.hypot(f.p[i + 2] - f.p[i], f.p[i + 3] - f.p[i + 1]); }
+      if (L >= 25 && (!best || WRANK[f.kind] > WRANK[best])) best = f.kind;
+    }
+    P.kind = best || (/埤|陂|池|潭|湖/.test(nm) ? 'pond' : /溪|川|河/.test(nm) ? 'river' : /圳|渠/.test(nm) ? 'canal' : 'pond');
+  }
+  const pGrid = new Map(); for (const P of polys) for (let i = Math.floor(P.bb[0] / TILE); i <= Math.floor(P.bb[2] / TILE); i++) for (let j = Math.floor(P.bb[1] / TILE); j <= Math.floor(P.bb[3] / TILE); j++) push(pGrid, key(i, j), P);
+  const polyAt = (x, z, test) => { for (const P of pGrid.get(key(Math.floor(x / TILE), Math.floor(z / TILE))) || []) { const bb = P.bb; if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue; if ((!test || test(P)) && pip(P.p, x, z)) return P; } return null; };
+  /* 4. 水道的頭尾：接到別的水道（不同寬）→ 直接相通；流進不同深度的河、埤塘 → 在岸邊截斷、做出水口；什麼都沒接 → 涵洞口的擋土牆 */
+  const endKey = new Map(); for (const f of F) { for (const k of [ek(f.p[0], f.p[1]), ek(f.p[f.p.length - 2], f.p[f.p.length - 1])]) endKey.set(k, (endKey.get(k) || 0) + 1); }
+  const otherAt = (f, x, z, pad) => { // 這一點在別的水體裡：回傳那個水體的種類
+    const P = polyAt(x, z); if (P) return P.kind;
+    const a = clGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []; let k = null;
+    for (const v of a) { const g = F[v >>> 16]; if (g === f) continue; const i = (v & 65535) * 2; if (nd2(x, z, g.p[i], g.p[i + 1], g.p[i + 2], g.p[i + 3]) < (g.hw + pad) ** 2) { if (!k || WRANK[g.kind] > WRANK[k]) k = g.kind; } }
+    return k;
+  };
+  for (const f of F) {
+    f.endT = ['w', 'w']; f.outlet = [null, null];
+    for (const e of [0, 1]) {
+      let p = f.p; if (e === 1) p = revP(p);
+      if (endKey.get(ek(p[0], p[1])) > 1) { f.endT[e] = 'o'; continue; }
+      const k = otherAt(f, p[0], p[1], 0);
+      if (!k) continue;
+      if (k === f.kind) { f.endT[e] = 'o'; continue; }
+      // 往回走到離開那個水體的地方（多留 0.4 公尺），從那裡截斷
+      let cut = -1; const L = polyLen(p);
+      for (let s = 0.5, i = 0, acc = 0; s < L - 1; s += 0.5) {
+        while (i + 3 < p.length && acc + Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) < s) { acc += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]); i += 2; }
+        if (i + 3 >= p.length) break; const sl = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) || 1, t = (s - acc) / sl, x = p[i] + (p[i + 2] - p[i]) * t, z = p[i + 1] + (p[i + 3] - p[i + 1]) * t;
+        if (!otherAt(f, x, z, 0.4)) { cut = s; break; }
+      }
+      if (cut < 0) { f.drop = true; break; }
+      // 從起點截掉 cut 公尺
+      const q = []; let acc = 0, done = false;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const sl = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+        if (!done && acc + sl > cut) { const t = (cut - acc) / sl; q.push(p[i] + (p[i + 2] - p[i]) * t, p[i + 1] + (p[i + 3] - p[i + 1]) * t); done = true; }
+        if (done) q.push(p[i + 2], p[i + 3]); acc += sl;
+      }
+      if (q.length < 4) { f.drop = true; break; }
+      f.outlet[e] = { x: p[0], z: p[1], kind: k }; f.p = e === 1 ? revP(q) : q;
+    }
+    f.lv = WLV[f.kind];
+  }
+  /* 5. 兩岸的斜接點，切成四邊形 */
+  const addU = u => { u.id = wU.length; wU.push(u); if (u.t === 1) cellsOf(u.bb[0], u.bb[1], u.bb[2], u.bb[3], k => push(wGrid, k, u)); };
+  for (const f of F) {
+    if (f.drop) continue; const p = f.p, n = p.length / 2, hw = f.hw, lp = new Float64Array(2 * n), ln = new Float64Array(2 * n);
+    for (let i = 0; i < n; i++) {
+      const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
+      let ax = p[2 * i] - p[2 * i0], az = p[2 * i + 1] - p[2 * i0 + 1], bx = p[2 * i1] - p[2 * i], bz = p[2 * i1 + 1] - p[2 * i + 1];
+      const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz); if (la > 1e-6) { ax /= la; az /= la; } else { ax = bx / (lb || 1); az = bz / (lb || 1); } if (lb > 1e-6) { bx /= lb; bz /= lb; } else { bx = ax; bz = az; }
+      let mx = -az - bz, mz = ax + bx; const ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml; // 兩段的左法線平均
+      const k = hw / Math.max(0.45, mx * -bz + mz * bx);
+      lp[2 * i] = p[2 * i] + mx * k; lp[2 * i + 1] = p[2 * i + 1] + mz * k; ln[2 * i] = p[2 * i] - mx * k; ln[2 * i + 1] = p[2 * i + 1] - mz * k;
+    }
+    f.lp = lp; f.ln = ln; f.units = [];
+    // 中點在同種類（或更深）的面狀河道裡的那幾段不用做（OSM 同一條河同時有中心線和河道範圍）
+    const cov = []; for (let i = 0; i < n - 1; i++) { const mx = (p[2 * i] + p[2 * i + 2]) / 2, mz = (p[2 * i + 1] + p[2 * i + 3]) / 2; cov.push(!!polyAt(mx, mz, P => WRANK[P.kind] >= WRANK[f.kind] && P.kind !== 'pond')); }
+    for (let i = 0; i < n - 1; i++) {
+      if (cov[i]) continue;
+      let q = [lp[2 * i], lp[2 * i + 1], lp[2 * i + 2], lp[2 * i + 3], ln[2 * i + 2], ln[2 * i + 3], ln[2 * i], ln[2 * i + 1]];
+      const eA = i === 0 ? f.endT[0] : cov[i - 1] ? 'o' : 'j', eB = i === n - 2 ? f.endT[1] : cov[i + 1] ? 'o' : 'j';
+      const e = ['b', eB, 'b', eA]; // 邊 0：左岸 i→i+1，邊 1：i+1 端，邊 2：右岸，邊 3：i 端
+      if (G2.area(q) < 0) q = revP(q); // 反過來排之後，邊 1 仍然是 i+1 端、邊 3 是 i 端
+      const u = { t: 1, f, i, p: q, bb: bbOf(q), kind: f.kind, wy: f.lv[0], by: f.lv[1], e, ax: p[2 * i], az: p[2 * i + 1], bx: p[2 * i + 2], bz: p[2 * i + 3], n: f.n };
+      addU(u); f.units.push(u);
+      push(wTileL, key(Math.floor((u.ax + u.bx) / 2 / TILE), Math.floor((u.az + u.bz) / 2 / TILE)), u);
+    }
+  }
+  for (const P of polys) {
+    const u = { t: 2, f: P, p: P.p, bb: P.bb, kind: P.kind, wy: WLV[P.kind][0], by: WLV[P.kind][1], n: P.n, area: P.area }; addU(u); P.u = u;
+    const p = u.p, m = p.length / 2, eC = new Set(); u.inC = new Set();
+    for (let k = 0; k < m; k++) { const a = 2 * k, b = (2 * k + 2) % p.length; cellsOf(Math.min(p[a], p[b]), Math.min(p[a + 1], p[b + 1]), Math.max(p[a], p[b]), Math.max(p[a + 1], p[b + 1]), c => { push(weGrid, c, u.id * 65536 + k); eC.add(c); }); }
+    // 只登記真的有水的格子（岸邊經過的格子＋整格都在水裡的格子），不用整個外框：大埤塘的外框裡大多是陸地
+    for (const c of eC) push(wGrid, c, u); u.cells = [...eC];
+    const j0 = Math.floor(P.bb[1] / CELL), rowX = [];
+    for (let k = 0; k < m; k++) { // 掃描線：每條岸邊和哪幾列格子中心的水平線相交
+      const a = 2 * k, b = (a + 2) % p.length, za = p[a + 1], zb = p[b + 1];
+      for (let j = Math.ceil(Math.min(za, zb) / CELL - 0.5); (j + 0.5) * CELL < Math.max(za, zb); j++) { const zc = (j + 0.5) * CELL; if ((za > zc) !== (zb > zc)) (rowX[j - j0] || (rowX[j - j0] = [])).push(p[a] + (p[b] - p[a]) * (zc - za) / (zb - za)); }
+    }
+    for (let j = j0; j <= Math.floor(P.bb[3] / CELL); j++) {
+      const xs = rowX[j - j0]; if (!xs) continue;
+      xs.sort((a, b) => a - b);
+      for (let q = 0; q + 1 < xs.length; q += 2) for (let i = Math.ceil(xs[q] / CELL - 0.5); (i + 0.5) * CELL <= xs[q + 1]; i++) { const c = key(i, j); if (!eC.has(c)) { push(wGrid, c, u); u.inC.add(c); u.cells.push(c); } }
+    }
+    if (u.kind === 'pond') { // 埤塘的岸是斜坡：每個頂點往內 1.8 公尺（斜接）
+      const inr = new Float64Array(p.length);
+      for (let k = 0; k < m; k++) {
+        const a = ((k - 1 + m) % m) * 2, b = k * 2, c = ((k + 1) % m) * 2;
+        let ax = p[b] - p[a], az = p[b + 1] - p[a + 1], bx = p[c] - p[b], bz = p[c + 1] - p[b + 1]; const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1; ax /= la; az /= la; bx /= lb; bz /= lb;
+        let nx = -az - bz, nz = ax + bx; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl; const d = Math.min(1.8, 0.35 * Math.min(la, lb) + 0.6) / Math.max(0.5, nx * -bz + nz * bx);
+        inr[b] = p[b] + nx * d; inr[b + 1] = p[b + 1] + nz * d;
+      }
+      u.inr = inr;
+    }
+    for (let i = Math.floor(P.bb[0] / TILE); i <= Math.floor(P.bb[2] / TILE); i++) for (let j = Math.floor(P.bb[1] / TILE); j <= Math.floor(P.bb[3] / TILE); j++) push(wTileP, key(i, j), u);
+  }
+  /* 6. 同深度的水重疊（河道範圍接中心線、同深度的支流）：重疊的那一小段只畫一次水面，不然半透明的水會疊出深色的一塊 */
+  for (const u of wU) {
+    if (u.t !== 1) continue; const bb = u.bb, oth = [];
+    cellsOf(bb[0], bb[1], bb[2], bb[3], k => { for (const v of wGrid.get(k) || []) { if (v === u || v.f === u.f || v.kind !== u.kind || oth.includes(v)) continue; const b2 = v.bb; if (b2[2] < bb[0] || b2[0] > bb[2] || b2[3] < bb[1] || b2[1] > bb[3]) continue; if (v.t === 2 || v.f.w > u.f.w || (v.f.w === u.f.w && v.f.id < u.f.id)) oth.push(v); } });
+    if (!oth.length) continue;
+    const q = u.p, L = Math.hypot(u.bx - u.ax, u.bz - u.az), n = Math.max(1, Math.ceil(L / 2)), pcs = [];
+    // 四邊形的兩條岸邊：q[0..1]→q[2..3] 和 q[6..7]→q[4..5] 方向一致
+    for (let s = 0; s < n; s++) {
+      const t0 = s / n, t1 = (s + 1) / n, l = (a, b, t) => a + (b - a) * t;
+      const c = [l(q[0], q[2], t0), l(q[1], q[3], t0), l(q[0], q[2], t1), l(q[1], q[3], t1), l(q[6], q[4], t1), l(q[7], q[5], t1), l(q[6], q[4], t0), l(q[7], q[5], t0)];
+      const cx = (c[0] + c[2] + c[4] + c[6]) / 4, cz = (c[1] + c[3] + c[5] + c[7]) / 4;
+      if (!oth.some(v => pip(v.p, cx, cz))) pcs.push(c);
+    }
+    u.pcs = pcs;
+  }
+  /* 7. 橋面通道：道路、鐵路和水重疊的地方。車道（巷子以上）只要壓到水就算；步道、田間小路要真的跨過水（或 OSM 標成橋）才算 */
+  const touchSeg = (u, ax, az, bx, bz, hc) => {
+    const bb = u.bb; if (Math.max(ax, bx) < bb[0] - hc || Math.min(ax, bx) > bb[2] + hc || Math.max(az, bz) < bb[1] - hc || Math.min(az, bz) > bb[3] + hc) return false;
+    if (u.t === 1) { const q = u.p; if (pip(q, ax, az) || pip(q, bx, bz)) return true; for (let k = 0; k < 4; k++) if (segDist2(ax, az, bx, bz, q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8]) < hc * hc) return true; return false; }
+    let hit = false; const p = u.p;
+    cellsOf(Math.min(ax, bx) - hc, Math.min(az, bz) - hc, Math.max(ax, bx) + hc, Math.max(az, bz) + hc, c => { if (hit) return; for (const v of weGrid.get(c) || []) { if ((v >>> 16) !== u.id) continue; const k = v & 65535, a = 2 * k, b = (a + 2) % p.length; if (segDist2(ax, az, bx, bz, p[a], p[a + 1], p[b], p[b + 1]) < hc * hc) { hit = true; return; } } });
+    if (hit) return true; const mx = (ax + bx) / 2, mz = (az + bz) / 2, mc = key(Math.floor(mx / CELL), Math.floor(mz / CELL));
+    return u.inC.has(mc) || (wGrid.get(mc) || []).includes(u) && pip(p, mx, mz);
+  };
+  const crossCL = (ax, az, bx, bz) => { let hit = false; cellsOf(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), c => { if (hit) return; for (const v of clGrid.get(c) || []) { const f = F[v >>> 16], i = (v & 65535) * 2; if (G2.segX(ax, az, bx, bz, f.p[i], f.p[i + 1], f.p[i + 2], f.p[i + 3]) >= 0) { hit = true; return; } } }); return hit; };
+  /* 線段 (x0,z0)→(x1,z1) 落在水域單元裡的參數區間 [t0,t1,…] */
+  const lineIn = (u, x0, z0, x1, z1) => {
+    const q = u.p, ts = [], ex = (ax, az, bx, bz) => { const t = G2.segX(x0, z0, x1, z1, ax, az, bx, bz); if (t >= 0) ts.push(t); };
+    if (u.t === 1) for (let k = 0; k < 4; k++) ex(q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8]);
+    else { const seen = new Set(); cellsOf(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), c => { for (const v of weGrid.get(c) || []) { if ((v >>> 16) !== u.id || seen.has(v)) continue; seen.add(v); const k = v & 65535, a = 2 * k, b = (a + 2) % q.length; ex(q[a], q[a + 1], q[b], q[b + 1]); } }); }
+    ts.sort((a, b) => a - b); const out = []; let ins = pip(q, x0, z0), last = 0;
+    for (const t of ts) { if (ins) out.push(last, t); ins = !ins; last = t; }
+    if (ins) out.push(last, 1);
+    return out;
+  };
+  const wetPure = (x, z) => { const a = wGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (a) for (const u of a) { const bb = u.bb; if (x >= bb[0] && x <= bb[2] && z >= bb[1] && z <= bb[3] && pip(u.p, x, z)) return u; } return null; };
+  const addC = (ax, az, bx, bz, hc, kind, o, us) => {
+    let dx = bx - ax, dz = bz - az; const L0 = Math.hypot(dx, dz); if (L0 < 0.05) return; dx /= L0; dz /= L0;
+    const e0 = o.ext0 ? Math.min(hc, 3) : 0, e1 = o.ext1 ? Math.min(hc, 3) : 0, sx = ax - dx * e0, sz = az - dz * e0, L = L0 + e0 + e1;
+    let s0 = 1e9, s1 = -1e9, wn = -1;
+    // 路面中線和兩側（共五條線）各自和水域相交的範圍（算交點，不用逐點取樣）
+    for (const u of us) for (let k = -2; k <= 2; k++) {
+      const oo = hc * k / 2, x0 = sx - dz * oo, z0 = sz + dx * oo, x1 = x0 + dx * L, z1 = z0 + dz * L, iv = lineIn(u, x0, z0, x1, z1);
+      for (let m = 0; m < iv.length; m += 2) { s0 = Math.min(s0, iv[m] * L); s1 = Math.max(s1, iv[m + 1] * L); if (wn < 0 && u.n >= 0) wn = u.n; }
+    }
+    if (s1 < s0) return;
+    if (kind === 'foot') { // 橋旁邊另外畫的人行道（OSM 的 footway=sidewalk）已經在車道橋的範圍裡：不另外做一座橋
+      let inn = 0, all = 0;
+      for (let s = s0; s <= s1 + 1e-6; s += 1) { all++; const x = sx + dx * s, z = sz + dz * s; if ((cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []).some(c => { if (c.k === 'foot') return false; const ex = x - c.ax, ez = z - c.az, t = ex * c.dx + ez * c.dz; return t >= -0.5 && t <= c.L + 0.5 && Math.abs(-ex * c.dz + ez * c.dx) <= c.hc + 0.6; })) inn++; }
+      if (inn >= all * 0.6) return;
+    }
+    const c = Object.assign({ id: wCor.length, ax: sx, az: sz, dx, dz, L, hc, k: kind, s0, s1, wn }, o);
+    c.mx = sx + dx * (s0 + s1) / 2; c.mz = sz + dz * (s0 + s1) / 2;
+    wCor.push(c); push(wTileC, key(Math.floor(c.mx / TILE), Math.floor(c.mz / TILE)), c);
+    const ex = sx + dx * L, ez = sz + dz * L; cellsOf(Math.min(sx, ex) - hc, Math.min(sz, ez) - hc, Math.max(sx, ex) + hc, Math.max(sz, ez) + hc, k => push(cGrid, k, c));
+  };
+  const nearWater = (ax, az, bx, bz, hc) => { const us = []; cellsOf(Math.min(ax, bx) - hc, Math.min(az, bz) - hc, Math.max(ax, bx) + hc, Math.max(az, bz) + hc, k => { for (const u of wGrid.get(k) || []) if (!us.includes(u) && touchSeg(u, ax, az, bx, bz, hc)) us.push(u); }); return us; };
+  { // 只看水域格子裡的路段（segGrid 每段路都外擴了 路寬/2＋3 公尺登記）
+    const segU = new Map(), hcOf = r => r.w / 2 + (r.sw ? SW : r.c >= 10 ? 0.3 : 0.5);
+    for (const u of wU) { // 每個水域單元只看它所在格子裡的路段，每段路只測一次
+      const tested = new Set(), see = c => { for (const v of segGrid.get(c) || []) {
+        if (tested.has(v)) continue; tested.add(v); const r = R[v >> 12]; if (r.tu || r.elev || r.c > 12) continue; const i = v & 4095, p = r.p;
+        if (touchSeg(u, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3], hcOf(r))) { let a = segU.get(v); if (!a) segU.set(v, a = []); a.push(u); }
+      } };
+      if (u.t === 1) cellsOf(u.bb[0], u.bb[1], u.bb[2], u.bb[3], see); else for (const c of u.cells) see(c);
+    }
+    const segK = [...segU.keys()].sort((a, b) => (R[a >> 12].c >= 10) - (R[b >> 12].c >= 10) || a - b); // 車道先做，人行道後做（才知道有沒有被車道橋涵蓋）
+    for (const v of segK) {
+      const ri = v >> 12, i = v & 4095, r = R[ri], p = r.p, n = p.length / 2, foot = r.c >= 10, hc = hcOf(r), us = segU.get(v);
+      const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
+      if (foot && !r.b && !crossCL(ax, az, bx, bz)) continue;
+      addC(ax, az, bx, bz, hc, foot ? 'foot' : 'road', { r, ri, si: i, w: r.w, sw: !!r.sw, ext0: i > 0 || J[r.j[1]].deg > 1, ext1: i < n - 2 || J[r.j[r.j.length - 1]].deg > 1 }, us);
+    }
+  }
+  M.rails.forEach(rl => {
+    if (rl.tu || (rl.b && rl.L > 150)) return; const p = rl.p, n = p.length / 2;
+    for (let i = 0; i < n - 1; i++) { const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3]; const us = nearWater(ax, az, bx, bz, 2.6); if (us.length) addC(ax, az, bx, bz, 2.6, 'rail', { rl, w: 4.4, ext0: i > 0, ext1: i < n - 2 }, us); }
+  });
+  W.wStats = { lines: F.length, units: wU.length, polys: polys.length, corridors: wCor.length, ms: Math.round(performance.now() - t0) };
+}
+/* ---- 查詢：這一點有沒有水、在不在橋上 ---- */
+let wst = 1;
+function unitsIn(x0, z0, x1, z1, fn) {
+  wst++;
+  for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
+    const a = wGrid.get(key(i, j)); if (!a) continue;
+    for (const u of a) { if (u.st === wst) continue; u.st = wst; const bb = u.bb; if (bb[2] < x0 || bb[0] > x1 || bb[3] < z0 || bb[1] > z1) continue; if (fn(u) === false) return; }
+  }
+}
+function polyEdges(u, x0, z0, x1, z1, fn) { // 多邊形在這個範圍附近的邊（邊的索引 k）
+  for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
+    const a = weGrid.get(key(i, j)); if (!a) continue;
+    for (const v of a) if ((v >>> 16) === u.id && fn(v & 65535) === false) return;
+  }
+}
+/* 圓（x,z,半徑 r）有沒有碰到這個水域：在裡面，或離真正的岸邊（不是兩段之間的接縫）不到 r */
+function touchU(u, x, z, r) {
+  const bb = u.bb; if (x < bb[0] - r || x > bb[2] + r || z < bb[1] - r || z > bb[3] + r) return false;
+  const p = u.p;
+  if (u.t === 1) { if (pip(p, x, z)) return true; if (r <= 0) return false; for (let k = 0; k < 4; k++) { const e = u.e[k]; if (e !== 'b' && e !== 'w') continue; if (nd2(x, z, p[2 * k], p[2 * k + 1], p[(2 * k + 2) % 8], p[(2 * k + 3) % 8]) < r * r) return true; } return false; }
+  let t = false;
+  if (r > 0) polyEdges(u, x - r, z - r, x + r, z + r, k => { const a = 2 * k, b = (a + 2) % p.length; if (nd2(x, z, p[a], p[a + 1], p[b], p[b + 1]) < r * r) { t = true; return false; } });
+  return t || pip(p, x, z);
+}
+function wetTouch(x, z, r, skip) { let t = false; unitsIn(x - r, z - r, x + r, z + r, u => { if (u !== skip && touchU(u, x, z, r)) { t = true; return false; } }); return t; }
+/* 在橋面通道上（往內縮 r，車身、人不會超出護欄） */
+function onDeck(x, z, r) {
+  const a = cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!a) return false;
+  for (const c of a) { const ex = x - c.ax, ez = z - c.az, s = ex * c.dx + ez * c.dz; if (s < 0 || s > c.L) continue; if (Math.abs(-ex * c.dz + ez * c.dx) <= Math.max(0.15, c.hc - r)) return true; }
+  return false;
+}
+W.wetAt = (x, z) => wetTouch(x, z, 0);                                   // 這一點是水（不管有沒有橋）
+W.wetOther = (x, z, skip) => wetTouch(x, z, 0, skip);
+W.waterBlock = (x, z, r) => wetTouch(x, z, r) && !onDeck(x, z, r);       // 人、車站在這裡會碰到水（橋上不算）
+W.onDeck = onDeck;
+W.inCorr = function (x, z, pad, skip) { // 在某個橋面通道裡（外擴 pad，可以排除某一條）
+  const a = cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!a) return null;
+  for (const c of a) { if (c === skip) continue; const ex = x - c.ax, ez = z - c.az, s = ex * c.dx + ez * c.dz; if (s < -pad || s > c.L + pad) continue; if (Math.abs(-ex * c.dz + ez * c.dx) <= c.hc + pad) return c; }
+  return null;
+};
+W.waterUnitAt = (x, z) => { let f = null; unitsIn(x, z, x, z, u => { if (touchU(u, x, z, 0)) { f = u; return false; } }); return f; };
+/* 碰到水：推回最近的岸上，或推回橋面（看哪個比較近） */
+function waterPush(p, r) {
+  let hit = null;
+  for (let it = 0; it < 3; it++) {
+    const x = p.x, z = p.z;
+    if (!wetTouch(x, z, r) || onDeck(x, z, r)) break;
+    let bd = 1e18, bx = 0, bz = 0, fd = 1e18, fx = 0, fz = 0;
+    const cand = (tx, tz) => { const d = (tx - x) ** 2 + (tz - z) ** 2; if (d < fd) { fd = d; fx = tx; fz = tz; } if (d < bd && (onDeck(tx, tz, r) || !wetTouch(tx, tz, r * 0.97))) { bd = d; bx = tx; bz = tz; } };
+    for (const R0 of [r + 4, 40, 400]) {
+      unitsIn(x - R0, z - R0, x + R0, z + R0, u => {
+        const q = u.p, ins = pip(q, x, z);
+        const edge = (ax, az, ex, ez) => { const L = Math.hypot(ex - ax, ez - az); if (L < 1e-6) return; const n2 = near(x, z, ax, az, ex, ez); let nx = (ez - az) / L, nz = -(ex - ax) / L; if (!ins && n2[3] > 1e-8) { const d = Math.sqrt(n2[3]); nx = (x - n2[0]) / d; nz = (z - n2[1]) / d; } cand(n2[0] + nx * r * 1.03, n2[1] + nz * r * 1.03); };
+        if (u.t === 1) { for (let k = 0; k < 4; k++) if (u.e[k] === 'b' || u.e[k] === 'w') edge(q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8]); }
+        else polyEdges(u, x - R0, z - R0, x + R0, z + R0, k => { const a = 2 * k, b = (a + 2) % q.length; edge(q[a], q[a + 1], q[b], q[b + 1]); });
+      });
+      if (bd < 1e18) break;
+    }
+    const a = cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
+    for (const c of a) { const ex = x - c.ax, ez = z - c.az, h = Math.max(0.15, c.hc - r) * 0.97; const s = Math.max(0.05, Math.min(c.L - 0.05, ex * c.dx + ez * c.dz)), o = Math.max(-h, Math.min(h, -ex * c.dz + ez * c.dx)); cand(c.ax + c.dx * s - c.dz * o, c.az + c.dz * s + c.dx * o); }
+    if (fd >= 1e18) break;
+    const tx = bd < 1e18 ? bx : fx, tz = bd < 1e18 ? bz : fz, dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz) || 1e-6;
+    p.x = tx; p.z = tz; hit = { x: dx / d, z: dz / d };
+  }
+  return hit;
+}
+W.waterPush = waterPush;
+
 /* ---------- 地名 ---------- */
 const nameCache = new Map();
 W.areaName = function (x, z) {
@@ -420,7 +723,8 @@ W.lightGroup = function (q, dx, dz) {
 };
 
 /* ---------- 地圖（小地圖用 256 公尺一塊的快取，大地圖整區畫一次） ---------- */
-const LC = { 1: '#3a3f46', 2: '#4a4640', 3: '#41444a', 4: '#3e5a32', 5: '#3d6a35', 6: '#2f5a2a', 7: '#4a4a3e', 8: '#5a5240', 9: '#5a3a35', 10: '#4a5040', 11: '#3f6b3a', 12: '#4b7041', 13: '#4a4a52', 14: '#4a5560', 16: '#5a5650' };
+const LC = { 1: '#3a3f46', 2: '#4a4640', 3: '#41444a', 4: '#3e5a32', 5: '#3d6a35', 6: '#2f5a2a', 7: '#4a4a3e', 8: '#5a5240', 9: '#5a3a35', 10: '#4a5040', 11: '#3f6b3a', 12: '#4b7041', 13: '#4a4a52', 14: '#4a5560', 15: '#56887a', 16: '#5a5650' }; // 15：蓄水池、滯洪池（和水同色）
+const WM = W.WATER_MAP = '#56887a', WBANK = '#8e928c'; // 地圖上的水色：照遊戲裡白天看到的溪水、埤塘顏色；河岸水泥
 const RCOL = c => c <= 2 ? '#e8c35a' : c <= 4 ? '#d8d8d8' : c <= 7 ? '#a9adb3' : '#8a8f96';
 const mapTiles = new Map();
 function drawMapTile(i, j) {
@@ -428,7 +732,10 @@ function drawMapTile(i, j) {
   x.fillStyle = '#2b2f35'; x.fillRect(0, 0, TILE, TILE);
   const poly = (p, fill) => { x.beginPath(); x.moveTo(p[0] - X0, p[1] - Z0); for (let k = 2; k < p.length; k += 2) x.lineTo(p[k] - X0, p[k + 1] - Z0); x.closePath(); x.fillStyle = fill; x.fill(); };
   for (const l of landTile.get(key(i, j)) || []) poly(l.p, LC[l.t] || '#33363b');
-  for (const w of waterTile.get(key(i, j)) || []) { if (w.poly) poly(w.p, '#2f6f9f'); else { x.strokeStyle = '#2f6f9f'; x.lineWidth = Math.max(1.5, w.w); x.beginPath(); x.moveTo(w.p[0] - X0, w.p[1] - Z0); for (let k = 2; k < w.p.length; k += 2) x.lineTo(w.p[k] - X0, w.p[k + 1] - Z0); x.stroke(); } }
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  const wl = (w, col, wd) => { x.strokeStyle = col; x.lineWidth = wd; x.beginPath(); x.moveTo(w.p[0] - X0, w.p[1] - Z0); for (let k = 2; k < w.p.length; k += 2) x.lineTo(w.p[k] - X0, w.p[k + 1] - Z0); x.stroke(); };
+  for (const w of waterTile.get(key(i, j)) || []) if (!w.poly && w.w >= 5) wl(w, WBANK, w.w + 1.6); // 河岸的水泥護岸
+  for (const w of waterTile.get(key(i, j)) || []) { if (w.poly) poly(w.p, WM); else wl(w, WM, Math.max(1.5, w.w)); }
   for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const bd of bTile.get(key(a, b)) || []) { const bb = bd.bb; if (bb[2] < X0 || bb[0] > X0 + TILE || bb[3] < Z0 || bb[1] > Z0 + TILE) continue; poly(bd.p, '#555b64'); }
   x.lineCap = 'round'; x.lineJoin = 'round';
   const seen = new Set();
@@ -457,8 +764,9 @@ W.bigMap = function () {
   const path = p => { x.beginPath(); let q = T(p[0], p[1]); x.moveTo(q[0], q[1]); for (let k = 2; k < p.length; k += 2) { q = T(p[k], p[k + 1]); x.lineTo(q[0], q[1]); } };
   x.fillStyle = '#2b2f35'; for (const b of M.boundary) { path(b); x.fill(); }
   for (const l of M.land) { path(l.p); x.closePath(); x.fillStyle = LC[l.t] || '#33363b'; x.fill(); }
-  for (const w of M.waterP) { path(w.p); x.closePath(); x.fillStyle = '#2f6f9f'; x.fill(); }
-  x.strokeStyle = '#2f6f9f'; for (const w of M.waterL) { x.lineWidth = Math.max(0.8, w.w * sc); path(w.p); x.stroke(); }
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  for (const w of M.waterP) { path(w.p); x.closePath(); x.fillStyle = WM; x.fill(); }
+  x.strokeStyle = WM; for (const w of M.waterL) { x.lineWidth = Math.max(0.8, w.w * sc); path(w.p); x.stroke(); }
   x.lineCap = 'round'; x.lineJoin = 'round';
   for (const pass of [11, 9, 7, 5, 3, 1]) for (const r of R) { if (r.tu || r.c > pass || r.c <= pass - 2) continue; x.strokeStyle = r.elev ? '#6b6150' : RCOL(r.c); x.lineWidth = Math.max(r.c <= 5 ? 1.4 : 0.6, r.w * sc); path(r.p); x.stroke(); }
   x.strokeStyle = '#a08f6a'; x.lineWidth = 2; for (const rl of M.rails) { if (rl.tu) continue; path(rl.p); x.stroke(); }
