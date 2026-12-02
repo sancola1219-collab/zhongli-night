@@ -166,6 +166,7 @@ const SAY = {
   hi: ['嗨！又是你～', '欸，剛剛那個年輕人。', '今天也辛苦了喔。'],
   avoid: ['……離我遠一點。', '又是你？別過來。', '我不想跟你講話。'],
   swing: ['發什麼神經？', '你在跟空氣打架喔？', '這人怪怪的……'],
+  dance: ['哇，他在路邊跳舞欸！', '跳得不錯喔！', '這個人好嗨……', '欸欸快拍下來！', '是在練街舞嗎？'],
   ouch: ['啊！', '好痛！', '救命啊！', '你幹嘛打我！'],
   welcome: ['歡迎光臨～', '裡面請，慢慢看。', '人客來坐喔！'],
   tres: ['你誰啊？怎麼跑進我家！', '欸欸欸！出去出去！', '夭壽！有人闖進來！'],
@@ -192,7 +193,7 @@ E.spawnCiv = function (far) {
     const c = { x: n.x, z: n.z }, T = U.rand(25, 70), k = Math.random() < 0.35 ? 3 : 2;
     for (let i = 0; i < k; i++) {
       const m = i === 0 ? n : mkCiv({ leader: n, slot: i }), a = i / k * TAU + 0.5;
-      m.state = 'chat'; m.circle = c; m.chatT = T; m.gabT = U.rand(1, 7); m.x = c.x + Math.cos(a) * 0.72; m.z = c.z + Math.sin(a) * 0.72; m.y = n.y; m.yaw = Math.atan2(c.x - m.x, c.z - m.z);
+      m.state = 'chat'; m.circle = c; m.chatT = T; m.gabT = U.rand(1, 7); m.x = c.x + Math.cos(a) * 0.72; m.z = c.z + Math.sin(a) * 0.72; W.collide(m, 0.3); m.y = n.y; m.yaw = Math.atan2(c.x - m.x, c.z - m.z);
     }
   }
   return n;
@@ -243,6 +244,16 @@ function aware(n, dP) {
     return;
   }
   if (n.keeper) { if (p.room === n.room && cdOK(n, 'welcome', 25)) { E.say(n, tl(n, 'welcome'), 2.5); n.waveT = G.t + 1.2; } if (dP > 6) return; }
+  if (dP < 16 && cdOK(n, 'scan', 2)) for (const b of G.npcs) { // 發現有人倒在地上（要真的看得到：隔著牆不算）
+    if (b.hp > 0 || b.found || Math.abs(b.x - n.x) > 10 || Math.abs(b.z - n.z) > 10 || (!(b.room && b.room === n.room) && W.segHit(n.x, n.z, b.x, b.z))) continue;
+    b.found = true; E.say(n, tl(n, 'body'), 3); n.wx = b.x; n.wz = b.z;
+    if (t === 'timid') { n.state = 'flee'; n.fleeT = 6; n.fx = b.x; n.fz = b.z; } else { face(6, 'watch'); if (t !== 'chill' && U.dist(p.x, p.z, b.x, b.z) < 12) G.crime(0.5, b.x, b.z, { kind: 'body', caller: n }); }
+    return;
+  }
+  if (dP < 16) { // 隔著牆看不到：玩家在屋裡、路人在外面或隔壁（反過來也一樣），就不會對玩家在做什麼起反應
+    if (!(n.seeT > G.t)) { n.seeT = G.t + 0.5; n.seeP = (p.room && p.room === n.room) || !W.segHit(n.x, n.z, p.x, p.z); }
+    if (!n.seeP) { n.nearT = 0; return; }
+  }
   if (pv) { // 車子衝著人來（尤其開上人行道）
     if (dP < 7 && ps > 4) {
       const fx = Math.sin(pv.yaw) * Math.sign(pv.speed), fz = Math.cos(pv.yaw) * Math.sign(pv.speed), dx = n.x - pv.x, dz = n.z - pv.z;
@@ -264,18 +275,12 @@ function aware(n, dP) {
   if (ps > 6 && dP < 2.6 && cdOK(n, 'sprint', 18) && Math.random() < 0.4) { E.say(n, tl(n, 'sprint'), 2.6); n.lookT = G.t + 2; return; }
   if (dP < 5 && dP > 1.5 && n.mood >= 1 && cdOK(n, 'hi', 40)) { E.say(n, tl(n, 'hi'), 2.6); n.waveT = G.t + 1.6; n.lookT = G.t + 2.5; return; }                                 // 記得你對他好
   if (dP < 4 && n.mood <= -2 && cdOK(n, 'avoid', 30)) { E.say(n, tl(n, 'avoid'), 2.6); if (t === 'timid' || t === 'friendly' || t === 'nosy') flee(3); else n.lookT = G.t + 2.5; return; } // 也記得你對他壞
-  if (dP < 16 && cdOK(n, 'scan', 2)) for (const b of G.npcs) { // 發現有人倒在地上
-    if (b.hp > 0 || b.found || Math.abs(b.x - n.x) > 10 || Math.abs(b.z - n.z) > 10) continue;
-    b.found = true; E.say(n, tl(n, 'body'), 3); n.wx = b.x; n.wz = b.z;
-    if (t === 'timid') { n.state = 'flee'; n.fleeT = 6; n.fx = b.x; n.fz = b.z; } else { face(6, 'watch'); if (t !== 'chill' && U.dist(p.x, p.z, b.x, b.z) < 12) G.crime(0.5, b.x, b.z, { kind: 'body', caller: n }); }
-    break;
-  }
 }
 /* 玩家做了某件引人注意的事（對空揮拳、按喇叭…） */
 E.notice = function (kind, x, z, r) {
   for (const n of G.npcs) {
     if (n.type !== 'civ' || n.hp <= 0 || n.air || n.mission) continue;
-    if (Math.abs(n.x - x) > r || Math.abs(n.z - z) > r || !cdOK(n, kind, 8)) continue;
+    if (Math.abs(n.x - x) > r || Math.abs(n.z - z) > r || W.segHit(n.x, n.z, x, z) || !cdOK(n, kind, 8)) continue; // 隔著牆看不到
     if (Math.random() < 0.6) { E.say(n, tl(n, kind), 2.5); n.lookT = G.t + 2.5; if (kind === 'swing' && n.trait === 'timid') { n.state = 'flee'; n.fleeT = 3; n.fx = x; n.fz = z; } }
   }
 };
@@ -430,8 +435,8 @@ function updateNPC(n, dt) {
       if (L.state === 'chat') { n.state = 'chat'; n.circle = L.circle; n.chatT = L.chatT; break; }
       const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), sd = n.slot === 1 ? (L.sideS || (L.sideS = Math.random() < 0.5 ? 1 : -1)) : -(L.sideS || 1), bk = n.slot === 1 ? 0.1 : 0.75, lat = n.slot === 1 ? 0.8 : 0.35;
       const tx = L.x - fz * sd * lat - fx * bk, tz = L.z + fx * sd * lat - fz * bk, dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
-      if (d > 14) { n.x = tx; n.z = tz; }
-      else if (d > 0.12) { sp = Math.min(d > 1.2 ? 2.6 : L.speed + 0.25, d * 4); n.x += dx / d * sp * dt; n.z += dz / d * sp * dt; n.yaw = U.angLerp(n.yaw, d > 0.5 ? Math.atan2(dx, dz) : L.yaw, 7 * dt); }
+      if (d > 14) { const bx = L.x - fx * 0.8, bz = L.z - fz * 0.8; if (!W.hitsSolid(tx, tz, 0.35)) { n.x = tx; n.z = tz; } else if (!W.hitsSolid(bx, bz, 0.35)) { n.x = bx; n.z = bz; } else { n.x = L.x; n.z = L.z; } W.collide(n, 0.35); } // 落後太多：瞬移到旁邊，但不能瞬移進牆裡
+      else if (d > 0.12) { sp = Math.min(d > 1.2 ? 2.6 : L.speed + 0.25, d * 4); n.x += dx / d * sp * dt; n.z += dz / d * sp * dt; W.collide(n, 0.35); n.yaw = U.angLerp(n.yaw, d > 0.5 ? Math.atan2(dx, dz) : L.yaw, 7 * dt); } // 並肩走也要撞牆，不能穿進房子
       else n.yaw = U.angLerp(n.yaw, (L.pause > 0 || L.state !== 'walk') ? Math.atan2(L.x - n.x, L.z - n.z) : L.yaw, 5 * dt);
       break;
     }
@@ -787,7 +792,7 @@ function blockedAhead(v) {
 /* 車流在路網上：ai = { e 路段, fwd 方向, s 從路段 a 端算起的距離, off 往右偏的車道位置 } */
 const laneOff = (v, e) => { const sc = v.type === 'scooter'; if (e.o) return sc ? Math.max(0, e.w / 2 - 1) : 0; return sc ? Math.max(1.2, e.w / 2 - 0.9) : Math.max(1.4, Math.min(e.w / 4, 3.4)); };
 const edgeDir = (e, fromJ) => { const r = W.roads[e.ri], p = r.p; let i = e.a === fromJ ? e.i0 : e.i1, j = e.a === fromJ ? e.i0 + 1 : e.i1 - 1; const dx = p[2 * j] - p[2 * i], dz = p[2 * j + 1] - p[2 * i + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
-const allowed = (e, fwd) => !(e.o === 1 && !fwd) && !(e.o === -1 && fwd);
+const allowed = (e, fwd) => !e.market && !(e.o === 1 && !fwd) && !(e.o === -1 && fwd); // 夜市路段是行人徒步區：車流不開進去
 /* 在路段盡頭選下一段：多半直走或走大路；警車往目標方向 */
 function chooseNext(v) {
   const ai = v.ai, jEnd = ai.fwd ? ai.e.b : ai.e.a, J = W.junctions[jEnd], inD = edgeDir(ai.e, jEnd);
@@ -865,12 +870,12 @@ E.spawnTraffic = function (far) {
   if (type === 'bus' && (G.clock < 5.5 || G.clock >= 23.5)) type = 'semi'; // 半夜沒有公車，跑夜車的聯結車比較多
   let v = null;
   if (VSPEC[type].big) for (let t = 0; t < 4 && !v; t++) { // 大馬路上車多：多找幾個有空位的地方
-    const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => bigRoad(type, e) && e.len > 30); if (!ne) break;
+    const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => bigRoad(type, e) && e.len > 30 && !e.market); if (!ne) break;
     let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd; v = makeAIOn(type, ne.e, fwd, ne.s);
   }
   if (!v) {
     if (VSPEC[type].big) type = 'sedan';
-    const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 7 && e.len > 12); if (!ne) return null;
+    const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 7 && e.len > 12 && !e.market); if (!ne) return null;
     let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd;
     const box = (type === 'scooter' && Math.random() < 0.22) ? U.pick([0xe91e63, 0x2ecc71, 0xf39c12]) : undefined;
     v = makeAIOn(type, ne.e, fwd, ne.s, { box }); if (!v) return null;
@@ -961,6 +966,15 @@ E.knockScooter = function (v, dx, dz, rel, byP) {
   if (v.driver === 'player' && G.throwPlayer) G.throwPlayer(dx, dz, rel);
   Sfx.crash(Sfx.vol(v.x, v.z)); FX.part(v.x, 0.5, v.z, 'spark', 10, 4);
 };
+/* 停著的車（停車格、等紅燈）：路人走到車身就被擋在車外，沿著車邊繞過去 */
+function stillPush(v) {
+  const R = v.spec.len / 2 + v.spec.wid / 2 + 0.6, r2 = R * R;
+  for (const n of G.npcs) {
+    if (n.air || n.hp <= 0 || n.indoor) continue;
+    const dx = n.x - v.x, dz = n.z - v.z; if (dx * dx + dz * dz > r2) continue;
+    if (pushOut(n, 0.3, v)) W.collide(n, 0.3);
+  }
+}
 function vehHitPeds(v) {
   const sp = Math.abs(v.speed), p = G.player, byP = v.driver === 'player';
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), hl = v.spec.len / 2 + 0.3, hw = v.spec.wid / 2 + 0.3;
@@ -1111,7 +1125,7 @@ function updateVehicle(v, dt) {
   else if (Math.abs(v.speed) > 0.05) { if (v.slideT > 0) v.slideT -= dt; E.physDrive(v, 0, 0, !(v.slideT > 0), dt); } // 被大車撞開的車：先滑一下
   else v.speed = 0;
   if (v.removed) return;
-  if (v.spec.big) bigHitPeds(v); else if (Math.abs(v.speed) > 0.4) vehHitPeds(v); // 大車很長：用整個車身判斷撞人、推人
+  if (v.spec.big) bigHitPeds(v); else if (Math.abs(v.speed) > 0.4) vehHitPeds(v); else stillPush(v); // 大車很長：用整個車身判斷撞人、推人；停著的車也不能被人穿過去
   v.g.position.set(v.x, v.y, v.z); v.g.rotation.y = v.yaw;
   if (v.spec.big) bigTick(v, dt);
   if (v.type === 'scooter') v.g.rotation.z = v.steer * Math.min(1, Math.abs(v.speed) / 10) * 0.32;

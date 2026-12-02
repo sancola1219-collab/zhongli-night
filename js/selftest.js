@@ -425,6 +425,38 @@ window.SelfTest = function () {
     ok('買了吃的拿在手上，到店門口的桌椅按 E 坐下，食物放到桌上吃完再站起來', ok3, info); G.meal.drop(); }
   { fresh(); G.weather.set('typhoon'); let wmax = 0; for (let i = 0; i < 32; i++) { G.sim(0.25); wmax = Math.max(wmax, G.wind.s); } const ty = G.weather.type === 'typhoon' && G.rain > 0.95 && G.wind.s > 8; G.weather.set('clear'); G.sim(8); const clr = G.rain < 0.1 && G.wind.s < 6;
     ok('颱風：強風豪雨、雨停之後風也停', ty && clr, '颱風風速最高約 ' + Math.round(wmax) + ' m/s，雨停後 ' + Math.round(G.wind.s) + ' m/s'); G.raining = false; G.rain = 0; G.wT = 9999; }
+  // 18. 人物不穿過房子和停著的車、隔著牆看不到、路燈電線桿不在車道上、夜市不進車、街景（圍牆草地樹）、翻牆蹲下坐地躺下跳舞
+  { fresh(); G.clock = 18; T.tp(ST.x, ST.z, 0); G.sim(8); let n = 0, inV = 0, inB = 0;
+    for (let k = 0; k < 60; k++) { G.sim(0.1); for (const q of G.npcs) { if (q.hp <= 0 || q.air || q.indoor || q.removed || U.dist(q.x, q.z, p.x, p.z) > 110) continue; n++; if (W.hitsSolid(q.x, q.z, 0.12)) inB++;
+      for (const v of G.vehicles) { const dx = q.x - v.x, dz = q.z - v.z; if (dx * dx + dz * dz > 120) continue; const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); if (Math.abs(dx * fx + dz * fz) < v.spec.len / 2 - 0.15 && Math.abs(-dx * fz + dz * fx) < v.spec.wid / 2 - 0.15) { inV++; break; } } } }
+    ok('路人不會穿進房子、也不會穿過停著的車（並肩走、等紅燈時也一樣）', n > 500 && inB <= 2 && inV <= 2, n + ' 次取樣：穿進房子 ' + inB + '、在車身裡 ' + inV); }
+  { let bad = 0, all = 0; for (const c of W.colliders) { if (!c.thin) continue; all++; if (W.onRoad((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2)) bad++; }
+    ok('路燈、電線桿、號誌桿、騎樓柱、站牌、樹都不會立在車道上', all > 200 && bad === 0, all + ' 根裡有 ' + bad + ' 根在車道上'); }
+  { fresh(); G.clock = 13; const rm = W.rooms.filter(r => r.type === 'home' && r.dx !== undefined).sort((a, c) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(c.x, c.z, ST.x, ST.z))[0]; let ok2 = false, info = '找不到民宅';
+    if (rm) { T.tp(rm.x, rm.z, 0); W.ensure(p.x, p.z); G.sim(0.3); p.weapons.pistol = true; p.ammo.pistol = 20; G.setWeapon('pistol');
+      const fx = rm.dx - rm.x, fz = rm.dz - rm.z, fl = Math.hypot(fx, fz) || 1, nx = fx / fl, nz = fz / fl, mk = (x, z) => { const q = E.spawnNPC({ type: 'civ', persona: E.PERSONAS[2], name: '測試路人', x, z, state: 'idle', trait: 'timid' }); q.pause = 99; q.aw = {}; q.seeT = 0; return q; };
+      const A = mk(rm.dx + nx * 2.5, rm.dz + nz * 2.5), B = mk(p.x - nz * 3.2, p.z + nx * 3.2), C = mk(p.x - nx * 4, p.z - nz * 4); G.sim(2.5);
+      ok2 = A.aw.gun !== undefined && B.aw.gun === undefined && C.aw.gun === undefined; info = '門口看得到：' + (A.aw.gun !== undefined) + '，隔著側牆：' + (B.aw.gun !== undefined) + '，隔著後牆：' + (C.aw.gun !== undefined);
+      for (const q of [A, B, C]) E.removeNPC(q); G.setWeapon('fist'); }
+    ok('房子之間有隔間：在屋裡拿槍，隔壁、屋後的路人看不到；從門口看得到的才會嚇跑', ok2, info); }
+  { const ed = W.edges.filter(e => e.market); let ok3 = ed.length > 0, info = ed.length + ' 段夜市路';
+    if (ok3) { fresh(); G.clock = 20; const q = W.edgePt(ed[0], ed[0].len / 2, 0); T.tp(q.x + 3, q.z + 3, 0); G.sim(1); let on = 0, near = 0; const st = W.colliders.filter(c => !c.thin && c.h === 1.1 && U.dist((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2, p.x, p.z) < 200);
+      for (let k = 0; k < 60; k++) { G.sim(0.5); for (const v of G.vehicles) { if (!v.ai || v.dead || U.dist(v.x, v.z, p.x, p.z) > 200) continue; if (v.ai.e && v.ai.e.market) on++; for (const c of st) if (U.dist((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2, v.x, v.z) < v.spec.wid / 2 + 0.5) { near++; break; } } }
+      ok3 = on === 0 && near === 0; info += '，30 秒內車子開進夜市 ' + on + ' 次、卡到攤子 ' + near + ' 次，攤子 ' + st.length + ' 個'; }
+    ok('夜市是行人徒步區：車子不會開進去卡在攤子裡', ok3, info); }
+  { const S = W.decoStat || {}, wl = Math.round((S.wall_school || 0) + (S.wall_lot || 0) + (S.wall_site || 0) + (S.wall_factory || 0) + (S.wall_temple || 0) + (S.wall_hospital || 0) + (S.wall_rail || 0)), lots = (S.lot_grass || 0) + (S.lot_shade || 0) + (S.lot_lot || 0) + (S.lot_farm || 0) + (S.lot_pots || 0), props = (S.hydrant || 0) + (S.bins || 0) + (S.powerBox || 0) + (S.planter || 0) + (S.bollards || 0) + (S.works || 0);
+    ok('街景：學校、工地、廟、空地有圍牆，空地有草地、樹、菜園，路邊有消防栓、垃圾桶、變電箱、花台', wl > 1000 && lots > 200 && props > 100 && (S.tree || 0) > 50, '圍牆 ' + wl + ' m、空地 ' + lots + ' 格、路邊物件 ' + props + ' 個、樹 ' + (S.tree || 0) + ' 棵'); }
+  { fresh(); G.clock = 13; T.tp(ST.x, ST.z, 0); G.sim(0.3); let spot = null; for (let r = 6; r < 60 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 0.4) { const x = ST.x + Math.cos(a) * r, z = ST.z + Math.sin(a) * r; if (!W.blocked(x, z, 3) && !W.onRoad(x, z)) spot = [x, z]; }
+    T.tp(spot[0], spot[1], 0); G.sim(0.2); T.tap('KeyC'); const x0 = p.x, z0 = p.z; T.hold('KeyW', 1.0); const cd = Math.hypot(p.x - x0, p.z - z0), crouchOK = p.crouch && cd > 1.5 && cd < 2.4 && p.h.pv[3] < -0.3; T.tap('KeyC'); G.sim(0.2);
+    G.startAct('sitf'); G.sim(0.8); const sitOK = p.act === 'sitf' && p.h.pv[3] < -0.6; T.hold('KeyW', 0.1); const sitStop = !p.act;
+    G.startAct('lie'); G.sim(0.8); const lieOK = p.act === 'lie' && p.h.g.rotation.x < -1.4; T.tap('KeyE'); G.sim(0.1); const lieStop = !p.act && Math.abs(p.h.g.rotation.x) < 0.01;
+    G.startAct('dance', 0); G.sim(0.5); const a1 = p.h.pv[4]; G.sim(0.2); const danceOK = p.act === 'dance' && Math.abs(p.h.pv[4] - a1) > 0.02; G.stopAct(); G.sim(0.1);
+    ok('蹲下（C）走得慢、身體壓低；動作選單（X）：坐在地上、躺下、跳舞，走路或按 E 就起來', crouchOK && sitOK && sitStop && lieOK && lieStop && danceOK, '蹲走 1 秒 ' + cd.toFixed(1) + ' m'); }
+  { fresh(); G.clock = 13; const walls = []; W.eachPoly(ST.x - 300, ST.z - 300, ST.x + 300, ST.z + 300, (poly, h, o) => { if (o && o.p && Math.abs(h - 1.7) < 0.01 && poly.length === 8) walls.push(poly); }); let res = null;
+    for (const w of walls.slice(0, 80)) { const ax = (w[0] + w[6]) / 2, az = (w[1] + w[7]) / 2, bx = (w[2] + w[4]) / 2, bz = (w[3] + w[5]) / 2, L = Math.hypot(bx - ax, bz - az); if (L < 2.5) continue; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = -(bz - az) / L, nz = (bx - ax) / L;
+      for (const sd of [1, -1]) { const sx = mx + nx * sd * 0.75, sz = mz + nz * sd * 0.75; if (W.blocked(sx, sz, 0.4)) continue; const yw = Math.atan2(-nx * sd, -nz * sd); T.tp(sx, sz, yw); p.yaw = yw; G.cam.yaw = yw; G.sim(0.1); T.tap('Space'); const v0 = !!p.vault; G.sim(1.4); if (v0) { res = { side: ((p.x - mx) * nx + (p.z - mz) * nz) * sd, y: p.y - W.groundY(p.x, p.z), stuck: W.blocked(p.x, p.z, 0.38) }; break; } }
+      if (res) break; }
+    ok('面對矮牆（1.6 m 圍牆）按跳會翻過去，落在牆的另一邊', !!res && res.side < -0.3 && Math.abs(res.y) < 0.05 && !res.stuck, res ? '翻過去後在另一邊 ' + (-res.side).toFixed(2) + ' m' : '附近 ' + walls.length + ' 段圍牆都翻不過去'); }
   fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false;

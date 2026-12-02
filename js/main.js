@@ -427,6 +427,41 @@ function climbTarget() {
   }
   return null;
 }
+/* 蹲下（C）；動作選單（X）：坐在地上、躺下、跳舞。走路、按 E 或跳就停下來 */
+const DANCES = ['搖擺舞', '機器人舞', '拍手扭腰'];
+G.toggleCrouch = function () { if (P.veh || P.dead || P.act) return; P.crouch = !P.crouch; UI.sub(P.crouch ? '蹲下。（再按 C 站起來；蹲著走得慢）' : '站起來。', 1.4); };
+G.startAct = function (k, d) {
+  if (P.veh || P.dead || P.sit || P.vault || P.climb) return;
+  P.crouch = false; P.act = k; P.actT = 0; P.danceK = d || 0;
+  if (k === 'dance') E.notice('dance', P.x, P.z, 9);
+  UI.sub(k === 'sitf' ? '坐在地上休息一下。（走路或按 E 起來）' : k === 'lie' ? '躺在地上看天空。（走路或按 E 起來）' : '跳' + DANCES[P.danceK] + '！（走路或按 E 停下來）', 2.2);
+};
+G.stopAct = function () { if (!P.act) return; P.act = null; P.actT = 0; };
+G.actMenu = function () {
+  if (P.act) { G.stopAct(); return; }
+  UI.menu({ title: '動作', note: '走路、按 E 或跳就會停下來。', items: [
+    { label: P.crouch ? '站起來（C）' : '蹲下（C）', close: true, fn: () => G.toggleCrouch() },
+    { label: '坐在地上', close: true, fn: () => G.startAct('sitf') },
+    { label: '躺下', close: true, fn: () => G.startAct('lie') },
+    { label: '跳舞：' + DANCES[0], close: true, fn: () => G.startAct('dance', 0) },
+    { label: '跳舞：' + DANCES[1], close: true, fn: () => G.startAct('dance', 1) },
+    { label: '跳舞：' + DANCES[2], close: true, fn: () => G.startAct('dance', 2) },
+  ] });
+};
+/* 面前有矮牆、欄杆、攤子、花台、垃圾桶（0.5～2.45 m 高）：按跳翻過去，另一邊要有地方站 */
+function vaultTarget(gy) {
+  if (P.roof) return null;
+  const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw); let top = 0, dW = 0;
+  for (let d = 0.35; d <= 1.05; d += 0.1) { const h = W.obstacleH(P.x + fx * d, P.z + fz * d, 0.12); if (h > top) { top = h; dW = d; } if (top > 0 && d > dW + 0.25) break; }
+  if (top < 0.5 || top > 2.45) return null;
+  for (let d = dW + 0.75; d <= dW + 2.4; d += 0.15) {
+    const x = P.x + fx * d, z = P.z + fz * d;
+    if (W.obstacleH(x, z, 0.42) > 0) continue;
+    const y1 = W.groundY(x, z); if (Math.abs(y1 - gy) > 1.2) continue;
+    return { sx: P.x, sz: P.z, ex: x, ez: z, y0: P.y, top: gy + top, y1, t: 0, dur: 0.5 + top * 0.2, h: top };
+  }
+  return null;
+}
 function updateFoot(dt, busy) {
   // 站在車上：跟著車子一起移動、轉向（車子是上一格動的）
   if (P.onVeh && (!G.vehicles.includes(P.onVeh) || Math.abs(P.y - vehTopAt(P.onVeh, P.x, P.z, -0.3)) > 0.4)) P.onVeh = null; // 傳送、上下車之後就不算站在車上了
@@ -443,6 +478,16 @@ function updateFoot(dt, busy) {
     else P.onPrev = { x: v.x, z: v.z, y: v.y, yaw: v.yaw };
     return;
   }
+  // 翻牆中：跑上前、手撐牆頭把身體撐過去，再落到另一邊
+  if (P.vault) {
+    const c = P.vault; c.t = Math.min(1, c.t + dt / c.dur); const u = c.t, sm = (a, b) => { const x = U.clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+    const fw = sm(0.08, 0.92), apex = c.top + 0.12;
+    P.x = U.lerp(c.sx, c.ex, fw); P.z = U.lerp(c.sz, c.ez, fw);
+    P.y = u < 0.55 ? U.lerp(c.y0, apex, Math.sin(Math.min(1, u / 0.55) * Math.PI / 2)) : U.lerp(apex, c.y1, Math.pow((u - 0.55) / 0.45, 1.6));
+    P.vy = 0; P.speed = 0; P.yaw = U.angLerp(P.yaw, Math.atan2(c.ex - c.sx, c.ez - c.sz), 10 * dt);
+    if (c.t >= 1) { P.vault = null; P.y = c.y1; P.landT = 0.32; P.jumpT = undefined; }
+    return;
+  }
   const ox = P.x, oz = P.z; let carTop = -1e9, onCar = null;
   let f = 0, s = 0;
   if (!busy) { f = (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0); s = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0); }
@@ -450,7 +495,8 @@ function updateFoot(dt, busy) {
   let dx = fx * f - fz * s, dz = fz * f + fx * s, sp = 0;
   const m = Math.hypot(dx, dz);
   if (m > 0) {
-    dx /= m; dz /= m; sp = (K('ShiftLeft') || K('ShiftRight')) ? (P.energy < 15 || P.food <= 0 ? 6 : 7.6) * (P.runMul || 1) : 4.3; // 太累、太餓跑不快
+    const run = K('ShiftLeft') || K('ShiftRight'); if (run && P.crouch) P.crouch = false; // 蹲著按跑步：站起來跑
+    dx /= m; dz /= m; sp = run ? (P.energy < 15 || P.food <= 0 ? 6 : 7.6) * (P.runMul || 1) : P.crouch ? 1.9 : 4.3; // 太累、太餓跑不快；蹲著走很慢
     P.x += dx * sp * dt; P.z += dz * sp * dt; P.yaw = U.angLerp(P.yaw, Math.atan2(dx, dz), 14 * dt);
   }
   P.speed = sp;
@@ -468,7 +514,7 @@ function updateFoot(dt, busy) {
     }
   }
   let gy = P.roof ? P.roof.y : W.groundY(P.x, P.z); if (onCar && carTop > gy) gy = carTop;
-  if (!busy && Input.hit('Space') && P.y <= gy + 0.02 && !(P.jumpPrep > 0)) { const ct = !onCar && climbTarget(); if (ct) { const v = ct.v, vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, sz = dx * vx + dz * vz, sx = -dx * vz + dz * vx, hw = v.spec.wid / 2 + 0.32, hl = v.spec.len / 2 + 0.32; P.climb = { v, lx: ct.lx, lz: ct.lz, sx, sz, ex: U.clamp(sx, -hw, hw), ez: U.clamp(sz, -hl, hl), y0: P.y, t: 0, dur: 0.85 }; P.jumpT = undefined; return; } P.jumpPrep = 0.1; } // 先蹲一下再跳
+  if (!busy && Input.hit('Space') && P.y <= gy + 0.02 && !(P.jumpPrep > 0)) { const ct = !onCar && climbTarget(); if (ct) { const v = ct.v, vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, sz = dx * vx + dz * vz, sx = -dx * vz + dz * vx, hw = v.spec.wid / 2 + 0.32, hl = v.spec.len / 2 + 0.32; P.climb = { v, lx: ct.lx, lz: ct.lz, sx, sz, ex: U.clamp(sx, -hw, hw), ez: U.clamp(sz, -hl, hl), y0: P.y, t: 0, dur: 0.85 }; P.jumpT = undefined; return; } const vt = !onCar && vaultTarget(gy); if (vt) { P.vault = vt; P.crouch = false; P.jumpT = undefined; return; } P.jumpPrep = 0.1; } // 面前有矮牆就翻過去；不然先蹲一下再跳
   if (P.jumpPrep > 0) { P.jumpPrep -= dt; if (P.jumpPrep <= 0) { P.jumpPrep = 0; P.vy = 6; P.jumpT = 0; } }
   if (!onCar && P.jumpT === undefined && P.y > gy + 0.45) P.jumpT = 0; // 從車頂走下去：也有空中、落地的動作
   P.vy -= 17 * dt; P.y += P.vy * dt;
@@ -543,6 +589,12 @@ function updatePlayer(dt) {
     if (Input.hit('KeyZ') && !P.veh) G.life.trySleep();
     if (Input.hit('KeyG') && G.meal) G.meal.eatWalk();                               // 邊走邊吃
     if (Input.hit('KeyO')) { sun.castShadow = !sun.castShadow; G.userShadow = sun.castShadow; UI.sub(sun.castShadow ? '陰影：開' : '陰影：關', 1.2); }
+    if (Input.hit('KeyC') && !P.veh && !P.act && !P.sit) G.toggleCrouch();                  // 蹲下／站起來
+    if (Input.hit('KeyX') && !P.veh && !P.sit) G.actMenu();                                   // 動作：坐地上、躺下、跳舞
+  }
+  if (P.act) { // 坐在地上、躺著、跳舞：按 E、X、跳或走路就起來
+    if (!busy && (Input.hit('KeyE') || Input.hit('Space') || K('KeyW') || K('KeyS') || K('KeyA') || K('KeyD') || P.veh || P.dead)) G.stopAct();
+    else { P.speed = 0; P.actT = (P.actT || 0) + dt; return; }
   }
   if (P.sit) { if (!busy && (Input.hit('KeyE') || K('KeyW') || K('KeyS') || K('KeyA') || K('KeyD') || Input.hit('Space'))) G.meal.standUp(); else { P.speed = 0; return; } } // 坐著：按 E 或走路就站起來
   if (P.veh) updateDriving(dt, busy); else updateFoot(dt, busy);
@@ -563,10 +615,12 @@ function syncPlayer(dt) {
     }
     return;
   }
-  P.phase += dt * P.speed * 2.3;
+  P.phase += dt * P.speed * (P.crouch ? 3.4 : 2.3);
+  { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : 0, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
-  g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z);
+  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
+  if (P.act === 'lie') { const k = Math.min(1, (P.actT || 0) / 0.6); g.rotation.order = 'YXZ'; g.rotation.set(-1.52 * k, P.yaw, 0); g.position.set(P.x, P.y + 0.13 * k, P.z); }
+  else { g.rotation.order = 'XYZ'; g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z); }
 }
 
 /* ---------- 鏡頭 ---------- */
@@ -578,7 +632,7 @@ function updateCamera(dt) {
   if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
   if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
     if (!G.busy) P.yaw = cam.yaw;
-    const eh = 1.6 * ((P.look && P.look.scale) || 1), bob = P.speed > 0.5 ? Math.abs(Math.sin(P.phase || 0)) * 0.035 * Math.min(1, P.speed / 7) : 0;
+    const eh = 1.6 * ((P.look && P.look.scale) || 1) - (P.eyeDrop || 0), bob = P.speed > 0.5 ? Math.abs(Math.sin(P.phase || 0)) * 0.035 * Math.min(1, P.speed / 7) : 0;
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), ex = P.x + Math.sin(cam.yaw) * 0.12, ez = P.z + Math.cos(cam.yaw) * 0.12, ey = P.y + eh + bob;
     let sh = 0; if (G.shake > 0) sh = (Math.random() - 0.5) * G.shake * 0.25;
     camera.position.set(ex + sh, ey + sh, ez); camera.lookAt(ex + Math.sin(cam.yaw) * cp, ey - sp, ez + Math.cos(cam.yaw) * cp);
@@ -592,7 +646,7 @@ function updateCamera(dt) {
     td = v.spec.cam ? v.spec.cam + (v.trl ? 6 : 0) : v.type === 'scooter' ? 6.5 : 9; ty = P.y + (v.spec.camY || 1.7); // 大車：鏡頭拉遠拉高（聯結車要看得到拖車）
     if (cam.idle > 1.2 && Math.abs(v.speed) > 2) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); }
   } else {
-    const gun = !WEAPONS[P.cur].melee; td = gun && Input.mb[2] ? 3 : P.room ? 2.7 : 5; ty = P.y + 1.65;
+    const gun = !WEAPONS[P.cur].melee; td = gun && Input.mb[2] ? 3 : P.room ? 2.7 : 5; ty = P.y + 1.65 - (P.eyeDrop || 0) * 0.8;
     if (gun) { tx -= Math.cos(cam.yaw) * 0.55; tz += Math.sin(cam.yaw) * 0.55; }
   }
   cam.dist = U.lerp(cam.dist, td, Math.min(1, 6 * dt));

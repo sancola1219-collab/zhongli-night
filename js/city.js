@@ -99,6 +99,17 @@ W.edgePt = function (e, s, side) {
   const dx = (bx - ax) / sl, dz = (bz - az) / sl;
   return { x: ax + (bx - ax) * t - dz * (side || 0), z: az + (bz - az) * t + dx * (side || 0), dx, dz };
 };
+/* 夜市：攤子擺滿整條街，是行人徒步區。路段有三成以上在夜市範圍裡就標 market，一般車流、警車不開進去 */
+{
+  const NM = M.land.filter(l => l.t === 2 && /夜市/.test(NAMES[l.n] || '')).map(l => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < l.p.length; i += 2) { x0 = Math.min(x0, l.p[i]); x1 = Math.max(x1, l.p[i]); z0 = Math.min(z0, l.p[i + 1]); z1 = Math.max(z1, l.p[i + 1]); } return { p: l.p, bb: [x0, z0, x1, z1] }; });
+  const inM = W.inMarket = (x, z) => NM.some(l => x >= l.bb[0] && x <= l.bb[2] && z >= l.bb[1] && z <= l.bb[3] && pip(l.p, x, z));
+  if (NM.length) for (const e of E) {
+    const a = J[e.a], b = J[e.b]; if (!NM.some(l => Math.max(a.x, b.x) >= l.bb[0] - 50 && Math.min(a.x, b.x) <= l.bb[2] + 50 && Math.max(a.z, b.z) >= l.bb[1] - 50 && Math.min(a.z, b.z) <= l.bb[3] + 50)) continue;
+    const k = Math.max(2, Math.ceil(e.len / 3)); let n = 0;
+    for (let s = 0; s < k; s++) { const q = W.edgePt(e, (s + 0.5) / k * e.len, 0); if (inM(q.x, q.z)) n++; }
+    if (n / k > 0.3) e.market = true;
+  }
+}
 /* 人行道：主要道路兩側，路口附近截斷 */
 const swGrid = new Map(); const SW = 2.6;
 R.forEach((r, ri) => {
@@ -246,6 +257,17 @@ W.collide = function (p, r) {
   return hit;
 };
 W.blocked = function (x, z, r) { const q = { x, z }; W.collide(q, r); return Math.abs(q.x - x) > 1e-4 || Math.abs(q.z - z) > 1e-4; };
+/* 半徑 r 的圓碰到的障礙物最高多高（圍牆、欄杆、攤子、花台…；建築、水回傳很高）：翻牆用 */
+W.obstacleH = function (x, z, r) {
+  let top = 0;
+  for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+    const a = W.grid.get(key(i, j)); if (!a) continue;
+    for (const c of a) { const nx = Math.max(c.x0, Math.min(x, c.x1)), nz = Math.max(c.z0, Math.min(z, c.z1)); if ((x - nx) ** 2 + (z - nz) ** 2 < r * r && c.h > top) top = c.h; }
+  }
+  eachPoly(x - r, z - r, x + r, z + r, (poly, h) => { let hit = pip(poly, x, z); if (!hit) for (let i = 0, n = poly.length, j = n - 2; i < n && !hit; j = i, i += 2) if (near(x, z, poly[j], poly[j + 1], poly[i], poly[i + 1])[3] < r * r) hit = true; if (hit) top = Math.max(top, h || 10); });
+  if (W.waterBlock(x, z, r)) top = Math.max(top, 99);
+  return top;
+};
 W.hitsSolid = function (x, z, r) {
   if (W.waterBlock(x, z, r)) return true; // 水裡（橋上不算）
   let hit = false;
@@ -329,6 +351,26 @@ W.onRoad = function (x, z) {
   const a = segGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!a) return false;
   for (const v of a) { const r = R[v >> 12]; if (!r.drive) continue; const i = v & 4095, p = r.p; if (near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3])[3] < (r.w / 2) ** 2) return true; }
   return false;
+};
+/* 半徑 r 的東西碰到車道：往最近的路邊推出去（回傳新位置）；沒碰到車道回傳 null。路燈、電線桿、號誌桿、樹不能立在馬路中間 */
+W.roadPush = function (x, z, r) {
+  const a = segGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!a) return null;
+  let best = null, bd = 0;
+  for (const v of a) {
+    const rd = R[v >> 12]; if (!rd.drive) continue;
+    const i = v & 4095, p = rd.p, q = near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), lim = rd.w / 2 + r;
+    if (q[3] >= lim * lim) continue;
+    const d = Math.sqrt(q[3]), deficit = lim - d; if (deficit <= bd) continue; bd = deficit;
+    let nx, nz; if (d > 1e-4) { nx = (x - q[0]) / d; nz = (z - q[1]) / d; } else { const sx = p[2 * i + 2] - p[2 * i], sz = p[2 * i + 3] - p[2 * i + 1], L = Math.hypot(sx, sz) || 1; nx = -sz / L; nz = sx / L; }
+    best = [q[0] + nx * (lim + 0.05), q[1] + nz * (lim + 0.05)];
+  }
+  return best;
+};
+/* 推到路邊、不能進建築：推不出去（例如路口正中間）就回傳 null，那根桿子就不立 */
+W.offRoad = function (x, z, r) {
+  const x0 = x, z0 = z;
+  for (let k = 0; k < 6; k++) { const q = W.roadPush(x, z, r); if (!q) return (x === x0 && z === z0) || !W.hitsSolid(x, z, r) ? [x, z] : null; x = q[0]; z = q[1]; } // 原本就不在車道上：照舊；推過的不能推進建築
+  return null;
 };
 /* 最近的一段車道（給車流、行人用） */
 W.nearestEdge = function (x, z, maxD, filter) {
