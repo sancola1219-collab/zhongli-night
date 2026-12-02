@@ -17,7 +17,10 @@
   /* 這個位置可以放東西嗎：不在車道上、不擋建築和其他東西、不在店裡、不在水裡、不在夜市街上 */
   let ROOMS = [];
   const roomAt = (x, z) => { for (const rm of ROOMS) { const b = rm.bb || (rm.bb = [Math.min(rm.poly[0], rm.poly[2], rm.poly[4], rm.poly[6]), Math.min(rm.poly[1], rm.poly[3], rm.poly[5], rm.poly[7]), Math.max(rm.poly[0], rm.poly[2], rm.poly[4], rm.poly[6]), Math.max(rm.poly[1], rm.poly[3], rm.poly[5], rm.poly[7])]); if (x < b[0] - 0.5 || x > b[2] + 0.5 || z < b[1] - 0.5 || z > b[3] + 0.5) continue; if (W.geo.pip(rm.poly, x, z)) return rm; } return null; };
+  let KEEP = [];
+  const keepClear = (x, z) => KEEP.some(k => (k[0] - x) * (k[0] - x) + (k[1] - z) * (k[1] - z) < 484);
   function free(x, z, r) {
+    if (keepClear(x, z)) return false;
     if (W.roadPush(x, z, r + 0.25)) return false;
     if (W.blocked(x, z, r)) return false;
     if (roomAt(x, z)) return false;
@@ -30,7 +33,7 @@
   W.decorate = function* (c) {
     const { T, K, X0, Z0, X1, Z1, base, vc, det, thin, quadFlat, S, hash, tree } = c;
     const inT = (x, z) => x >= X0 && x < X1 && z >= Z0 && z < Z1;
-    ROOMS = T.rooms; let treeN = 0; const tree2 = (x, z, s) => { if (treeN >= 22) return; treeN++; cnt('tree'); tree(x, z, s); }; // 每個區塊的裝飾樹最多 22 棵（樹的面最多）
+    ROOMS = T.rooms; KEEP = []; for (const k in W.anchors || {}) { const a = W.anchors[k]; if (a && a.cx !== undefined) KEEP.push([a.cx, a.cz]); } let treeN = 0; const tree2 = (x, z, s) => { if (treeN >= 22) return; treeN++; cnt('tree'); tree(x, z, s); }; // 每個區塊的裝飾樹最多 22 棵（樹的面最多）
     const H = (a, b) => hash(Math.round(a), Math.round(b));
     vc.pbr(0.85, 0, 0); det.pbr(0.85, 0, 0);
     /* 斜的牆：碰撞用細長多邊形，h 是牆高 */
@@ -128,7 +131,7 @@
     const STEP = 8, NG = Math.round((X1 - X0) / STEP), cell = new Array(NG * NG).fill(null); let nl = 0;
     for (let i = 0; i < NG; i++) for (let j = 0; j < NG; j++) {
       const x = X0 + (i + 0.5) * STEP, z = Z0 + (j + 0.5) * STEP;
-      if (nearAnyRoad(x, z, 2.2) || W.hitsSolid(x, z, 2.6) || roomAt(x, z) || (W.waterBlock && W.waterBlock(x, z, 4.5)) || (W.inMarket && W.inMarket(x, z))) continue;
+      if (keepClear(x, z) || nearAnyRoad(x, z, 2.2) || W.hitsSolid(x, z, 2.6) || roomAt(x, z) || (W.waterBlock && W.waterBlock(x, z, 4.5)) || (W.inMarket && W.inMarket(x, z))) continue;
       const land = W.landAt(x, z); if (land && OPEN_SKIP[land.t]) continue;
       if (W.density(Math.floor(x / 32), Math.floor(z / 32)) < 1 && !W.hitsSolid(x, z, 11)) continue; // 郊外的大片空地不用填
       // 四個角也要空著（不然草地會鋪進房子裡）
@@ -217,7 +220,7 @@
     }
     // [機率上限, 種類, 沿路方向半長, 垂直路的半寬]
     const PROPS = [[0.05, 'hydrant', 0.2, 0.22], [0.11, 'bins', 0.6, 0.3], [0.16, 'power', 0.7, 0.36], [0.23, 'planter', 1.05, 0.4], [0.27, 'bollards', 1.0, 0.12], [0.29, 'works', 1.4, 0.22]], TREE_P = [1, 'tree', 0.9, 0.9];
-    const freeAlong = (x, z, ux, uz, hl, hd) => { for (const t of [-hl, 0, hl]) { const px = x + ux * t, pz = z + uz * t; if (W.roadPush(px, pz, hd + 0.15) || W.blocked(px, pz, hd) || roomAt(px, pz) || (W.inMarket && W.inMarket(px, pz))) return false; } return true; };
+    const freeAlong = (x, z, ux, uz, hl, hd) => { if (keepClear(x, z)) return false; for (const t of [-hl, 0, hl]) { const px = x + ux * t, pz = z + uz * t; if (W.roadPush(px, pz, hd + 0.15) || W.blocked(px, pz, hd) || roomAt(px, pz) || (W.inMarket && W.inMarket(px, pz))) return false; } return true; };
     const segs = W.segTile.get(K) || []; let ns = 0;
     for (const v of segs) {
       const r = W.roads[v >> 12], i = v & 4095; if (!r.drive || r.elev || r.c < 3 || r.c > 9) continue;
