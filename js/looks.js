@@ -68,6 +68,7 @@ function info(name) {
   I.bib = []; I.cut = []; for (const t of headT) { if (I.cls[t] !== 1) continue; let mx = 0; for (let k = 0; k < 3; k++) { const v = t * 3 + k; let wf = 0; for (let j = 0; j < 4; j++) if (face[si[v * 4 + j]] || names[si[v * 4 + j]] === 'Bip01_Neck') wf += sw[v * 4 + j]; mx = Math.max(mx, wf); } if (mx <= 0.35) I.bib.push(t); if (mx <= 0.1) I.cut.push(t); }
   // 眼睛中心（找睫毛用）
   const eyes = []; for (const s of ['L', 'R']) { const bi = idx['Bip01_' + s + 'Eye']; let x = 0, y = 0, z = 0, n = 0; for (const t of headT) for (let k = 0; k < 3; k++) { const v = t * 3 + k; if (dom(v) === bi) { x += P[v * 3]; y += P[v * 3 + 1]; z += P[v * 3 + 2]; n++; } } if (n) eyes.push([x / n, y / n, z / n]); }
+  I.eyeHL = eyes.map(e => new THREE.Vector3(e[0], e[1], e[2]).applyMatrix4(I.bindM).applyMatrix4(inv[head]).toArray()); // 眼睛在頭骨頭座標（配眼鏡用）
   for (const isl of islands(opT, true)) {
     let x = 0, y = 0, z = 0, n = 0, blink = 0; for (const t of isl) for (let k = 0; k < 3; k++) { const v = t * 3 + k; x += P[v * 3]; y += P[v * 3 + 1]; z += P[v * 3 + 2]; n++; if (/Blink/.test(names[dom(v)])) blink++; }
     x /= n; y /= n; z /= n; const near = eyes.some(e => Math.hypot(e[0] - x, e[1] - y, e[2] - z) < 2.6);
@@ -265,19 +266,20 @@ function bodyStats(I) {
     const near = (i) => Math.abs((d[i] >> 4) - (best >> 8)) <= 1 && Math.abs((d[i + 1] >> 4) - ((best >> 4) & 15)) <= 1 && Math.abs((d[i + 2] >> 4) - (best & 15)) <= 1;
     return floorSd(stat(d, (j, i) => want(lab[j]) && sk[j] <= 0.3 && near(i)), 0.06, 0.25);
   };
-  const top = main(l => l === 3), bot = main(l => l === 5);
+  const top = main(l => l === 3), bot = main(l => l === 5), shoe = main(l => l === 6); // 鞋子：腳上不是皮膚的那些
   const sim = (S, i, k) => { if (!S) return 0; const Lp = feat(d[i], d[i + 1], d[i + 2], f);
     if (S.L < 50 && Lp < S.L * 2.2 + 10 && Math.abs(f[0]) < 0.35 && Math.abs(f[1]) < 0.35) return 1; // 深色衣服：暗的皺褶、縫線都算衣服（不然換色後會留一條條黑的）
     const a = (f[0] - S.m[0]) / (S.sd[0] * k + 0.08), b = (f[1] - S.m[1]) / (S.sd[1] * k + 0.08), c = (f[2] - S.m[2]) / (S.sd[2] * k + 0.9); /* 皺褶、縫線：同色系但比較暗或亮的也算 */ return Math.max(0, Math.min(1, 1.8 - Math.sqrt(a * a + b * b + c * c) * 0.6)); };
-  const mSkin = new Uint8Array(W * W), mTop = new Uint8Array(W * W), mBot = new Uint8Array(W * W);
+  const mSkin = new Uint8Array(W * W), mTop = new Uint8Array(W * W), mBot = new Uint8Array(W * W), mShoe = new Uint8Array(W * W);
   for (let j = 0, i = 0; j < W * W; j++, i += 4) {
-    const L = lab[j]; if (!L || L === 6) continue;
+    const L = lab[j]; if (!L) continue;
+    if (L === 6) { mShoe[j] = Math.round(sim(shoe, i, 2.2) * 255); continue; }
     mSkin[j] = Math.round(sk[j] * 255); const rest = 1 - sk[j]; if (rest <= 0) continue;
     let t = sim(top, i, 2.2), b = (L === 4 || L === 5) ? sim(bot, i, 2.2) : 0; // 上衣下襬會蓋到屁股、大腿：跟哪件比較像就算哪件
     if (L >= 4) { if (t > b) b = 0; else t = 0; }
     mTop[j] = Math.round(t * rest * 255); mBot[j] = Math.round(b * rest * 255);
   }
-  return (I.bs = { W, lab, skin, top, bot, mSkin, mTop, mBot, topL: top ? top.L : 60, botL: bot ? bot.L : 60, skinL: skin.L });
+  return (I.bs = { W, lab, skin, top, bot, mSkin, mTop, mBot, mShoe, topL: top ? top.L : 60, botL: bot ? bot.L : 60, shoeL: shoe ? shoe.L : 60, skinL: skin.L });
 }
 
 /* ---------- 重新上色（都用查表，一張 1024 貼圖幾十毫秒） ---------- */
@@ -301,18 +303,20 @@ function clothLUT(T, Lref) { const t = new Uint8ClampedArray(768), p = Lref < 50
 function gainLUT(g) { const t = new Uint8ClampedArray(768); for (let v = 0; v < 256; v++) { t[v] = v * g[0]; t[256 + v] = v * g[1]; t[512 + v] = v * g[2]; } return t; }
 const colIdx = (sw, W) => { const xs = new Int32Array(W), k = sw / W; for (let x = 0; x < W; x++) xs[x] = Math.floor(x * k); return xs; };
 /* 身體：皮膚乘上增益、上衣褲子換色 */
-function bodyTex(B, gain, shirt, pants, clean) {
-  if (!gain && shirt === null && pants === null) return B.tex.body;
+function bodyTex(B, gain, shirt, pants, clean, shoe) {
+  if (shoe === undefined) shoe = null;
+  if (!gain && shirt === null && pants === null && shoe === null) return B.tex.body;
   const S = bodyStats(B), s = srcPix(B.img.body), a = s.d, d = new Uint8ClampedArray(a), xs = colIdx(S.W, s.w), ky = S.W / s.h;
-  const G0 = gain ? gainLUT(gain) : null, C1 = shirt !== null ? clothLUT(rgb(shirt), S.topL) : null, C2 = pants !== null ? clothLUT(rgb(pants), S.botL) : null;
+  const G0 = gain ? gainLUT(gain) : null, C1 = shirt !== null ? clothLUT(rgb(shirt), S.topL) : null, C2 = pants !== null ? clothLUT(rgb(pants), S.botL) : null, C3 = shoe !== null ? clothLUT(rgb(shoe), S.shoeL) : null;
   for (let y = 0, i = 0; y < s.h; y++) { const row = Math.floor(y * ky) * S.W; for (let x = 0; x < s.w; x++, i += 4) {
-    const j = row + xs[x], ms = G0 ? S.mSkin[j] : 0, mt = C1 ? S.mTop[j] : 0, mb = C2 ? S.mBot[j] : 0; if (!(ms | mt | mb)) continue;
+    const j = row + xs[x], ms = G0 ? S.mSkin[j] : 0, mt = C1 ? S.mTop[j] : 0, mb = C2 ? S.mBot[j] : 0, mf = C3 ? S.mShoe[j] : 0; if (!(ms | mt | mb | mf)) continue;
     let r = a[i], g = a[i + 1], b = a[i + 2];
     if (clean && S.lab[j] === 3 && ms > 128) { const L = LUM(r, g, b); if (L < S.skinL * 0.7 || L > S.skinL * 1.4) { r = S.skin.rgb[0] | 0; g = S.skin.rgb[1] | 0; b = S.skin.rgb[2] | 0; } } // 換臉時胸口的項鍊抹掉（會被新脖子蓋掉一半）
     let R = r, Gg = g, Bb = b;
     if (ms) { const w = ms / 255; R += (G0[r] - R) * w; Gg += (G0[256 + g] - Gg) * w; Bb += (G0[512 + b] - Bb) * w; }
     if (mt) { const w = mt / 255, L = LUM(r, g, b) * 3; R += (C1[L] - R) * w; Gg += (C1[L + 1] - Gg) * w; Bb += (C1[L + 2] - Bb) * w; }
     if (mb) { const w = mb / 255, L = LUM(r, g, b) * 3; R += (C2[L] - R) * w; Gg += (C2[L + 1] - Gg) * w; Bb += (C2[L + 2] - Bb) * w; }
+    if (mf) { const w = mf / 255, L = LUM(r, g, b) * 3; R += (C3[L] - R) * w; Gg += (C3[L + 1] - Gg) * w; Bb += (C3[L + 2] - Bb) * w; }
     d[i] = R; d[i + 1] = Gg; d[i + 2] = Bb;
   } }
   return outOf(s, d);
@@ -445,7 +449,7 @@ function buildGeo(B, A, C) {
 }
 
 /* ---------- 組一個模型（同樣的組合會重複用） ---------- */
-LK.keyOf = rb => [rb.body, rb.face, rb.cut, rb.hair, rb.skin, rb.shirt, rb.pants].join('|');
+LK.keyOf = rb => [rb.body, rb.face, rb.cut, rb.hair, rb.skin, rb.shirt, rb.pants].join('|') + (rb.shoe != null || rb.hat || rb.glass ? '|' + [rb.shoe, rb.hat, rb.hatC, rb.pom ? 1 : '', rb.glass].join('|') : '');
 LK.ready = rb => [rb.body, rb.face, rb.cut].every(n => info(n));
 LK.build = function (rb) {
   const key = LK.keyOf(rb); if (LK.cache.has(key)) { const e = LK.cache.get(key); LK.cache.delete(key); LK.cache.set(key, e); return e; } // 最近用過的放到最後
@@ -454,7 +458,7 @@ LK.build = function (rb) {
   const hairC = nn(rb.hair), skinC = nn(rb.skin), HA = headStats(A), HB = headStats(B);
   const gain = skinC !== null ? rgb(skinC).map((t, k) => t / HB.skin.rgb[k]) : (A === B ? null : HA.skin.rgb.map((t, k) => t / HB.skin.rgb[k]));
   const made = [], P0 = LK.prof, tk = (k, t) => { const n = performance.now(); P0[k] = Math.round(n - t); return n; }; let tt = tk('stats', t0); const mk = t => { if (t && t.isCanvasTexture) made.push(t); return t; };
-  const tBody = mk(bodyTex(B, gain, nn(rb.shirt), nn(rb.pants), false)); tt = tk('body', tt); const tFace = mk(faceTex(A, C, hairC, skinC)); tt = tk('face', tt);
+  const tBody = mk(bodyTex(B, gain, nn(rb.shirt), nn(rb.pants), false, nn(rb.shoe))); tt = tk('body', tt); const tFace = mk(faceTex(A, C, hairC, skinC)); tt = tk('face', tt);
   const tHairH = C.cls.indexOf(3) >= 0 ? mk(hairTex(C, 'head', hairC)) : tFace, tHairO = C.img.op ? mk(hairTex(C, 'op', hairC)) : null; tt = tk('hair', tt);
   const lam = (map, op) => new THREE.MeshLambertMaterial(op ? { map, alphaTest: 0.45, side: THREE.DoubleSide } : { map });
   const tBib = A !== B ? mk(gainTex(B, gain || [1, 1, 1])) : tFace; // 跟身體的皮膚同一個增益，坦克背心、V 領露出來的地方才不會一塊一塊
@@ -462,8 +466,10 @@ LK.build = function (rb) {
   tt = tk('bib', tt); const geo = buildGeo(B, A, C); tt = tk('geo', tt);
   const fbx = THREE.SkeletonUtils.clone(B.av.fbx); let sm = null; fbx.traverse(o => { if (o.isSkinnedMesh) sm = o; });
   sm.geometry = geo; sm.material = mats; sm.frustumCulled = false; sm.castShadow = true;
+  const acc = (rb.hat || rb.glass) ? LK.accGroup(A, C, { hat: rb.hat, hatC: rb.hatC, pom: rb.pom, glass: rb.glass }) : null; // 帽子、眼鏡：掛在頭骨頭上（複製人物時一起複製）
+  if (acc) fbx.getObjectByName('Bip01_Head').add(acc);
   const name = 'LK:' + key, b = B.av;
-  const av = { name, fbx, sc: b.sc, flip: b.flip, ref: b.ref, female: b.female, headY: b.headY, rig: b.name, uses: [rb.body, rb.face, rb.cut], made, geo, mats };
+  const av = { name, fbx, sc: b.sc, flip: b.flip, ref: b.ref, female: b.female, headY: b.headY, rig: b.name, uses: [rb.body, rb.face, rb.cut], made, geo, mats, acc };
   PP().avs[name] = av; PP().pool[name] = [];
   LK.cache.set(key, av); LK.ms = Math.round(performance.now() - t0);
   // 舊的組合太多就丟掉（正在用的不丟）
@@ -473,7 +479,7 @@ LK.build = function (rb) {
 };
 LK.drop = function (e) {
   const pp = PP(); delete pp.avs[e.name]; delete pp.pool[e.name];
-  e.geo.dispose(); for (const m of e.mats) m.dispose(); for (const t of e.made) t.dispose();
+  e.geo.dispose(); for (const m of e.mats) m.dispose(); for (const t of e.made) t.dispose(); if (e.acc) e.acc.traverse(o => { if (o.material) o.material.dispose(); });
 };
 
 /* ---------- 套到玩家身上：E.relook 之後呼叫（存檔、讀檔、換衣服都會經過） ---------- */
@@ -521,6 +527,140 @@ LK.warm = function () {
 /* 可選角色、臉、髮型的模型先載入 */
 LK.preload = function (first) { const pp = PP(); if (!pp) return; const s = new Set(first || pp.first || []); for (const n of LK.donors()) s.add(n); pp.first = Array.from(s); };
 
+/* ===================== 配件：帽子、眼鏡、口罩（接在頭骨頭上，跟著頭動） =====================
+   頭骨頭座標：+x 往上、+y 往前（臉那一面）、z 左右（+z 是左眼），單位約公分。
+   先把這張臉（和頭髮）的表面在「繞著頭的垂直軸」上量出每個高度、每個方向的半徑（radMap），
+   帽子照這個外形再往外一點做，所以不管哪張臉、哪種髮型，帽子都剛好套在頭髮外面，不會被頭髮刺穿。 */
+const ACC = LK.acc = { geo: new Map(), maps: new Map() };
+const NX = 60, X0 = -3, DXS = 0.5, NPH = 48;
+function hlPts(S, clsSet, shiftTo) { // S 的某幾類三角形頂點，換到頭骨頭座標（頭髮可以先搬到另一顆頭上）
+  const a = S.mesh.geometry.attributes, P = a.position.array, m = new THREE.Matrix4().multiplyMatrices(S.inv[S.head], S.bindM), p = new THREE.Vector3(), out = [];
+  const vd = shiftTo && shiftTo !== S ? hairShift(S, shiftTo) : null;
+  for (let t = 0; t < S.cls.length; t++) { if (!clsSet[S.cls[t]]) continue; for (let k = 0; k < 3; k++) { const v = t * 3 + k; p.fromArray(P, v * 3).applyMatrix4(m); if (vd) { p.x += vd[v * 3]; p.y += vd[v * 3 + 1]; p.z += vd[v * 3 + 2]; } out.push(p.x, p.y, p.z); } }
+  return out;
+}
+function radMap(A, C, hair) {
+  const key = A.name + '|' + (hair ? C.name : '-'); let M = ACC.maps.get(key); if (M) return M;
+  const yc = A.cc[1], R = new Float32Array(NX * NPH), pts = hlPts(A, { 1: 1 }).concat(hair ? hlPts(C, { 3: 1, 4: 1 }, A) : []);
+  const put = (x, y, z) => { y -= yc; const ix = Math.round((x - X0) / DXS); if (ix < 0 || ix >= NX) return; const ph = Math.atan2(z, y), ip = ((Math.round(ph / (Math.PI * 2) * NPH) % NPH) + NPH) % NPH, r = Math.hypot(y, z), j = ix * NPH + ip; if (r > R[j]) R[j] = r; };
+  for (let i = 0; i < pts.length; i += 9) { // 每個三角形裡面也取點（網格很稀，只看頂點會量得太小）
+    const ax = pts[i], ay = pts[i + 1], az = pts[i + 2], bx = pts[i + 3], by = pts[i + 4], bz = pts[i + 5], cx = pts[i + 6], cy = pts[i + 7], cz = pts[i + 8];
+    const e = Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz)), n = Math.min(24, Math.max(1, Math.ceil(e / 0.35)));
+    for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) { const u = a / n, v = b / n, w = 1 - u - v; put(ax * w + bx * u + cx * v, ay * w + by * u + cy * v, az * w + bz * u + cz * v); }
+  }
+  // 空格：用左右的格子補；再沿角度方向平滑
+  for (let ix = 0; ix < NX; ix++) for (let pass = 0; pass < 3; pass++) for (let ip = 0; ip < NPH; ip++) { const j = ix * NPH + ip; if (R[j]) continue; const a = R[ix * NPH + (ip + 1) % NPH], b = R[ix * NPH + (ip + NPH - 1) % NPH]; if (a || b) R[j] = Math.max(a, b) * 0.98; }
+  const S = new Float32Array(R.length); for (let ix = 0; ix < NX; ix++) for (let ip = 0; ip < NPH; ip++) { let s = 0, w = 0; for (let d = -2; d <= 2; d++) { const v = R[ix * NPH + (ip + d + NPH) % NPH]; if (!v) continue; const k = 3 - Math.abs(d); s += v * k; w += k; } S[ix * NPH + ip] = w ? s / w : 0; }
+  let top = 0; for (let ix = NX - 1; ix >= 0 && !top; ix--) for (let ip = 0; ip < NPH; ip++) if (S[ix * NPH + ip] > 0.5) { top = X0 + ix * DXS; break; }
+  M = { R: S, yc, top }; ACC.maps.set(key, M); return M;
+}
+/* 外包絡：x 高度、ph 方向上，這一層到往上 up 公分之內最寬的半徑（帽子邊不會切到下面凸出來的頭髮） */
+function env(M, x, ph, up) {
+  const ip = ((Math.round(ph / (Math.PI * 2) * NPH) % NPH) + NPH) % NPH, i0 = Math.max(0, Math.round((x - X0) / DXS)), i1 = Math.min(NX - 1, Math.round((x + (up || 1.5) - X0) / DXS)); let r = 0;
+  for (let ix = i0; ix <= i1; ix++) r = Math.max(r, M.R[ix * NPH + ip], M.R[ix * NPH + (ip + 1) % NPH] * 0.97, M.R[ix * NPH + (ip + NPH - 1) % NPH] * 0.97);
+  return r;
+}
+/* 參數曲面 → 幾何（帶頂點色），fn(u,v) 回傳 [x,y,z]，col(u,v) 回傳亮度 */
+function surfGeo(nu, nv, fn, col, wrapU) {
+  const pos = [], cl = [], idx = [], cu = wrapU ? nu : nu + 1;
+  for (let j = 0; j <= nv; j++) for (let i = 0; i < cu; i++) { const u = i / nu, v = j / nv, p = fn(u, v), c = col ? col(u, v) : 1; pos.push(p[0], p[1], p[2]); cl.push(c, c, c); }
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * cu + i, b = j * cu + (wrapU ? (i + 1) % nu : i + 1), c = a + cu, d = b + cu; idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function mergeG(list) { // 幾個幾何合成一個（都有 position、color、index）
+  const pos = [], cl = [], idx = []; let o = 0;
+  for (const g of list) { const p = g.attributes.position.array, c = g.attributes.color ? g.attributes.color.array : null, n = p.length / 3; for (let i = 0; i < p.length; i++) pos.push(p[i]); for (let i = 0; i < n * 3; i++) cl.push(c ? c[i] : 1); const ix = g.index ? g.index.array : Array.from({ length: n }, (_, i) => i); for (const k of ix) idx.push(k + o); o += n; g.dispose(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const hp = (M, x, ph, r) => [x, M.yc + Math.cos(ph) * r, Math.sin(ph) * r]; // 頭的柱座標 → 頭骨頭座標
+const sm01 = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/* 棒球帽：六片帽頂（縫線）、頂釦、彎的帽簷（下面深一點） */
+function capGeo(M) {
+  const xb = ph => 14.6 - 1.7 * (1 - Math.cos(ph)) / 2, xt = M.top + 0.7, rb = ph => env(M, xb(ph), ph, 2) + 0.45;
+  const crown = surfGeo(96, 22, (u, v) => {
+    const ph = u * Math.PI * 2 - Math.PI, x0 = xb(ph), x = x0 + (xt - x0) * Math.sin(v * Math.PI / 2), r0 = rb(ph), dome = r0 * Math.sqrt(Math.max(0, 1 - v * v)) * (1 + 0.04 * Math.cos(ph));
+    return hp(M, x, ph, v >= 1 ? 0 : Math.max(env(M, x, ph, 1) + 0.45, dome * 0.96));
+  }, (u, v) => { const ph = u * Math.PI * 2 - Math.PI; let s = 1; for (let k = 0; k < 6; k++) { let d = Math.abs(ph - (k * Math.PI / 3 - Math.PI + Math.PI / 6)); d = Math.min(d, Math.PI * 2 - d); if (d < 0.035) s = 0.72; } return v < 0.08 ? 0.86 : s; }, true);
+  const L = ph => 7.4 * Math.pow(Math.max(0, Math.cos(ph * 0.92)), 0.55);
+  const brimP = (u, v, dy) => { const ph = (u - 0.5) * 2.5, r = rb(ph) - 0.15 + L(ph) * v, x = xb(ph) - 0.12 - 0.75 * v * v - 0.9 * Math.pow(Math.abs(ph) / 1.25, 2) * v + dy; return hp(M, x, ph, r); };
+  const top = surfGeo(30, 8, (u, v) => brimP(u, v, 0.18), null), bot = surfGeo(30, 8, (u, v) => brimP(1 - u, v, -0.16), () => 0.55);
+  const rim = surfGeo(30, 1, (u, v) => brimP(u, 1, v ? -0.16 : 0.18), () => 0.8);
+  const btn = surfGeo(12, 6, (u, v) => { const a = u * Math.PI * 2, b = v * Math.PI / 2; return [xt + 0.35 * Math.cos(b) - 0.1, M.yc + Math.cos(a) * 0.65 * Math.sin(b), Math.sin(a) * 0.65 * Math.sin(b)]; }, null, true);
+  return mergeG([crown, top, bot, rim, btn]);
+}
+/* 毛帽：蓋到耳朵、直的針織紋路、反折的帽沿（橫紋），一半的人有毛球 */
+function beanieGeo(M, pom) {
+  const xb = ph => 10.6 + 2.5 * Math.pow(Math.max(0, Math.cos(ph)), 1.5), xt = M.top + 0.9, rb = ph => env(M, xb(ph), ph, 2) + 0.65;
+  const body = surfGeo(120, 24, (u, v) => {
+    const ph = u * Math.PI * 2 - Math.PI, x0 = xb(ph), x = x0 + (xt - x0) * Math.sin(v * Math.PI / 2), r0 = rb(ph), dome = r0 * Math.sqrt(Math.max(0, 1 - v * v));
+    const rib = 0.13 * Math.abs(Math.sin(ph * 34)) * (1 - v), cuff = x < x0 + 3.3 ? 0.55 : 0;
+    return hp(M, x, ph, v >= 1 ? 0 : Math.max(env(M, x, ph, 1.2) + 0.65, dome * 0.95) + rib + cuff);
+  }, (u, v) => { const ph = u * Math.PI * 2 - Math.PI; return 0.86 + 0.14 * Math.abs(Math.sin(ph * 34)); }, true);
+  const parts = [body];
+  if (pom) parts.push(surfGeo(14, 10, (u, v) => { const a = u * Math.PI * 2, b = v * Math.PI, r = 2.1 + 0.25 * Math.sin(a * 7) * Math.sin(b * 5); return [xt + 1.6 + r * Math.cos(b), M.yc + Math.cos(a) * r * Math.sin(b), Math.sin(a) * r * Math.sin(b)]; }, () => 0.95, true));
+  return mergeG(parts);
+}
+/* 漁夫帽：平一點的帽頂、整圈往下斜的帽簷、幾圈車縫線 */
+function bucketGeo(M) {
+  const xb = ph => 14.1 - 1.1 * (1 - Math.cos(ph)) / 2, xt = M.top + 1.0, rb = ph => env(M, xb(ph), ph, 2) + 0.6;
+  const crown = surfGeo(80, 16, (u, v) => { const ph = u * Math.PI * 2 - Math.PI, x0 = xb(ph), x = x0 + (xt - x0) * Math.min(1, v * 1.25), r0 = rb(ph), r = v < 0.8 ? Math.max(env(M, x, ph, 1) + 0.6, r0 * (1 - 0.12 * v)) : r0 * 0.9 * (1 - (v - 0.8) / 0.2); return hp(M, x, ph, Math.max(0, r)); },
+    (u, v) => (Math.abs(v - 0.3) < 0.03 || Math.abs(v - 0.55) < 0.03) ? 0.8 : 1, true);
+  const brim = (dy, flip) => surfGeo(80, 6, (u, v) => { const ph = (flip ? 1 - u : u) * Math.PI * 2 - Math.PI, r = rb(ph) - 0.1 + 5.2 * v, x = xb(ph) - 2.3 * v + dy; return hp(M, x, ph, r); }, (u, v) => flip ? 0.7 : (Math.abs(v - 0.33) < 0.05 || Math.abs(v - 0.66) < 0.05 ? 0.8 : 1), true);
+  return mergeG([crown, brim(0.15, false), brim(-0.15, true)]);
+}
+/* 斗笠：竹編的扁圓錐（放射狀的編紋）、內圈頭箍 */
+function conicalGeo(M) {
+  const xb = M.top - 1.6, R = 18, H = 7.5;
+  const top = surfGeo(64, 10, (u, v) => { const ph = u * Math.PI * 2 - Math.PI, r = R * v; return hp(M, xb + H * (1 - v) + 0.15 * Math.sin(ph * 64) * v, ph, r); }, (u, v) => 0.85 + 0.15 * Math.abs(Math.sin(u * Math.PI * 64)) - (Math.abs(v - 0.5) < 0.02 ? 0.2 : 0), true);
+  const und = surfGeo(64, 6, (u, v) => { const ph = (1 - u) * Math.PI * 2 - Math.PI, r = R * v; return hp(M, xb + H * (1 - v) - 0.3, ph, r); }, () => 0.7, true);
+  const band = surfGeo(40, 2, (u, v) => { const ph = u * Math.PI * 2 - Math.PI; return hp(M, xb - 0.2 + 1.8 * v, ph, env(M, xb - 1, ph, 2) + 0.4); }, () => 0.6, true);
+  return mergeG([top, und, band]);
+}
+/* 眼鏡：兩個圓角方形鏡框（管子）、鼻樑、往後勾到耳朵的鏡腳；鏡片另外一個材質 */
+function glassesGeo(A, M, sun) {
+  const e = A.eyeHL || [[11.3, 8.2, 3.3], [11.3, 8.2, -3.3]], ex = (e[0][0] + e[1][0]) / 2, ey = Math.max(e[0][1], e[1][1]) + 2.1, w = sun ? 2.45 : 2.25, h = sun ? 1.75 : 1.55, tr = sun ? 0.2 : 0.14;
+  const hw = env(M, ex, Math.PI / 2, 0.5) + 0.35; // 太陽穴的寬度
+  const rr = (cz, k) => { const pts = []; for (let i = 0; i <= 40; i++) { const a = i / 40 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), sx = Math.sign(c) * Math.pow(Math.abs(c), 0.55), sy = Math.sign(s) * Math.pow(Math.abs(s), 0.55); const z = cz + sx * w * k, x = ex - 0.15 + sy * h; pts.push(new THREE.Vector3(x, ey - 0.12 * Math.pow((Math.abs(z) - 1.2) / 3, 2), z)); } return pts; };
+  const tube = (pts, r, closed) => { const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), closed ? 60 : 24, r, 6, closed); const c = new Float32Array(g.attributes.position.count * 3).fill(1); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
+  const parts = [], lens = [];
+  for (const s of [1, -1]) {
+    const cz = s * 3.35; parts.push(tube(rr(cz, 1), tr, true));
+    const o = new THREE.Vector3(ex + h * 0.55, ey - 0.15, s * (3.35 + w)); // 鏡腳：從外上角往後
+    parts.push(tube([o, new THREE.Vector3(ex + h * 0.6, ey - 1.2, s * (hw - 0.1)), new THREE.Vector3(ex + 0.4, ey - 5, s * hw), new THREE.Vector3(ex - 0.2, -0.5, s * (hw - 0.2)), new THREE.Vector3(ex - 1.6, -2.2, s * (hw - 0.6))], tr * 0.8, false));
+    const sh = new THREE.Shape(), P = rr(cz, 0.96); sh.moveTo(P[0].z, P[0].x); for (const q of P) sh.lineTo(q.z, q.x);
+    const lg = new THREE.ShapeGeometry(sh, 2), lp = lg.attributes.position; for (let i = 0; i < lp.count; i++) { const z = lp.getX(i), x = lp.getY(i); lp.setXYZ(i, x, ey - 0.1 - 0.12 * Math.pow((Math.abs(z) - 1.2) / 3, 2), z); } lg.computeVertexNormals(); lens.push(lg);
+  }
+  parts.push(tube([new THREE.Vector3(ex + h * 0.45, ey, 3.35 - w), new THREE.Vector3(ex + h * 0.75, ey + 0.35, 0), new THREE.Vector3(ex + h * 0.45, ey, -(3.35 - w))], tr * 0.9, false)); // 鼻樑
+  const lg = new THREE.BufferGeometry(), lp = [], li = []; let o = 0; for (const g of lens) { const p = g.attributes.position.array; for (const v of p) lp.push(v); for (const k of g.index.array) li.push(k + o); o += p.length / 3; g.dispose(); }
+  lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setIndex(li); lg.computeVertexNormals();
+  return { frame: mergeG(parts), lens: lg };
+}
+/* 口罩：照臉的形狀包住鼻子到下巴，橫的褶子，兩條耳繩 */
+function maskGeo(A, M) {
+  const e = A.eyeHL || [[11.3, 8.2, 3.3]], top = e[0][0] - 1.35; let bot = 3.5;
+  { const r9 = env(M, 9, 0, 0.5); for (let x = 9; x > 0; x -= 0.5) if (env(M, x, 0, 0.5) < r9 * 0.72) { bot = x + 0.6; break; } }
+  const span = 1.5, face = surfGeo(40, 16, (u, v) => { const ph = (u - 0.5) * 2 * span, x = bot + (top - bot) * v, r = env(M, x - 1, ph, 2.2) + 0.45 + 0.13 * Math.sin((x - bot) * 4.2) * Math.cos(ph); return hp(M, x, ph, r); }, (u, v) => 0.9 + 0.1 * Math.sin(((v * (top - bot))) * 4.2), false);
+  const back = surfGeo(40, 16, (u, v) => { const ph = (0.5 - u) * 2 * span, x = bot + (top - bot) * v, r = env(M, x - 1, ph, 2.2) + 0.38; return hp(M, x, ph, r); }, () => 0.85, false);
+  const hw = env(M, 10.5, Math.PI / 2, 0.5);
+  const loop = (s, x0) => { const p0 = hp(M, x0, s * span, env(M, x0 - 1, s * span, 2.2) + 0.42), pts = [new THREE.Vector3(...p0), new THREE.Vector3(x0 + 0.6, M.yc - 1, s * (hw + 0.15)), new THREE.Vector3(10.8, M.yc - 3.2, s * (hw + 0.25)), new THREE.Vector3(9.6, M.yc - 4.2, s * (hw - 0.4))]; const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.12, 5, false); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(0.95), 3)); return g; };
+  return mergeG([face, back, loop(1, top - 0.6), loop(-1, top - 0.6), loop(1, bot + 0.8), loop(-1, bot + 0.8)]);
+}
+function accGeo(A, C, kind) {
+  const key = A.name + '|' + C.name + '|' + kind; let g = ACC.geo.get(key); if (g) return g;
+  const M = radMap(A, C, true), MH = radMap(A, C, false);
+  g = kind === 'cap' ? capGeo(M) : kind === 'beanie' ? beanieGeo(M, false) : kind === 'beaniep' ? beanieGeo(M, true) : kind === 'bucket' ? bucketGeo(M) : kind === 'conical' ? conicalGeo(M) : kind === 'mask' ? maskGeo(A, MH) : kind === 'sun' || kind === 'clear' ? glassesGeo(A, MH, kind === 'sun') : null;
+  ACC.geo.set(key, g); return g;
+}
+const fabric = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, metalness: 0, vertexColors: true });
+/* 這組配件做成一個 Group（座標就是頭骨頭座標），掛到頭骨頭底下 */
+LK.accGroup = function (A, C, sp) {
+  const g = new THREE.Group(); g.userData.lkAcc = true; const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.userData.lkAcc = true; g.add(m); };
+  if (sp.hat) { const k = sp.hat === 'beanie' && sp.pom ? 'beaniep' : sp.hat, geo = accGeo(A, C, k); if (geo) add(geo, k === 'conical' ? new THREE.MeshStandardMaterial({ color: 0xd8b878, roughness: 0.95, vertexColors: true }) : fabric(sp.hatC || 0x222222)); }
+  if (sp.glass) { const r = accGeo(A, C, sp.glass); if (r) { add(r.frame, new THREE.MeshStandardMaterial({ color: sp.glassC || (sp.glass === 'sun' ? 0x111111 : 0x2a1a12), roughness: 0.35, metalness: 0.4, vertexColors: true })); const lm = new THREE.MeshStandardMaterial({ color: sp.glass === 'sun' ? 0x101418 : 0xddeeff, roughness: 0.05, metalness: 0.6, transparent: true, opacity: sp.glass === 'sun' ? 0.85 : 0.18, depthWrite: false, side: THREE.DoubleSide }); const m = new THREE.Mesh(r.lens, lm); m.userData.lkAcc = true; m.renderOrder = 3; g.add(m); } }
+  if (sp.mask) { const geo = accGeo(A, C, 'mask'); if (geo) add(geo, fabric(sp.maskC || 0x9ad0e6)); }
+  return g.children.length ? g : null;
+};
+
 /* ===================== 路人：近處的真人模型也隨機配臉、髮型、髮色、膚色、衣服顏色 =====================
    每個路人照自己原本（遠處拼裝人物）的外觀推出一組：身體（衣服款式）＋臉＋髮型，所以遠近看起來是同一個人、而且外觀固定。
    網格依「身體｜臉｜髮型」組合快取共用；顏色不另外做貼圖，用著色器照遮罩換色（每個人只是一組 uniform），記憶體不會隨人數增加。 */
@@ -538,7 +678,7 @@ function consts() { if (!M_SKIN) { M_SKIN = ONE(255, 0, 0, 0); M_HAIR = ONE(0, 0
 function bodyMask(B) { // 身體：皮膚、上衣、褲子（bodyStats 的遮罩）
   if (B.bodyMask) return B.bodyMask;
   const S = bodyStats(B), W = S.W, d = new Uint8Array(W * W * 4);
-  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; d[o] = S.mSkin[j]; d[o + 1] = S.mTop[j]; d[o + 2] = S.mBot[j]; }
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; d[o] = S.mSkin[j]; d[o + 1] = S.mTop[j]; d[o + 2] = S.mBot[j]; d[o + 3] = S.mShoe[j]; } // A＝鞋子（身體材質的「頭髮」顏色欄位拿來換鞋子）
   return (B.bodyMask = maskTex(d, W, W));
 }
 function headMask(A) { // 臉（用自己的頭髮時）：頭皮上的頭髮＋眉毛算頭髮，其他算皮膚（眼睛牙齒不動）
@@ -601,7 +741,8 @@ LK.npcSpec = function (h) {
   const want = (NC[L.hairStyle] || NC.short)[g === 'f' ? 1 : 0];
   const cut = !NPC.lite && (want === face || (OKP[face] || []).indexOf(want) >= 0) ? want : face;
   const tone = L.tone !== undefined ? L.tone : 1;
-  return (h.lkSpec = { body, face, cut, hair: L.hair !== undefined ? L.hair : 0x141414, skin: NSK[Math.max(0, Math.min(3, tone))], shirt: L.top === 'apron' ? (L.inner || L.shirt) : L.shirt, pants: L.pants, g });
+  return (h.lkSpec = { body, face, cut, hair: L.hair !== undefined ? L.hair : 0x141414, skin: NSK[Math.max(0, Math.min(3, tone))], shirt: L.top === 'apron' ? (L.inner || L.shirt) : L.shirt, pants: L.pants, g, shoe: L.shoe !== undefined ? L.shoe : null,
+    hat: /^(cap|beanie|bucket|conical)$/.test(L.hat || '') ? L.hat : null, hatC: L.hatColor, pom: r(5) < 0.5, glass: L.glasses || null, mask: !!L.mask, maskC: [0x9ad0e6, 0xf4f4f4, 0x1c1c1e, 0xf0b8c8, 0x9ad0e6][Math.floor(r(6) * 5)] }); // 帽子、眼鏡、口罩跟遠處的拼裝人物一樣
 };
 const gKey = sp => 'LKN:' + sp.body + '|' + sp.face + '|' + sp.cut;
 /* 路人的這張臉＋頭髮貼圖（同一組臉＋頭髮共用；自己的頭髮就直接用原本的頭部貼圖） */
@@ -657,21 +798,28 @@ function buildNpc(sp) {
   const fbx = THREE.SkeletonUtils.clone(B.av.fbx); let sm = null; fbx.traverse(o => { if (o.isSkinnedMesh) sm = o; });
   sm.geometry = geo; sm.frustumCulled = false; sm.castShadow = true;
   const b = B.av, av = { name: nm, fbx, sc: b.sc, flip: b.flip, ref: b.ref, female: b.female, headY: b.headY, rig: b.name, uses: [sp.body, sp.face, sp.cut], geo, npc: true, face: fc, B, A, C };
-  av.npcMats = h => npcMats(av, h);
+  av.npcMats = (h, inst) => npcMats(av, h, inst);
   sm.material = npcMats(av, null);
   PP().avs[nm] = av; PP().pool[nm] = []; NPC.wantT.set(nm, G.t || 0);
 }
 /* 這個路人的材質（每人一組 uniform，貼圖、遮罩都共用） */
-function npcMats(av, h) {
+function npcMats(av, h, inst) {
+  if (inst) npcAcc(av, h, inst); // 帽子、眼鏡、口罩：每個人不同，掛在這個人物實體的頭骨頭上
   if (h && h.lkMats && h.lkMats.av === av) return h.lkMats.m;
   const sp = h ? LK.npcSpec(h) : null, B = av.B, A = av.A, C = av.C, HA = headStats(A), HB = headStats(B), HC = headStats(C), BS = bodyStats(B);
   const sk = sp ? rgb(sp.skin) : HA.skin.rgb, gB = v3(...sk.map((t, k) => t / HB.skin.rgb[k])), gA = v3(...sk.map((t, k) => t / HA.skin.rgb[k]));
   const hair = sp ? { hair: c01(sp.hair), hairK: v3(HC.hair.L / 255, 0.78, 1) } : {};
   const cl = sp ? { top: c01(sp.shirt), topK: clothK(BS.topL), bot: c01(sp.pants), botK: clothK(BS.botL) } : {};
+  if (sp && sp.shoe !== null) { cl.hair = c01(sp.shoe); cl.hairK = clothK(BS.shoeL); } // 鞋子顏色（遮罩的 A）
   const m = [rcMat(B.tex.body, bodyMask(B), Object.assign({ gain: gB }, cl)), rcMat(av.face.tex, av.face.mask, Object.assign({ gain: gA }, hair)), rcMat(C.tex.head, M_HAIR, hair),
     rcMat(C.tex.op || C.tex.head, M_HAIR, hair, true), rcMat(A.tex.op || A.tex.head, M_NONE, {}, true), rcMat(B.tex.head, M_SKIN, { gain: gB })];
   if (h) h.lkMats = { av, m };
   return m;
+}
+function npcAcc(av, h, inst) {
+  if (inst.lkAccG) { inst.lkAccG.parent && inst.lkAccG.parent.remove(inst.lkAccG); inst.lkAccG.traverse(o => { if (o.material) o.material.dispose(); }); inst.lkAccG = null; }
+  const sp = h ? LK.npcSpec(h) : null; if (!sp || !(sp.hat || sp.glass || sp.mask) || !inst.bones.head) return;
+  const g = LK.accGroup(av.A, av.C, sp); if (g) { inst.bones.head.add(g); inst.lkAccG = g; }
 }
 /* 太久沒人用的組合丟掉（還在畫面上的不丟）；臉的合成貼圖沒有組合在用就丟 */
 let gcT = 0;
@@ -689,6 +837,6 @@ function gc() {
   }
 }
 /* 遠處的拼裝路人：髮色多幾種（有些人染成棕色、栗色、酒紅；長輩的灰白頭髮由 entities.js 的阿伯、阿嬤設定） */
-{ const base = MD0().randLook; if (base) { const f = function () { const L = base.apply(this, arguments); if (Math.random() < 0.2) L.hair = U.pick([0x5a3420, 0x70432a, 0x8a5a2b, 0x5a1e2a, 0x9a7a4a]); return L; }; MD0().randLook = f; if (G.ent) G.ent.randLook = f; } }
+{ const base = MD0().randLook; if (base) { const f = function () { const L = base.apply(this, arguments); if (Math.random() < 0.2) L.hair = U.pick([0x5a3420, 0x70432a, 0x8a5a2b, 0x5a1e2a, 0x9a7a4a]); if (!L.hat && Math.random() < 0.1) { L.hat = U.pick(['beanie', 'bucket']); L.hatColor = U.pick([0x1c1c1e, 0x2c4f8a, 0x9c8a66, 0x8e1a1a, 0x6b6f75, 0x2e5d3a]); } return L; }; /* 近處真人模型才看得到毛帽、漁夫帽 */ MD0().randLook = f; if (G.ent) G.ent.randLook = f; } }
 function MD0() { return G.models || {}; }
 })();

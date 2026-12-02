@@ -71,7 +71,7 @@ PP.pick = function (h, hint) {
 };
 function attach(h, name) {
   const av = PP.avs[name], inst = PP.pool[name].pop() || make(av);
-  if (av.npcMats) inst.mesh.material = av.npcMats(h); // 路人的組合模型：每個人自己的顏色
+  if (av.npcMats) inst.mesh.material = av.npcMats(h, inst); // 路人的組合模型：每個人自己的顏色、帽子眼鏡口罩
   h.g.add(inst.root); h.torso.visible = false; h.legL.visible = false; h.legR.visible = false;
   inst.cur = null; inst.wU = inst.wL = inst.wR = 0; inst.mixer.stopAllAction(); inst.acts = {};
   PP.active.set(h, inst); h.sk = inst;

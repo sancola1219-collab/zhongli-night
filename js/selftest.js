@@ -457,6 +457,14 @@ window.SelfTest = function () {
       for (const sd of [1, -1]) { const sx = mx + nx * sd * 0.75, sz = mz + nz * sd * 0.75; if (W.blocked(sx, sz, 0.4)) continue; const yw = Math.atan2(-nx * sd, -nz * sd); T.tp(sx, sz, yw); p.yaw = yw; G.cam.yaw = yw; G.sim(0.1); T.tap('Space'); const v0 = !!p.vault; G.sim(1.4); if (v0) { res = { side: ((p.x - mx) * nx + (p.z - mz) * nz) * sd, y: p.y - W.groundY(p.x, p.z), stuck: W.blocked(p.x, p.z, 0.38) }; break; } }
       if (res) break; }
     ok('面對矮牆（1.6 m 圍牆）按跳會翻過去，落在牆的另一邊', !!res && res.side < -0.3 && Math.abs(res.y) < 0.05 && !res.stuck, res ? '翻過去後在另一邊 ' + (-res.side).toFixed(2) + ' m' : '附近 ' + walls.length + ' 段圍牆都翻不過去'); }
+  { fresh(); G.clock = 15; const sh = W.rooms.filter(r => r.type === 'clothes').sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; // 服飾店：擺設、試穿、購買、存進外觀
+    if (sh && G.boutique) { T.tp(sh.x, sh.z, 0); W.ensure(p.x, p.z); G.sim(0.3); if (!sh.fm) sh.furnish(); const v = sh.fm ? sh.fm.reduce((s, m) => s + m.geometry.attributes.position.count, 0) : 0;
+      const look0 = p.look, slot = G.slot; G.slot = 0; p.money = 5000; G.roomMenu(sh); const opened = G.boutique.on; G.boutique.tab = 'b'; G.boutique.render();
+      const its = document.querySelectorAll('#bqsel .bq-it'); if (its.length) its[its.length - 1].click(); const tried = p.look === look0 && !!G.boutique.sel; // 試穿不會改到存檔用的外觀
+      const price = G.boutique.sel ? G.boutique.sel.price : 0; const b = document.querySelector('#bqsel .bq-buy'); if (b) b.click(); const rb = p.look.rb || {}, paid = p.money === 5000 - price && price > 0;
+      G.boutique.close(); const closed = !G.boutique.on && !G.busy; G.slot = slot;
+      ok('服飾店：走進去有吊衣桿、模特兒、試衣間等擺設，試穿看得到、買了才穿上、扣錢、記在外觀和衣櫃裡', opened && tried && paid && closed && rb.body === G.boutique.sel.v && (p.look.ward || []).length > 0 && v > 20000, '擺設 ' + v + ' 個頂點，買了 ' + (G.boutique.sel ? G.boutique.sel.name : '?') + ' $' + price);
+      p.look = look0; E.relook(p.h, p.look); } else ok('服飾店：走進去、試穿、購買', false, '找不到服飾店'); }
   fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false;

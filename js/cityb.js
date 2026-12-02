@@ -1063,11 +1063,13 @@ function* buildTileGen(tx, tz, hold) {
       fridge(uc - 0.4, uc + 0.4, 9);
       kp = [uc, i0 - 1.8];
     } else if (T2 === 'clothes') { // 服飾：吊衣桿、模特兒、折好的衣服、全身鏡、試衣間
+      if (G.boutique) kp = G.boutique.furnish({ f, u0, u1, ib, i0, uc, D, ry, det, glow, gls, coll, rnd }) || kp; else { // 細緻的擺設在 boutique.js（衣架、模特兒、試衣間、立鏡、鞋牆、帽子桌）
       counterAt(uc - 0.8, uc + 0.8, ib + 1.0, 0xf2f2ee, true); kp = [uc, ib + 0.45];
       for (const su of [u0 + 0.45, u1 - 0.45]) { RB(su - 0.03, ib + 2.0, su + 0.03, i0 - 0.9, 1.7, 0.05, 0x8a8f96); let q2 = 0; for (let q = ib + 2.2; q < i0 - 1.0; q += 0.3) RB(su - 0.24, q, su + 0.24, q + 0.07, 1.25, 0.82, [0xd94f4f, 0x4f7fd9, 0xe8e8e8, 0x33363b, 0xe6b422, 0x4fae6a, 0x9b59b6, 0xf5c6d0][(q2++ + j8(b)) % 8], { bottom: true }); RC(su - 0.25, ib + 2.0, su + 0.25, i0 - 0.9, 1.8); }
       for (const mu of [uc - 0.5, uc + 0.5]) { const o = i0 - 1.3; CYL(mu, o, 0.2, 0.18, 0.18, 0.08, 0x2a2a2c); CYL(mu, o, 0.62, 0.025, 0.025, 0.8, 0x8a8f96); CYL(mu, o, 1.25, 0.17, 0.2, 0.55, pk(61 + mu * 7)); CYL(mu, o, 1.65, 0.07, 0.09, 0.2, 0xe8d8c8); CYL(mu, o, 1.85, 0.1, 0.1, 0.2, 0xe8d8c8); RC(mu - 0.2, o - 0.2, mu + 0.2, o + 0.2, 1.9); }
       for (let k = 0; k < 4; k++) RB(uc - 0.6, ib + 1.7 + k * 0.001, uc + 0.6, ib + 1.95, 0.98 + k * 0.06, 0.05, pk(71 + k));
       RB(u1 - 0.14, ib + 0.3, u1 - 0.11, ib + 0.9, 1.1, 1.7, 0xdfeaf2, null, gls); // 鏡子
+      }
     } else if (T2 === 'scooter') { // 機車行：店裡停兩台機車、工具牆、輪胎堆、機油、工作台、打氣機
       SOLID(u0 + 0.15, ib + 0.15, u0 + 0.75, ib + 2.2, 0.95, 0x6a6d72); for (let k = 0; k < 8; k++) RB(u0 + 0.18, ib + 0.3 + k * 0.24, u0 + 0.2, ib + 0.4 + k * 0.24, 1.6, 0.3, pk(81 + k)); // 工作台＋工具
       RB(u0 + 0.1, ib + 0.1, u0 + 0.13, ib + 2.3, 1.9, 1.0, 0x3a3835);

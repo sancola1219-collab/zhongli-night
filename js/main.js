@@ -630,6 +630,7 @@ function updateCamera(dt) {
   cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * (aimFp ? 0.6 : 1);
   cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * (aimFp ? 0.6 : 1), fp ? -1.3 : -0.3, fp ? 1.3 : 1.25);
   if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
+  if (G.boutique && G.boutique.cam(camera, dt)) return; // 服飾店試穿：鏡頭對著人（boutique.js）
   if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
     if (!G.busy) P.yaw = cam.yaw;
     const eh = 1.6 * ((P.look && P.look.scale) || 1) - (P.eyeDrop || 0), bob = P.speed > 0.5 ? Math.abs(Math.sin(P.phase || 0)) * 0.035 * Math.min(1, P.speed / 7) : 0;

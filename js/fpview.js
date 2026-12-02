@@ -289,6 +289,7 @@ function armsFor(p) {
 }
 function makeArms(av) {
   const inner = THREE.SkeletonUtils.clone(av.fbx); inner.scale.setScalar(av.sc); inner.rotation.y = av.flip ? Math.PI : 0;
+  inner.traverse(o => { if (o.userData.lkAcc) o.visible = false; }); // 帽子、眼鏡在鏡頭前面，第一人稱手臂不要
   let mesh = null; inner.traverse(o => { if (o.isSkinnedMesh) mesh = o; });
   // 只留手臂：三個頂點主要都跟著手臂／手／手指骨頭的三角形
   const bn = mesh.skeleton.bones.map(b => b.name), keep = new Set(); bn.forEach((n, i) => { if (/_[RL]_(UpperArm|Forearm|Hand|Finger)/.test(n)) keep.add(i); });
