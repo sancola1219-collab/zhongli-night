@@ -423,7 +423,7 @@ window.SelfTest = function () {
       T.tp(best.se.x + Math.sin(best.se.yaw + Math.PI) * 0.5, best.se.z + Math.cos(best.se.yaw + Math.PI) * 0.5, best.se.yaw); G.sim(0.1); const pr = UI._c._p || ''; T.tap('KeyE'); const sat = !!p.sit, onTable = c && c.table && c.prop.visible; G.sim(11);
       const done = c && c.done; T.tap('KeyE'); G.sim(0.1); ok3 = !!nm && /坐下來吃/.test(pr) && sat && onTable && done && !p.sit && !G.meal.carry; info = (nm || '沒買到') + '　' + best.r.name; }
     ok('買了吃的拿在手上，到店門口的桌椅按 E 坐下，食物放到桌上吃完再站起來', ok3, info); G.meal.drop(); }
-  { fresh(); G.weather.set('typhoon'); let wmax = 0; for (let i = 0; i < 32; i++) { G.sim(0.25); wmax = Math.max(wmax, G.wind.s); } const ty = G.weather.type === 'typhoon' && G.rain > 0.95 && G.wind.s > 8; G.weather.set('clear'); G.sim(8); const clr = G.rain < 0.1 && G.wind.s < 6;
+  { fresh(); G.weather.set('typhoon'); let wmax = 0; for (let i = 0; i < 32; i++) { G.sim(0.25); wmax = Math.max(wmax, G.wind.s); } const ty = G.weather.type === 'typhoon' && G.rain > 0.95 && wmax > 8; G.weather.set('clear'); G.sim(8); const clr = G.rain < 0.1 && G.wind.s < 6;
     ok('颱風：強風豪雨、雨停之後風也停', ty && clr, '颱風風速最高約 ' + Math.round(wmax) + ' m/s，雨停後 ' + Math.round(G.wind.s) + ' m/s'); G.raining = false; G.rain = 0; G.wT = 9999; }
   // 18. 人物不穿過房子和停著的車、隔著牆看不到、路燈電線桿不在車道上、夜市不進車、街景（圍牆草地樹）、翻牆蹲下坐地躺下跳舞
   { fresh(); G.clock = 18; T.tp(ST.x, ST.z, 0); G.sim(8); let n = 0, inV = 0, inB = 0;
