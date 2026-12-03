@@ -181,7 +181,7 @@ window.SelfTest = function () {
   const cr = E.spawnVehicle('sedan', r1.x, r1.z, ryaw, { fuel: 1 }); T.tp(cr.x + Math.cos(ryaw) * 2.4, cr.z - Math.sin(ryaw) * 2.4); T.tap('KeyF'); const nn0 = G.npcs.length; T.hold('KeyW', 1.8); G.sim(0.3);
   const rider = G.npcs.find(q => q.name === '機車騎士' && U.dist(q.x, q.z, sc.x, sc.z) < 15); ok('機車被汽車撞到立刻翻倒、騎士摔出去', !!sc.fallen && !sc.rider && !!rider, 'fallen=' + !!sc.fallen + (rider ? '，騎士 HP ' + Math.round(rider.hp) : '')); G.exitVehicle(true); E.removeVeh(cr); E.removeVeh(sc);
   // 路人對話是隨機組出來的，熟了會叫你的名字
-  fresh(); T.tp(ST.x, ST.z); G.sim(1); const tn = civ(); const seen = new Set(); for (let k = 0; k < 30; k++) seen.add(G.talk.topic(tn)); T.tp(tn.x + 1.2, tn.z); G.sim(0.1); E.talkTo(tn);
+  fresh(); T.tp(ST.x, ST.z); G.sim(1); let tn = civ(); for (let k = 0; k < 10 && !tn; k++) { G.sim(1); tn = civ(); } // 剛傳送過來附近常常還沒有路人：等人走過來再測（不然整個測試會中斷） const seen = new Set(); for (let k = 0; k < 30; k++) seen.add(G.talk.topic(tn)); T.tp(tn.x + 1.2, tn.z); G.sim(0.1); E.talkTo(tn);
   ok('路人對話隨機、顯示個性與心情', seen.size >= 8 && UI.D && /・/.test(UI.el.dname.textContent), seen.size + ' 種話題　' + UI.el.dname.textContent); UI.closeAll();
 
   // 13. 這一版新增：死後恢復、紅綠燈、吃的店、店內擺設、民宅、大樓頂樓、廟、第一人稱
