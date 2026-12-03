@@ -129,7 +129,7 @@ const UI = {
     const sc = p.wanted > 0 ? (p.seen ? 'on' : 'search') : '';
     if (this._c._sc !== sc) { this._c._sc = sc; e.stars.className = sc; }
     const wd = WEAPONS[p.cur];
-    this.set('weapon', wd.name + (wd.melee ? '' : '　' + p.ammo[p.cur] + ' 發'));
+    this.set('weapon', G.arms ? G.arms.hud() : wd.name + (wd.melee ? '' : '　' + p.ammo[p.cur] + ' 發')); // 彈匣 / 備用子彈（guns.js）
     const LF = G.life;
     this.set('clock', LF.dateStr() + '　' + LF.tod() + ' ' + LF.hhmm() + ' ' + (G.dayF > 0.4 ? '☀' : '🌙') + (G.rain > 0.3 ? ' ☔' : ''));
     for (const k of ['food', 'energy', 'clean']) {
@@ -148,7 +148,7 @@ const UI = {
       this.set('speed', String(Math.round(Math.abs(p.veh.speed) * 3.6)));
       const f = Math.round(p.veh.fuel * 100); if (this._c._fu !== f) { this._c._fu = f; e.fuel.style.width = f + '%'; }
     }
-    this.show('cross', (G.fpv && G.fpv.active()) || (!wd.melee && !p.veh && !p.dead));
+    this.show('cross', !(G.arms && G.arms.scoped()) && ((G.fpv && G.fpv.active()) || (!wd.melee && !p.veh && !p.dead) || !!(p.veh && p.veh.spec.turret))); // 狙擊鏡有自己的十字線；開戰車時要看準心
     if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) e.sub.style.opacity = 0; }
     if (this.banT > 0) { this.banT -= dt; if (this.banT <= 0) e.banner.style.opacity = 0; }
     if (this.hurtA > 0) { this.hurtA = Math.max(0, this.hurtA - dt * 1.4); e.hurt.style.opacity = this.hurtA; }

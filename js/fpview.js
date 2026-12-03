@@ -4,7 +4,7 @@
    槍：第一人稱專用的細模型（滑套鋸齒、準星照門白點、退殼口、扳機、扳機護弓、彈匣底板），開槍時滑套後退、槍口有火光。
    手和槍另外用一個小場景畫在最上層（相機的近裁切面很近），才不會穿進牆壁、也不會被路面擋住。 */
 (function () {
-const FPV = G.fpv = { on: false };
+const FPV = G.fpv = { on: false, extra: {} }; // extra[id]：guns.js 加的槍（模型做法跟下面 gunModel 一樣）
 let vmScene, vmCam, hemi, sun, fill, root, rig = null, curKey = '', kick = 0, ads = 0, flashT = 0, lastVis = null;
 const P = () => G.player;
 FPV.active = () => FPV.on && !P().veh && !P().dead && !P().skip && !P().roofTp && !P().pray;
@@ -123,9 +123,15 @@ function checkerTexture() { // 握把的菱形格紋（當凹凸貼圖）
   x.strokeStyle = '#2a2a2a'; x.lineWidth = 1.6; for (let k = -128; k < 256; k += 8) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + 128, 128); x.stroke(); x.beginPath(); x.moveTo(k, 128); x.lineTo(k + 128, 0); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
 }
+function gunLib() { // 給 guns.js 用的同一套材質貼圖與小工具
+  if (!bumpTex) { bumpTex = noiseTex(256, false); stippleTex = noiseTex(128, true); }
+  if (!woodTex) { woodTex = woodTexture(); checkTex = checkerTexture(); }
+  return { roundedBox, seg, bumpTex, stippleTex, woodTex, checkTex, V3 };
+}
 function gunModel(id) {
   if (!bumpTex) { bumpTex = noiseTex(256, false); stippleTex = noiseTex(128, true); }
   if (!woodTex) { woodTex = woodTexture(); checkTex = checkerTexture(); }
+  if (FPV.extra[id]) return addFlash(FPV.extra[id](gunLib(), id));
   const g = new THREE.Group(), slide = new THREE.Group(); g.add(slide);
   const metal = new THREE.MeshStandardMaterial({ color: 0x3b3e44, metalness: 0.7, roughness: 0.33, bumpMap: bumpTex, bumpScale: 0.00006 });
   const steel = new THREE.MeshStandardMaterial({ color: 0x8b8e93, metalness: 0.88, roughness: 0.26 });           // 槍管、槍機的亮面金屬
@@ -246,13 +252,17 @@ function gunModel(id) {
     const bl = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.003, bevelSegments: 2 }), new THREE.MeshStandardMaterial({ color: 0xd0d5da, metalness: 0.9, roughness: 0.18 }));
     bl.rotation.set(0, 0, Math.PI / 2); bl.scale.set(0.62, 0.8, 1); bl.position.set(0.02, 0.008, -0.004); g.add(bl); // 刀刃約 20 公分
   }
-  // 槍口火光（開槍時亮一下）
-  if (!info.muzzle || id === 'bat' || id === 'knife') return info;
+  if (id === 'bat' || id === 'knife') return info;
+  return addFlash(info);
+}
+// 槍口火光（開槍時亮一下）
+function addFlash(info) {
+  if (!info.muzzle) return info;
   const fc = document.createElement('canvas'); fc.width = fc.height = 64; const fx = fc.getContext('2d'), gr = fx.createRadialGradient(32, 32, 0, 32, 32, 32);
   gr.addColorStop(0, 'rgba(255,250,220,1)'); gr.addColorStop(0.3, 'rgba(255,200,90,.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)'); fx.fillStyle = gr; fx.fillRect(0, 0, 64, 64);
   const fm = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fc), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  const flash = new THREE.Group(); flash.position.copy(info.muzzle); g.add(flash);
-  for (let k = 0; k < 3; k++) { const q = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.09), fm); q.rotation.set(k === 0 ? 0 : Math.PI / 2, k === 2 ? Math.PI / 2 : 0, k * 0.7); flash.add(q); }
+  const flash = new THREE.Group(); flash.position.copy(info.muzzle); info.g.add(flash);
+  for (let k = 0; k < 3; k++) { const q = new THREE.Mesh(new THREE.PlaneGeometry(0.09 * (info.flashS || 1), 0.09 * (info.flashS || 1)), fm); q.rotation.set(k === 0 ? 0 : Math.PI / 2, k === 2 ? Math.PI / 2 : 0, k * 0.7); flash.add(q); }
   flash.visible = false; info.flash = flash;
   return info;
 }
@@ -277,8 +287,10 @@ const GRIPS = {
              L: { K: [0.022, -0.019, -0.32], z: [1, 0.15, -0.1], x: [0, 0, 1], thumb: [-0.024, 0.03, -0.37] } },
   bat: { R: { K: [0.026, 0.11, -0.004], z: [0, 0, -1], x: [0, -1, 0], fist: 1 }, L: { K: [-0.026, 0.05, -0.004], z: [0, 0, -1], x: [0, -1, 0], fist: 1 } },
   knife: { R: { K: [0.024, -0.05, -0.006], z: [0, 0, -1], x: [0, -1, 0], thumb: [-0.012, -0.012, -0.02] } },
+  // guns.js 會把新槍的握法加進來（FPV.GRIPS）
   fist: { R: { K: [0.13, -0.125, -0.4], z: [-0.1, 0.45, -0.88], x: [0.6, -0.7, -0.35], fist: 1 }, L: { K: [-0.13, -0.125, -0.4], z: [0.1, 0.45, -0.88], x: [-0.6, -0.7, -0.35], fist: 1 } },
 };
+FPV.GRIPS = GRIPS; FPV.gunModel = id => gunModel(id);
 function armsFor(p) {
   const PP = G.people; if (!PP || !PP.ready || FPV.noArms) return null;
   const name = p.h && (p.h.av || p.h.avFix); if (!name || !PP.avs[name] || AV.fail[name]) return null;
@@ -521,8 +533,9 @@ FPV.ensureFit = function () {
 };
 /* people.js 每格呼叫：拿著武器就把槍放進右手、手指彎好；aimW＞0 時把手轉到槍口朝前（瞄準） */
 FPV.tpHold = function (h, inst, aimW) {
-  const id = h.heldId, spec = id && GRIPS[id] && GRIPS[id].R;
+  const id = h.heldId, spec = id && GRIPS[id] && GRIPS[id].R, wd = (id && WEAPONS[id]) || {};
   if (!spec || !inst.bones.handR) { if (inst.tpGun) inst.tpGun.visible = false; return false; }
+  if (wd.heavy && aimW < 0.6) aimW = 0.6; // 機槍、火箭筒：平常也是雙手抱著、扛在肩上
   if (inst.tpId !== id) { if (inst.tpGun) inst.root.remove(inst.tpGun); inst.tpGun = tpGunClone(id); inst.root.add(inst.tpGun); inst.tpId = id; }
   inst.tpGun.visible = true;
   const av = inst.av, hi = tpHandInfo(av), gp = tpGunInHand(av, id), rk = (av.rig || av.name) + '|' + id, fc = FIT[rk], fit = (fc && fc.R) || (spec.fist ? TPF.fist : TPF.gun);
@@ -533,7 +546,7 @@ FPV.tpHold = function (h, inst, aimW) {
   const t = fit.t; if (t) { bones[0][0].quaternion.copy(hi.q0[0][0]).multiply(_tq.setFromEuler(EUL.set(t[0], t[1], t[2]))); for (let k = 1; k < 3; k++) bones[0][k].quaternion.copy(hi.q0[0][k]).multiply(_tq.setFromAxisAngle(ZAX, t[k + 2] * hi.sign[0][k])); }
   // 瞄準：手轉到讓槍口朝角色正前方（root 的 +z），槍身水平
   const hb = inst.bones.handR;
-  if (id === 'bat' || id === 'knife') { // 球棒、刀：順著前臂的方向拿（站著時自然垂下，揮的時候跟著手臂揮）
+  if (wd.melee) { // 球棒、刀、開山刀：順著前臂的方向拿（站著時自然垂下，揮的時候跟著手臂揮）
     const rqi = inst.root.getWorldQuaternion(new Q4()).invert(), d = hb.getWorldPosition(new V3()).sub(inst.bones.foreR.getWorldPosition(new V3())).applyQuaternion(rqi).normalize();
     const want = new Q4().setFromUnitVectors(_tv.set(0, 1, 0), d).multiply(gp.qh);
     hb.parent.updateWorldMatrix(true, false); hb.parent.getWorldQuaternion(_tq2); hb.quaternion.copy(_tq2.invert().multiply(inst.root.getWorldQuaternion(new Q4())).multiply(want));
@@ -543,10 +556,11 @@ FPV.tpHold = function (h, inst, aimW) {
     const local = _tq2.invert().multiply(rq).multiply(want); hb.quaternion.slerp(local, Math.min(1, aimW));
   }
   const rootQ = inst.root.getWorldQuaternion(new Q4());
-  if (aimW > 0.5 && (id === 'smg' || id === 'shotgun')) {
-    // 長槍瞄準：槍抵在右肩前面、槍口朝前，右手用 IK 去握握把（左手在下面處理）
+  if (aimW > 0.5 && wd.long) {
+    // 長槍瞄準：槍抵在右肩前面、槍口朝前，右手用 IK 去握握把（左手在下面處理）；每把槍抵肩的位置不同（tpo）
     const oR = inst.tpR || (inst.tpR = tpArm(inst, 'R')), sh = inst.bones.armR.getWorldPosition(new V3()); inst.root.worldToLocal(sh);
-    inst.tpGun.position.set(sh.x + 0.08, sh.y - 0.07, sh.z + (id === 'smg' ? 0.2 : 0.17)); inst.tpGun.quaternion.setFromAxisAngle(_tv.set(0, 1, 0), Math.PI); inst.tpGun.updateMatrixWorld(true);
+    const to = (GUNT[id] && GUNT[id].tpo) || [0.08, -0.07, id === 'smg' ? 0.2 : 0.17];
+    inst.tpGun.position.set(sh.x + to[0], sh.y + to[1], sh.z + to[2]); inst.tpGun.quaternion.setFromAxisAngle(_tv.set(0, 1, 0), Math.PI); inst.tpGun.updateMatrixWorld(true);
     const tR = handTarget(oR, spec, inst.tpGun.matrixWorld); solveArm(oR, tR.wrist, tR.q, new V3(-0.6, -1, -0.2).applyQuaternion(rootQ));
   } else {
     // 槍＝手骨頭（root 座標，不含縮放）× 槍在手裡的位置
@@ -595,15 +609,16 @@ FPV.update = function (dt) {
   if (act !== lastVis) { lastVis = act; if (p.h) p.h.g.visible = !act; }
   if (!act) return;
   if (!root) init(); build();
-  const w = WEAPONS[p.cur], gun = !w.melee, aim = gun && Input.mb[2] && !G.busy;
-  ads = U.lerp(ads, aim ? 1 : 0, Math.min(1, dt * 12)); kick = Math.max(0, kick - dt * 7); flashT -= dt;
+  const w = WEAPONS[p.cur], gun = !w.melee, aim = gun && Input.mb[2] && !G.busy, kz = w.kz || 1, rk = G.arms ? G.arms.reloadK() : 0; // kz：每把槍後座力不同；rk：換彈匣中
+  ads = U.lerp(ads, aim && !rk ? 1 : 0, Math.min(1, dt * 12)); kick = Math.max(0, kick - dt * 7); flashT -= dt;
   const bob = p.speed > 0.5 ? Math.min(1, p.speed / 7) : 0, ph = p.phase || 0, br = Math.sin(G.t * 1.7) * 0.0025; // 走路晃動、呼吸
   const bx = Math.sin(ph) * 0.01 * bob * (1 - ads * 0.85), by = -Math.abs(Math.cos(ph)) * 0.012 * bob * (1 - ads * 0.85) + br * (1 - ads * 0.7);
   if (rig && rig.gun && gun) {
     const gi = rig.gun, hip = gi.hip || [0.11, -0.112, -0.42], sight = [0, -gi.sightY, gi.adsZ];
-    root.position.set(U.lerp(hip[0], sight[0], ads) + bx, U.lerp(hip[1], sight[1], ads) + by, U.lerp(hip[2], sight[2], ads) + kick * 0.07);
-    root.rotation.set(kick * 0.1, U.lerp(FPV.hipYaw === undefined ? 0.24 : FPV.hipYaw, 0, ads), U.lerp(-0.08, 0, ads));
-    gi.slide.position.z = p.cur === 'pistol' ? kick * 0.028 : kick * 0.006;            // 滑套後退
+    root.position.set(U.lerp(hip[0], sight[0], ads) + bx - rk * 0.03, U.lerp(hip[1], sight[1], ads) + by - rk * 0.09, U.lerp(hip[2], sight[2], ads) + kick * 0.07 * Math.min(1.6, kz) + rk * 0.05);
+    root.rotation.set(kick * 0.1 * kz + rk * 0.55, U.lerp(gi.hipYaw !== undefined ? gi.hipYaw : FPV.hipYaw === undefined ? 0.24 : FPV.hipYaw, 0, ads) + rk * 0.25, U.lerp(-0.08, 0, ads) + rk * 0.7);
+    gi.slide.position.z = kick * (gi.slideK !== undefined ? gi.slideK : p.cur === 'pistol' ? 0.028 : 0.006); // 滑套後退
+    if (gi.anim) gi.anim(dt, kick, rk);                                                 // 左輪轉輪、拉槍機、彈匣拔出來（guns.js）
     if (gi.pump) gi.pump.position.z = -0.36 + Math.max(0, Math.sin(Math.min(1, (1 - kick) * 1.4) * Math.PI)) * (kick > 0.02 ? 0.07 : 0); // 散彈槍拉一下
     if (gi.flash) { gi.flash.visible = flashT > 0; if (flashT > 0) gi.flash.rotation.z = Math.random() * 3; }
   } else if (p.cur === 'fist') {
@@ -615,6 +630,11 @@ FPV.update = function (dt) {
   } else if (rig && rig.gun) { // 球棒、刀：揮的時候由右上往左下
     const t = p.atkT > 0 ? 1 - p.atkT / (p.atkDur || 0.7) : 0, s = Math.sin(Math.min(1, t * 1.3) * Math.PI);
     if (p.cur === 'bat') { root.position.set(0.13 - s * 0.4 + bx, -0.25 + s * 0.08 + by, -0.42 - s * 0.16); root.rotation.set(-0.35 - s * 1.0, 0.15 + s * 0.5, -0.45 + s * 1.1); }
+    else if (w.chop) { // 開山刀：先往右上舉起來，再由右上往左下劈下去，然後收回
+      const u = p.atkT > 0 ? 1 - p.atkT / (p.atkDur || 0.6) : 0, sm = (a, b) => { const x = U.clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, up = sm(0, 0.28) * (1 - sm(0.3, 0.5)), dn = sm(0.3, 0.52) * (1 - sm(0.62, 1));
+      root.position.set(0.2 + up * 0.04 - dn * 0.32 + bx, -0.17 + up * 0.1 - dn * 0.16 + by, -0.38 + up * 0.04 - dn * 0.14);
+      root.rotation.set(-0.85 + up * 1.35 - dn * 0.95, 0.1 + dn * 0.55, -0.5 + up * 0.1 + dn * 1.15);
+    }
     else { root.position.set(0.15 - s * 0.25 + bx, -0.15 + by, -0.4 - s * 0.28); root.rotation.set(0.15 - s * 0.6, 0.05 + s * 0.4, -0.1 + s * 0.6); }
   }
   if (rig && rig.arms) { root.updateMatrixWorld(true); poseArms(rig); }
@@ -623,7 +643,7 @@ FPV.update = function (dt) {
 };
 /* 在主畫面畫完之後，清掉深度再畫手和槍 */
 FPV.render = function (renderer, camera) {
-  if (!FPV.active() || !root) return;
+  if (!FPV.active() || !root || FPV.hideVM) return; // 狙擊鏡瞄準時看不到手和槍
   const ac = renderer.autoClear; renderer.autoClear = false;
   if (FPV.view) { // 檢查用的視角：背景清成灰色，從旁邊、上面或正面看
     const c = root.getWorldPosition(new THREE.Vector3()), V = { side: [0.55, 0.05, 0.05], top: [0.02, 0.5, 0.05], front: [0.05, 0.05, -0.6], low: [0.35, -0.3, -0.15] }[FPV.view] || [0.5, 0.1, 0.1];

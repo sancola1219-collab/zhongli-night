@@ -296,9 +296,11 @@ const KEEP = {
   lobby: { names: ['管理員', '保全伯伯', '管理員阿姨'], lines: ['你找哪一戶？', '包裹放這裡就好。', '訪客要登記喔。', '電梯在後面。'], nice: '慢走～', mean: '你不是住戶吧？不要亂晃。' },
   shop: { names: ['店員', '老闆', '老闆娘'], lines: ['歡迎參觀，有需要再叫我。', '這個是今天剛到的貨。', '可以算你便宜一點啦。'], nice: '謝謝光臨～', mean: '不買不要一直摸好嗎。' },
   temple: { names: ['廟公', '廟婆', '志工阿姨'], lines: ['心誠則靈，香一份三十。', '拜完記得把香插進香爐。', '要不要點個光明燈？保平安。', '籤詩看不懂可以問我。'], nice: '神明會保佑你的。', mean: '在神明面前要放尊重。' },
+  black: { names: ['老K'], lines: ['要什麼自己看，看完別到處講。', '現金交易，不賒帳。', '條子問起來，你就說你走錯門。', '後面那箱是新貨，剛從港口運來的。'], nice: '東西收好，別說是我這裡出的。', mean: '不買就滾，這裡不是博物館。' }, // 醫院旁的黑市（blackmkt.js）
   home: { names: ['住戶', '屋主'], lines: ['你到底是誰？', '我家不是觀光景點！', '門沒關不代表可以進來好嗎。'], nice: '……好啦，沒事就快出去。', mean: '你再不走試試看！' },
 };
 for (const k in KEEP) { KEEP[k].id = k; KEEP[k].react = 'flee'; }
+KEEP.black.react = 'fight'; // 黑市老闆不會逃：會拿霰彈槍跟你拚
 /* 營業時間（24 小時制，[開, 關)，關門時間可以超過 24） */
 E.HOURS = { stall: [7, 22], nstall: [17, 26], shop: [10, 22], cvs: [0, 24], breakfast: [5, 13], lobby: [0, 24], grocery: [7, 23], eatery: [6, 22], clothes: [11, 22], scooter: [9, 20], pharmacy: [8, 22], drinks: [9, 23], lottery: [9, 22], hotel: [0, 24], netcafe: [0, 24], laundry: [0, 24], home: [0, 24], food: [16, 25], hardware: [8, 20], cloth: [11, 22], claw: [10, 26] };
 E.isOpen = function (type, h) { const o = E.HOURS[type]; if (!o) return true; h = h === undefined ? G.clock : h; return (h >= o[0] && h < o[1]) || (h + 24 >= o[0] && h + 24 < o[1]); };
@@ -372,16 +374,16 @@ function chase(n, tx, tz, sp, dt) {
   return moveTo(n, tx, tz, sp, dt);
 }
 function npcShoot(n, d) {
-  const p = G.player, w = n.weapon;
-  n.cd = w === 'smg' ? U.rand(0.12, 0.3) : w === 'shotgun' ? U.rand(1.1, 1.8) : U.rand(0.7, 1.4);
-  Sfx.shot(w, Sfx.vol(n.x, n.z));
+  const p = G.player, w = n.weapon, ng = E.NPCGUN && E.NPCGUN[w]; // 每把槍的射速、傷害（police.js）
+  n.cd = ng ? U.rand(ng.cd[0], ng.cd[1]) : w === 'smg' ? U.rand(0.12, 0.3) : w === 'shotgun' ? U.rand(1.1, 1.8) : U.rand(0.7, 1.4);
+  Sfx.shot((WEAPONS[w] && WEAPONS[w].snd) || w, Sfx.vol(n.x, n.z));
   const ps = p.veh ? Math.abs(p.veh.speed) : p.speed;
-  const chance = U.clamp(0.72 - d / 55 - (ps > 5 ? 0.2 : 0) - (p.veh ? 0.1 : 0), 0.08, 0.7);
+  const chance = U.clamp(0.72 - d / 55 * (ng && ng.acc ? 1 - ng.acc * 2 : 1) - (ps > 5 ? 0.2 : 0) - (p.veh ? 0.1 : 0), 0.08, 0.7);
   const mx = n.x + Math.sin(n.yaw) * 0.5, mz = n.z + Math.cos(n.yaw) * 0.5, my = n.y + 1.35;
   FX.part(mx, my, mz, 'spark', 2, 1.5);
   if (Math.random() < chance) {
     FX.tracer(mx, my, mz, p.x, p.y + 1.1, p.z);
-    const dmg = w === 'smg' ? 6 : w === 'shotgun' ? (d < 12 ? 20 : 8) : 9;
+    const dmg = ng ? (ng.near && d < ng.near ? ng.dmgN : ng.dmg) : w === 'smg' ? 6 : w === 'shotgun' ? (d < 12 ? 20 : 8) : 9;
     if (p.veh) E.damageVeh(p.veh, dmg * 0.6, false);
     G.hurtPlayer(dmg, n);
   } else FX.tracer(mx, my, mz, p.x + U.rand(-1.6, 1.6), p.y + U.rand(0.2, 2.4), p.z + U.rand(-1.6, 1.6));
@@ -537,7 +539,7 @@ function killNPC(n, by) {
   const amt = n.type === 'gang' ? U.randi(120, 400) : n.type === 'cop' ? U.randi(40, 120) : U.randi(20, 180);
   if (!n.noDrop) E.spawnPickup('money', n.x + U.rand(-0.6, 0.6), n.z + U.rand(-0.6, 0.6), { amount: amt, ttl: 45 });
   if (n.weapon && !WEAPONS[n.weapon].melee && Math.random() < 0.7)
-    E.spawnPickup('weapon', n.x + U.rand(-0.8, 0.8), n.z + U.rand(-0.8, 0.8), { id: n.weapon, ammo: n.weapon === 'smg' ? 40 : n.weapon === 'shotgun' ? 8 : 16, ttl: 60 });
+    E.spawnPickup('weapon', n.x + U.rand(-0.8, 0.8), n.z + U.rand(-0.8, 0.8), { id: n.weapon, ammo: ({ smg: 40, shotgun: 8, pistol: 16 })[n.weapon] || WEAPONS[n.weapon].mag || 16, ttl: 60 }); // 特勤掉的步槍、機槍：一個彈匣
   E.setHeld(n.h, null);
   if (G.missions && G.missions.onKill) G.missions.onKill(n, by);
 }

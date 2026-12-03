@@ -426,6 +426,70 @@ window.SelfTest = function () {
   { fresh(); G.weather.set('typhoon'); let wmax = 0; for (let i = 0; i < 32; i++) { G.sim(0.25); wmax = Math.max(wmax, G.wind.s); } const ty = G.weather.type === 'typhoon' && G.rain > 0.95 && G.wind.s > 8; G.weather.set('clear'); G.sim(8); const clr = G.rain < 0.1 && G.wind.s < 6;
     ok('颱風：強風豪雨、雨停之後風也停', ty && clr, '颱風風速最高約 ' + Math.round(wmax) + ' m/s，雨停後 ' + Math.round(G.wind.s) + ' m/s'); G.raining = false; G.rain = 0; G.wT = 9999; }
   fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
+  // 17. 黑市（醫院旁）、新槍械、火箭爆炸、戰車、開山刀、警察升級裝備
+  { const AR = G.arms, TK = G.tank, PO = G.police, guns = WORDER.filter(w => !WEAPONS[w].melee);
+    const zone = (id) => { fresh(); E.clearWanted(); E.clearPolice(); const S = W.spot(id); T.tp(S.x, S.z, S.yaw); clearAround(p.x, p.z, 70); for (const v of G.vehicles.slice()) if (v !== p.veh && !v.keep && U.dist(v.x, v.z, p.x, p.z) < 70) E.removeVeh(v); G.sim(0.1); return { fx: Math.sin(S.yaw), fz: Math.cos(S.yaw), yaw: S.yaw }; };
+    const arm = id => { p.weapons[id] = true; p.ammo[id] = 300; delete AR.mag[id]; AR.rl = null; AR.kickP = 0; AR.bloomN = 0; G.setWeapon(id); p.atkCd = 0; }; // 上一把槍的後座力歸零
+    // 槍械：數量、模型細節、握法
+    let det = 0, bad = []; for (const id of guns) { let n = 0; try { G.fpv.gunModel(id).g.traverse(o => { if (o.isMesh) n++; }); } catch (e) { n = -1; } if (n < 40 || !G.fpv.GRIPS[id] || !G.fpv.GRIPS[id].R) bad.push(id + ':' + n); else det++; }
+    ok('槍械 15 把（新增 12 把），每把都是細緻模型（40 個零件以上）、有第一／第三人稱握法', guns.length >= 15 && !bad.length, det + ' 把' + (bad.length ? '，有問題：' + bad.join(' ') : ''));
+    const uniq = k => new Set(guns.map(w => String(WEAPONS[w][k]))).size;
+    ok('每把槍的槍聲、彈藥種類都不一樣，射速、傷害、射程、彈匣、後座力各有高低', uniq('snd') === guns.length && uniq('ammo') === guns.length && uniq('cd') >= 12 && uniq('dmg') >= 12 && uniq('range') >= 10 && uniq('mag') >= 9 && uniq('rec') >= 10, '射速 ' + uniq('cd') + ' 種、傷害 ' + uniq('dmg') + ' 種、彈匣 ' + uniq('mag') + ' 種');
+    // 開槍：傷害、子彈、彈匣打完自動換彈匣
+    let a = zone('park'), res = [];
+    for (const id of ['revolver', 'rifle', 'sniper', 'lmg']) { const n = E.spawnNPC({ type: 'civ', name: '靶', x: p.x + a.fx * 8, z: p.z + a.fz * 8, state: 'idle', hp: 9999 }); n.noDrop = true; G.sim(0.05); arm(id); let dmg = 0, used = 0; for (let k = 0; k < 3 && !dmg; k++) { T.aimAt(n, 1.1); G.sim(0.3); T.aimAt(n, 1.1); AR.kickP = 0; AR.bloomN = 0; p.atkCd = 0; const h0 = n.hp, a0 = p.ammo[id]; Input.mb[0] = true; T.click(); Input.mb[0] = false; dmg = Math.round(h0 - n.hp); used += a0 - p.ammo[id]; } res.push(id + ' ' + dmg + (used >= 1 ? '' : '（子彈沒扣）')); E.removeNPC(n); } // 最多開三槍（有散布），記第一發打中的傷害
+    ok('新槍命中傷害不同（左輪 58、步槍 30、狙擊槍 140、機槍 26），子彈會扣', res.join('、') === 'revolver 58、rifle 30、sniper 140、lmg 26', res.join('、'));
+    arm('dbarrel'); AR.mag.dbarrel = 2; T.click(); G.sim(0.4); T.click(); G.sim(0.4); const rl = !!AR.rl, m0 = AR.mag.dbarrel; G.sim(2.4);
+    ok('雙管霰彈槍兩發打完自動換彈匣（換好又是 2 發）', rl && m0 === 0 && AR.mag.dbarrel === 2 && p.ammo.dbarrel === 298, '換彈匣中 ' + rl + '，換好 ' + AR.mag.dbarrel + ' 發');
+    // 換武器：數字鍵選分類、同一鍵輪換、9 換回上一把、Q 輪換
+    for (const w of WORDER) p.weapons[w] = true; G.setWeapon('rifle'); UI.closeAll(); T.tap('Digit2'); const c1 = p.cur; T.tap('Digit2'); const c2 = p.cur; T.tap('Digit9'); const c3 = p.cur; T.tap('Digit8'); const c4 = p.cur; T.tap('KeyQ'); const c5 = p.cur;
+    ok('換武器：2 拿手槍、再按 2 換下一把、9 換回上一把、8 拿重武器、Q 輪換', WEAPONS[c1].cat === 2 && WEAPONS[c2].cat === 2 && c2 !== c1 && c3 === c1 && WEAPONS[c4].cat === 8 && c5 !== c4, [c1, c2, c3, c4, c5].map(w => WEAPONS[w].name).join('→'));
+    arm('sniper'); Input.mb[2] = true; G.sim(0.6); const sc = AR.scoped(), fov = G.camera.fov; Input.mb[2] = false; G.sim(0.4);
+    ok('狙擊槍右鍵開瞄準鏡（視角放大到 9 度左右）', sc && fov < 14, '視角 ' + fov.toFixed(1) + ' 度');
+    // 火箭：彈體會飛、爆炸、炸翻車子、炸飛路人、被通緝
+    a = zone('park'); const car = E.spawnVehicle('sedan', p.x + a.fx * 24, p.z + a.fz * 24, a.yaw + 1.2), vic = E.spawnNPC({ type: 'civ', name: '路人', x: car.x + a.fz * 3, z: car.z - a.fx * 3, state: 'idle' }); for (const s of [-1, 1]) E.spawnNPC({ type: 'civ', name: '目擊者', x: p.x + a.fx * 10 + a.fz * 12 * s, z: p.z + a.fz * 10 - a.fx * 12 * s, state: 'idle' }); G.sim(0.2); // 旁邊有兩個目擊者
+    arm('rpg'); T.aimAt({ x: car.x, y: car.y, z: car.z }, 0.7); G.sim(0.05); T.aimAt({ x: car.x, y: car.y, z: car.z }, 0.7); T.click(); const fly = AR.pj.length === 1 && AR.pj[0].kind === 'rocket';
+    let t = 0; while (AR.pj.length && t < 3) { G.sim(1 / 30); t += 1 / 30; } const lb = AR.lastBoom, near = lb && U.dist(lb.x, lb.z, car.x, car.z) < 4; G.sim(0.3);
+    ok('火箭筒：火箭會飛、打到車子爆炸，車被炸翻燒毀、旁邊的路人被炸飛', fly && near && car.dead && !!car.toss && (vic.hp <= 0 || vic.air || vic.state === 'down'), '飛了 ' + t.toFixed(2) + ' 秒，車 ' + (car.dead ? '毀' : car.hp) + '，路人 ' + Math.round(vic.hp));
+    G.sim(12); ok('爆炸被看到會被通緝', p.wanted > 0 || (G.lastCrime && G.lastCrime.kind === 'boom' && G.lastCrime.seen), '星數 ' + p.wanted);
+    a = zone('park'); const van = E.spawnVehicle('van', p.x + a.fx * 28, p.z + a.fz * 28, a.yaw); G.sim(0.2); arm('gl'); T.aimAt({ x: van.x, y: van.y, z: van.z }, 3.5); G.sim(0.05); T.aimAt({ x: van.x, y: van.y, z: van.z }, 3.5); T.click();
+    const gy0 = AR.pj[0] ? AR.pj[0].y : 0; let gmax = gy0; t = 0; while (AR.pj.length && t < 4) { gmax = Math.max(gmax, AR.pj[0].y); G.sim(1 / 30); t += 1 / 30; }
+    ok('榴彈發射器：榴彈走拋物線，落地爆炸有範圍傷害', gmax > gy0 + 0.05 && AR.lastBoom && AR.lastBoom.kind === 'grenade' && van.hp < van.spec.hp * 0.5, '最高多飛 ' + (gmax - gy0).toFixed(2) + ' m，廂型車剩 ' + Math.round(Math.max(0, van.hp)));
+    // 黑市
+    fresh(); E.clearWanted(); T.tp(A.hospital.cx, A.hospital.cz); G.sim(1); const bm = G.blackmkt.rm;
+    ok('醫院旁有一間黑市（老K 地下槍店）', !!bm && U.dist(bm.x, bm.z, A.hospital.x, A.hospital.z) < 100, bm ? bm.name + '，離' + A.hospital.name + ' ' + Math.round(U.dist(bm.x, bm.z, A.hospital.x, A.hospital.z)) + ' m' : '沒找到');
+    if (bm) { const f = G.blackmkt.f, sp = f.P(f.W / 2, 2.6); T.tp(sp[0], sp[1], Math.atan2(-f.nx, -f.nz)); G.sim(1.2); W.furnishTick(1, true); const pr = UI._c._p || '', kp = bm.npc;
+      delete p.weapons.pistol; delete p.weapons.rifle; p.money = 100000; T.tap('KeyE'); const cats = UI.M ? UI.M.items.length : 0; T.tap('Digit4'); const sub = UI.M && UI.M.o.title; const m1 = p.money; T.tap('Digit1'); const bought = !!p.weapons.rifle && m1 - p.money === WEAPONS.rifle.price; const am = p.ammo.rifle; T.tap('Digit1'); const amOk = p.ammo.rifle === am + WEAPONS.rifle.apack; UI.closeAll();
+      ok('走進黑市：老K 在櫃台、店裡有擺槍；按 E 買步槍（附子彈）、再買一盒子彈', /老K/.test(pr) && !!kp && kp.name === '老K' && !!bm.fm && cats >= 7 && /步槍/.test(sub || '') && bought && amOk, '分類 ' + cats + ' 項、' + (sub || '') + '，買槍 ' + bought + '、買子彈 ' + amOk); }
+    // 戰車
+    fresh(); E.clearWanted(); const cp = W.anchors.camp, atSpot = () => TK.list.find(v => !v.dead && U.dist(v.x, v.z, TK.spot.x, TK.spot.z) < 6); for (const v of TK.list.slice()) if (v.driver !== 'player' && !atSpot()) E.removeVeh(v); // 之前開走的戰車收掉，營區會補一台
+    T.tp(cp.cx, cp.cz); G.sim(1.5); if (!atSpot()) G.sim(5.5); const tk = atSpot();
+    ok('戰車停在' + (cp ? cp.name : '營區') + '的戰車停放區（有履帶板、負重輪、砲塔、主砲）', !!tk && tk.tk.links.length === 2 && tk.tk.wheels.length >= 20 && !!tk.tk.tur && !!tk.tk.gun, tk ? '履帶板 ' + tk.tk.links[0].n + ' 片／邊' : '沒有戰車');
+    if (tk) { for (const v of G.vehicles.slice()) if (v !== tk && U.dist(v.x, v.z, tk.x, tk.z) < 40) E.removeVeh(v); T.tp(tk.x + Math.cos(tk.yaw) * 3, tk.z - Math.sin(tk.yaw) * 3); G.sim(0.1); T.tap('KeyF'); G.sim(0.3); const inT = p.veh === tk, wn = p.wanted; E.clearWanted(); E.clearPolice(); // 確認被通緝之後先撤掉，免得測試中被警察逮捕
+      const x0 = tk.x, z0 = tk.z; T.hold('KeyW', 3); const sp3 = tk.speed, dd = U.dist(x0, z0, tk.x, tk.z); T.hold('KeyS', 2.5); G.sim(1.5); tk.speed = 0;
+      const y0 = tk.yaw, x1 = tk.x, z1 = tk.z; T.hold('KeyA', 2); G.sim(0.3); const dy = Math.abs(U.angDiff(y0, tk.yaw)), mv = U.dist(x1, z1, tk.x, tk.z);
+      ok('上戰車（被通緝）、很重慢慢加速、可以原地轉向', inT && wn >= 2 && sp3 > 3 && sp3 < 9 && dy > 0.8 && mv < 2.5, '3 秒 ' + dd.toFixed(1) + ' m（' + (sp3 * 3.6).toFixed(0) + ' km/h），原地轉 ' + dy.toFixed(2) + ' rad、移動 ' + mv.toFixed(1) + ' m');
+      { const S = W.spot('park'); W.ensure(S.x, S.z); T.place(tk, S.x, S.z, S.yaw); clearAround(S.x, S.z, 70); for (const v of G.vehicles.slice()) if (v !== tk && U.dist(v.x, v.z, S.x, S.z) < 70) E.removeVeh(v); G.sim(0.2); } // 到空曠的地方試砲（營區的沙包、燈柱會擋砲彈）
+      const ang = tk.yaw + 0.6, tc = E.spawnVehicle('suv', tk.x + Math.sin(ang) * 40, tk.z + Math.cos(ang) * 40, ang); G.sim(0.1);
+      for (let i = 0; i < 240; i++) { const c = G.camera.position; G.cam.yaw = Math.atan2(tc.x - c.x, tc.z - c.z); G.cam.pitch = Math.atan2(c.y - (tc.y + 0.9), Math.hypot(tc.x - c.x, tc.z - c.z)); G.cam.idle = 0; G.tick(1 / 60); Input.endFrame(); }
+      tk.tk.tur.updateMatrixWorld(true); const gp = new THREE.Vector3(0, 0.42, 1.42).applyMatrix4(tk.tk.tur.matrixWorld), want = U.angDiff(tk.yaw, Math.atan2(tc.x - gp.x, tc.z - gp.z)), tyOk = Math.abs(U.angDiff(tk.tk.ty, want)) < 0.08 && p.veh === tk; Input.mb[0] = true; G.tick(1 / 60); Input.endFrame(); Input.mb[0] = false; const shell = AR.pj.some(q => q.kind === 'shell'), lb0 = AR.lastBoom; t = 0; while (AR.pj.length && t < 3) { G.sim(1 / 30); t += 1 / 30; }
+      ok('砲塔跟著鏡頭轉、左鍵開砲：砲彈飛出去打爆 40 公尺外的車', tyOk && shell && tc.dead, '砲塔 ' + U.angDiff(0, tk.tk.ty).toFixed(2) + '／目標 ' + want.toFixed(2) + ' rad，車 ' + (tc.dead ? '毀' : Math.round(tc.hp)) + (p.veh === tk ? '' : '，人不在車上') + (shell ? '' : '，沒開砲') + (AR.lastBoom && AR.lastBoom !== lb0 ? '，落點離車 ' + U.dist(AR.lastBoom.x, AR.lastBoom.z, tc.x, tc.z).toFixed(1) + ' m' : ''));
+      G.sim(4); const fx = Math.sin(tk.yaw), fz = Math.cos(tk.yaw), cc = E.spawnVehicle('sedan', tk.x + fx * 11, tk.z + fz * 11, tk.yaw + 1.57); G.sim(0.1); T.hold('KeyW', 6);
+      ok('戰車開過車子會把車壓扁', !!cc.crushed && cc.g.scale.y < 0.6 && ((tk.x - cc.x) * fx + (tk.z - cc.z) * fz) > 0, '車高剩 ' + Math.round(cc.g.scale.y * 100) + '%');
+      G.exitVehicle(true); E.clearWanted(); E.clearPolice(); }
+    // 開山刀
+    { const allM = G.CHARS.every(c => (c.weapons || []).includes('machete')); a = zone('park'); for (const w of WORDER) p.weapons[w] = true; G.setWeapon('machete'); const n = E.spawnNPC({ type: 'civ', name: '靶', x: p.x + a.fx * 1.4, z: p.z + a.fz * 1.4, state: 'idle', hp: 999 }); n.noDrop = true; G.sim(0.05);
+      G.cam.yaw = p.yaw = Math.atan2(n.x - p.x, n.z - p.z); const h0 = n.hp; p.atkCd = 0; T.click(); G.sim(0.4); const dmg = Math.round(h0 - n.hp); E.removeNPC(n); let mm = 0; G.fpv.gunModel('machete').g.traverse(o => { if (o.isMesh) mm++; });
+      ok('每個角色開局都有開山刀（細緻模型、握在手上），揮砍有傷害', allM && dmg >= 30 && mm >= 15 && !!G.fpv.GRIPS.machete, G.CHARS.length + ' 個角色、砍一刀 ' + dmg + '、零件 ' + mm); }
+    // 警察依星數升級
+    { a = zone('park'); const out = []; const at = (lv, swat) => { p.wanted = lv; const n = E.spawnCop(p.x + a.fx * 8, p.z + a.fz * 8, swat); out.push(n); return n; };
+      const c1 = at(1, false), c3 = at(3, false), c5 = at(5, true); p.wanted = 0;
+      const lo = c1.weapon === 'pistol' && !c1.gear.L.vest, mid = c3.gear.L.vest === 'tac' && ['smg', 'shotgun', 'pistol'].includes(c3.weapon), hi = c5.gear.L.vest === 'swat' && c5.gear.L.helmet === 'swat' && (WEAPONS[c5.weapon].long || c5.gear.L.shield);
+      const sh = E.spawnCop(p.x + a.fx * 6, p.z + a.fz * 6, false); PO.outfit(sh, { weapon: 'pistol', vest: 'swat', helmet: 'swat', shield: 'swat', hp: 999 }); sh.state = 'idle'; sh.yaw = a.yaw + Math.PI; let h1 = sh.hp; E.hurtNPC(sh, 30, 'player', 'gun', a.fx, a.fz); const blocked = h1 - sh.hp < 5;
+      G.sim(0.5); const vis = c5.gear.vest.visible && c5.gear.helmet.visible;
+      ok('警察依通緝星數升級：1 星手槍、3 星戰術背心＋衝鋒槍／霰彈槍、5 星特勤防彈背心頭盔＋步槍等；盾牌擋得住正面子彈', lo && mid && hi && blocked && vis, c1.weapon + '／' + c3.weapon + '+' + c3.gear.L.vest + '／' + c5.name + ' ' + c5.weapon);
+      for (const n of out.concat([sh])) E.removeNPC(n); E.clearWanted(); E.clearPolice(); }
+    fresh(); for (const w of ['mpistol', 'revolver', 'hpistol', 'micro', 'pdw', 'dbarrel', 'ashotgun', 'rifle', 'sniper', 'lmg', 'rpg', 'gl', 'machete']) delete p.weapons[w]; G.clock = 17; T.tp(ST.x, ST.z, ST.yaw); }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false;
   const fails = out.filter(q => q[0] === '✘').length;

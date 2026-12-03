@@ -30,7 +30,7 @@ TC.init = function () {
   root.innerHTML =
     '<div id="tcStick" class="tc-stick"><div class="tc-knob"></div></div>' +
     '<div class="tc-top">' +
-      '<button data-k="pause" class="tc-s">⏸</button><button data-k="KeyM" class="tc-s">地圖</button><button data-k="KeyQ" class="tc-s" id="tcWpn">換武器</button>' +
+      '<button data-k="pause" class="tc-s">⏸</button><button data-k="KeyM" class="tc-s">地圖</button><button data-k="wpn" class="tc-s" id="tcWpn">換武器</button>' +
       '<button data-k="KeyV" class="tc-s" id="tcView">第一人稱</button><button data-k="KeyT" class="tc-s" id="tcTaxi">計程車</button><button data-k="KeyZ" class="tc-s" id="tcSleep">睡覺</button>' +
     '</div>' +
     '<button data-k="KeyE" class="tc-b tc-e" id="tcE">互動</button>' +
@@ -72,9 +72,10 @@ function bindBtn(b) {
     if (k === 'fire') { Input.mb[0] = true; Input.mpressed[0] = true; }
     else if (k === 'aim') { aimOn = !aimOn; Input.mb[2] = aimOn; b.classList.toggle('lit', aimOn); }
     else if (k === 'pause') { if (G.pause) G.pause(); }
+    else if (k === 'wpn') { if (G.arms && G.arms.pick) G.arms.pick(); else key('KeyQ', true); } // 打開武器選單（直接點要哪一把）
     else key(k, true);
   });
-  const rel = e => { b.classList.remove('down'); if (k === 'fire') Input.mb[0] = false; else if (k !== 'aim' && k !== 'pause') key(k, false); };
+  const rel = e => { b.classList.remove('down'); if (k === 'fire') Input.mb[0] = false; else if (k === 'wpn') key('KeyQ', false); else if (k !== 'aim' && k !== 'pause') key(k, false); };
   b.addEventListener('pointerup', rel); b.addEventListener('pointercancel', rel); b.addEventListener('lostpointercapture', rel);
   b.addEventListener('contextmenu', e => e.preventDefault());
 }
@@ -89,7 +90,8 @@ TC.update = function () {
   const w = WEAPONS[p.cur], pr = UI._c._p || '', eM = pr.match(/\[E\]\s*([^　]+)/), fM = pr.match(/\[F\]\s*(\S+)/), eT = eM ? eM[1] : '';
   show(btn.tcE, !!eT); label(btn.tcE, eT.length > 9 ? eT.slice(0, 9) + '…' : eT);
   label(btn.tcF, fM ? fM[1].slice(0, 6) : veh ? '下車' : '上車'); show(btn.tcF, veh || !!fM);
-  show(btn.tcFire, !veh); label(btn.tcFire, w.melee ? (p.cur === 'fist' ? '揍' : '揮') : '開槍');
+  const tank = veh && p.veh.spec && p.veh.spec.turret; // 開戰車：「開砲」按鈕
+  show(btn.tcFire, !veh || tank); label(btn.tcFire, tank ? '開砲' : w.melee ? (p.cur === 'fist' ? '揍' : '揮') : '開槍');
   show(btn.tcAim, !veh && !w.melee); if ((w.melee || veh) && aimOn) { aimOn = false; Input.mb[2] = false; btn.tcAim.classList.remove('lit'); }
   show(btn.tcJump, true); label(btn.tcJump, veh ? '手煞車' : '跳');
   show(btn.tcHorn, veh); show(btn.tcWpn, !veh); label(btn.tcWpn, w.name); show(btn.tcTaxi, !veh); show(btn.tcSleep, !veh);
