@@ -970,7 +970,7 @@ E.knockScooter = function (v, dx, dz, rel, byP) {
 function stillPush(v) {
   const R = v.spec.len / 2 + v.spec.wid / 2 + 0.6, r2 = R * R;
   for (const n of G.npcs) {
-    if (n.air || n.hp <= 0 || n.indoor) continue;
+    if (n.air || n.hp <= 0 || n.indoor || (n.ia && n.ia.v === v)) continue; // 正要上這台車的人（突發事件的駕駛、員警）不推開
     const dx = n.x - v.x, dz = n.z - v.z; if (dx * dx + dz * dz > r2) continue;
     if (pushOut(n, 0.3, v)) W.collide(n, 0.3);
   }
