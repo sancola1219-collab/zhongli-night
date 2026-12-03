@@ -608,10 +608,16 @@ MD.pose = function (h, o) {
       fast = true; V[0] = 0; V[1] = 0; V[2] = 0; V[3] = 0; V[18] = 0; V[19] = Math.sin(t * 0.3) * 0.3; V[20] = 0.12; V[21] = 0;
       V[4] = V[7] = -2.75; V[5] = V[8] = 0; V[6] = -0.5; V[9] = 0.5; V[10] = V[11] = -2.15;
       V[12] = 0.04; V[14] = 0.04; V[13] = -0.75; V[15] = 1.4; V[16] = 0.06; V[17] = -0.12;
+      if (o.sleep) { const br = Math.sin(t * 1.15); V[19] = 0.55; V[20] = 0.05; V[21] = 0.12; V[0] = br * 0.025; V[3] = br * 0.008; // 睡著：頭側一邊、左手枕在頭下、右手放在肚子上、右腳微彎，胸口慢慢起伏
+        V[4] = -2.65; V[6] = -0.55; V[10] = -2.25; V[7] = -0.35; V[9] = 0.42; V[11] = -1.35 + br * 0.03; V[13] = -0.4; V[15] = 0.7; V[12] = 0.08; V[14] = 0.12; }
     } else if (o.sitf) { // 坐在地上：左腿往前伸、右腳屈膝，手撐在身後，上身往後靠
       fast = true; V[3] = -0.78; V[0] = -0.24; V[1] = 0; V[2] = 0; V[18] = 0;
       V[12] = -1.5; V[14] = 0.12; V[13] = -1.95; V[15] = 2.0; V[16] = 0.14; V[17] = -0.2;
       V[4] = V[7] = 0.72; V[5] = V[8] = 0; V[6] = 0.28; V[9] = -0.28; V[10] = V[11] = -0.06; V[20] = Math.sin(t * 0.4) * 0.05; V[19] = Math.sin(t * 0.25) * 0.45;
+      if (o.lieK > 0) { const k = o.lieK, L = (a, b) => a + (b - a) * k, br = o.sleep ? Math.sin(t * 1.15) : 0; // 往後躺：先用手肘撐著慢慢放下去，最後平躺
+        V[0] = L(-0.24, 0.02); V[3] = L(-0.78, -0.8) + br * 0.006; V[12] = -1.5 + 1.47 * k; V[14] = L(0.12, 0.06); V[13] = -1.95 + 1.5 * k; V[15] = L(2.0, 0.6); V[17] = L(-0.2, -0.1); // 外面整個人往後轉 1.47·k，腿反過來轉，才會一直平放在地上
+        const el = Math.sin(Math.min(1, k * 1.6) * Math.PI) * (1 - k); V[4] = L(0.72, 0.12) - el * 0.9; V[6] = L(0.28, 0.32); V[10] = L(-0.06, -0.3) - el * 1.2; /* 左手自然放在身側 */ V[7] = L(0.72, 0.12) - el * 0.9; V[9] = L(-0.28, -0.32); V[11] = L(-0.06, -0.3) + br * 0.02; /* 右手也自然放在身側 */
+        V[19] = L(V[19], 0.55); V[20] = L(V[20], 0.08); V[21] = 0.12 * k; fast = false; }
     } else if (o.dance >= 0) { // 跳舞：三種舞步
       fast = true; const T2 = Math.PI * 2;
       if (o.dance === 1) { // 機器人舞：每一拍很快動到位、停住，像機器人
@@ -663,7 +669,7 @@ MD.pose = function (h, o) {
     }
     if (o.hit > 0) { const q = o.hit; V[0] -= 0.4 * q; V[1] += (h.seed > 3 ? 0.5 : -0.5) * q; V[4] -= 0.7 * q; V[7] -= 0.6 * q; V[10] -= 0.9 * q; V[11] -= 0.9 * q; V[14] += 0.35 * q; V[15] += 0.35 * q; V[3] -= 0.05 * q; V[20] = -0.45 * q; V[19] += (h.seed > 3 ? 0.5 : -0.5) * q; fast = true; }
   }
-  if (snap) h.pv = V.slice(); else { const pv = h.pv, kk = o.attack > 0 ? 0.9 : fast ? 0.6 : 0.22; for (let i = 0; i < 22; i++) pv[i] += (V[i] - pv[i]) * kk; }
+  if (snap) h.pv = V.slice(); else { const pv = h.pv, kk = o.slow ? 0.07 : o.attack > 0 ? 0.9 : fast ? 0.6 : 0.22; for (let i = 0; i < 22; i++) pv[i] += (V[i] - pv[i]) * kk; }
   const p = h.pv;
   h.torso.rotation.set(p[0], p[1], p[2]); h.torso.position.set(0, 0.92 + p[3], p[18]);
   h.head.rotation.set(p[20] - p[0] * 0.6, p[19] - p[1] * 0.55, p[21] - p[2] * 0.7);                                   // 頭會抵銷一部分身體的晃動，視線才穩
@@ -792,7 +798,7 @@ function carBody(b, C, paint, wreck, lod) {
   const seg = j => j < 8 ? j : 15 - j, op = i => cols[i].arc >= 0 || cols[i + 1].arc >= 0;
   /* 車燈直接畫在車身的面上：1 頭燈罩 2 前方向燈 3 尾燈 4 後方向燈 */
   const lamp = (i, k) => {
-    if (k !== 2 && k !== 3) return 0;
+    if (C.noLamp || (k !== 2 && k !== 3)) return 0; /* noLamp：燈組另外做（跑車） */
     const za = cols[i].z, zb = cols[i + 1].z;
     if (za >= zf - 0.251) return 1;
     if (za >= zf - 0.331 && k === 3) return 2;
@@ -1050,6 +1056,7 @@ MD.vehGeo = function (type, color, o) {
   });
 };
 MD.glassGeo = type => cg('G' + type, b => carCabin(b, CARS[type], 0xffffff, 'glass'));
+MD._car = { CARS, stAt, carBody, carCabin, cabinDims, interior, driverBust, plate, shade, PAINT, PLASTIC, CHROME, MATTE }; // 給 sportscars.js 用同一套車身做跑車
 
 /* 輪胎：所有車共用一個 InstancedMesh，每格更新位置、滾動與轉向 */
 function wheelGeo(hi) {

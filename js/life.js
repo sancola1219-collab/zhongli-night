@@ -67,11 +67,12 @@ L.update = function (dt) {
 };
 
 /* ---------- 時間快轉（睡覺、打工、洗澡）：畫面變黑、時間往前、再亮回來 ---------- */
-L.skip = function (o) { const p = P(); p.skip = Object.assign({ t: 0, applied: false }, o); UI.closeAll(); G.busy = true; UI.fade(1, 1.4); };
+L.skip = function (o) { const p = P(), lay = o.kind === 'street' || o.kind === 'passout'; p.skip = Object.assign({ t: 0, applied: false, pre: lay ? (o.kind === 'passout' ? 1.6 : 2.4) : 0, post: lay ? 2.4 : 0 }, o); UI.closeAll(); G.busy = true; if (!p.skip.pre) UI.fade(1, 1.4); }; // 在地上睡：先慢慢蹲下、坐下、躺好才變暗，醒來再慢慢起來
 L.tick = function (dt) { // main.js 每格呼叫；回傳 true 表示玩家正在快轉中
   const p = P(), s = p.skip; if (!s) return false;
   s.t += dt; G.busy = true;
-  if (!s.applied && s.t >= 1.0) {
+  const te = s.t - (s.pre || 0); if (s.pre && !s.dark && s.t >= s.pre - 0.5) { s.dark = true; UI.fade(1, 1.4); } // 快躺好時才開始變暗
+  if (!s.applied && te >= 1.0) {
     s.applied = true;
     const before = L.dateStr() + ' ' + L.hhmm();
     L.advance(s.hours);
@@ -82,8 +83,8 @@ L.tick = function (dt) { // main.js 每格呼叫；回傳 true 表示玩家正�
     G.lastSkip = { from: before, to: L.dateStr() + ' ' + L.hhmm(), kind: s.kind };
     if (G.save) G.save();
   }
-  if (s.applied && s.t >= 1.7 && !s.faded) { s.faded = true; UI.fade(0, 1.0); }
-  if (s.t >= 2.8) { p.skip = null; G.busy = false; if (L.paper && s.kind !== 'street') {} }
+  if (s.applied && te >= 1.7 && !s.faded) { s.faded = true; UI.fade(0, 1.0); }
+  if (te >= 2.8 + (s.post || 0)) { p.skip = null; G.busy = false; if (L.paper && s.kind !== 'street') {} }
   return true;
 };
 const canRest = (kind) => {

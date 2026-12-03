@@ -471,6 +471,17 @@ window.SelfTest = function () {
     const good = r => r && r.side < -0.3 && r.ground && !r.stuck;
     ok('翻牆、爬牆分三種：1 m 的垃圾桶單手撐住側翻過去、1.7 m 的圍牆雙手撐上去跨過、2.7 m 的工廠高牆跳起來抓牆頭爬上去再跳下', good(r1) && r1.k === 1 && good(r2) && r2.k === 2 && good(r3) && r3.k === 3 && r3.peak > 2.6,
       [r1, r2, r3].map(r => r ? '種類 ' + r.k + '、最高 ' + r.peak.toFixed(1) + ' m、落在另一邊 ' + (-r.side).toFixed(2) + ' m' : '找不到').join('；')); }
+  { fresh(); G.clock = 15; const tg = W.spot('hospital'); T.tp(ST.x, ST.z, 0); G.sim(0.3); G.waypoint = { x: tg.x, z: tg.z, name: '測試' }; let worst = 1;
+    for (const yw of [0, 1.57, 3.14, -1.57]) { p.yaw = yw; G.cam.yaw = yw; G.sim(0.4); const A = G.nav.arrow, r = G.nav.route; if (!A || !r) { worst = -9; break; } const m = A.children[1], pos = m.geometry.attributes.position; let bz = -1e9, bv = null; for (let q = 0; q < pos.count; q++) if (pos.getZ(q) > bz) { bz = pos.getZ(q); bv = new THREE.Vector3(pos.getX(q), pos.getY(q), pos.getZ(q)); }
+      A.updateMatrixWorld(true); const tip = m.localToWorld(bv), c = new THREE.Vector3(); A.getWorldPosition(c); const pts = r.pts; let bi = 0, bd = 1e18; for (let q = 0; q < pts.length; q += 2) { const d = (pts[q] - p.x) ** 2 + (pts[q + 1] - p.z) ** 2; if (d < bd) { bd = d; bi = q; } } let k = bi, acc = 0; while (k + 3 < pts.length && acc < 15) { acc += Math.hypot(pts[k + 2] - pts[k], pts[k + 3] - pts[k + 1]); k += 2; }
+      const tx = tip.x - c.x, tz = tip.z - c.z, rx = pts[k] - p.x, rz = pts[k + 1] - p.z; worst = Math.min(worst, (tx * rx + tz * rz) / (Math.hypot(tx, tz) * Math.hypot(rx, rz) || 1)); }
+    G.waypoint = null; ok('導航：地上的黃色箭頭指向黃色路線要走的方向（不是相反）', worst > 0.8, '箭頭和路線同方向的程度（1 是完全同方向）最差 ' + worst.toFixed(2)); }
+  { fresh(); G.clock = 15; let spot = null; for (let r = 6; r < 60 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 0.4) { const x = ST.x + Math.cos(a) * r, z = ST.z + Math.sin(a) * r; if (!W.blocked(x, z, 3) && !W.onRoad(x, z)) spot = [x, z]; }
+    T.tp(spot[0], spot[1], 0.6); G.sim(0.5); p.items.paper = 0; p.energy = 15; G.life.trySleep(); const kind = p.skip && p.skip.kind;
+    while (p.skip && p.skip.t < 1.3) G.sim(1 / 30); const sat = p.h.g.visible && p.h.pv[3] < -0.55 && Math.abs(p.h.g.rotation.x) < 0.2 && UI.fadeA < 0.3;
+    while (p.skip && p.skip.t < 3.3) G.sim(1 / 30); const flat = (p.sleepA || 0) > 1.3; let k5 = 0; while (p.skip && k5++ < 400) G.sim(0.05); G.sim(0.6);
+    const up = !p.skip && !G.busy && Math.abs(p.h.g.rotation.x) < 0.05 && p.h.pv[3] > -0.2;
+    ok('睡在地上：先慢慢蹲下、坐下、往後躺平，躺好才變暗；醒來再慢慢坐起來、站起來（不是直接倒地）', kind === 'street' && sat && flat && up, '坐下時畫面還亮 ' + sat + '、躺平 ' + flat + '、起來 ' + up); }
   { fresh(); G.clock = 12; G.raining = false; G.rain = 0; let best = null; for (const e of W.edges) { if (e.c > 4 || e.len < 260 || e.market) continue; const a = W.edgePt(e, 20, 0), b = W.edgePt(e, e.len - 20, 0); if (Math.hypot(b.x - a.x, b.z - a.z) / (e.len - 40) > 0.995 && (!best || e.len > best.len)) best = e; }
     const KK = Input.keys, ang = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }, q0 = W.edgePt(best, 30, 0), yaw = Math.atan2(q0.dx, q0.dz);
     const stick = (x, y) => { KK.KeyW = y < -0.32; KK.KeyS = y > 0.32; KK.KeyA = x < -0.32; KK.KeyD = x > 0.32; Input.axis = { x, y, on: true }; };

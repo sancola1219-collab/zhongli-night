@@ -624,9 +624,10 @@ function updatePlayer(dt) {
 function syncPlayer(dt) {
   const g = P.h.g;
   if (P.dead) { g.visible = true; E.pose(P.h, { dead: true }); g.rotation.set(-1.57, P.yaw, 0); g.position.set(P.x, P.y + 0.14, P.z); return; }
-  const sk = P.skip && /hotel|home|netcafe|street|passout/.test(P.skip.kind);
-  if (P.downT > 0 || sk) { g.visible = !P.skip || sk; E.pose(P.h, { dead: true }); g.rotation.set(-1.5, P.yaw, 0); g.position.set(P.x, P.y + (sk ? 0.18 : 0.14), P.z); return; }
-  if (P.skip) { g.visible = false; return; }
+  if (P.skip && /street|passout/.test(P.skip.kind)) { sleepAnim(g); return; } // 在路邊、累到昏倒：慢慢躺下睡、醒來慢慢起來
+  g.rotation.order = 'XYZ'; P.sleepA = 0; // 沒在睡：躺下的角度歸零（下次睡才不會從一半開始）
+  if (P.downT > 0) { g.visible = true; E.pose(P.h, { dead: true }); g.rotation.set(-1.5, P.yaw, 0); g.position.set(P.x, P.y + 0.14, P.z); return; }
+  if (P.skip) { g.visible = /hotel|home|netcafe/.test(P.skip.kind) && P.skip.t < 0.6; if (g.visible) { E.pose(P.h, { phase: 0, spd: 0, amp: 0, habit: false }); g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z); } return; } // 旅館、租屋、網咖：在房間裡睡，畫面暗了就不顯示
   const v = P.veh;
   if (v) {
     P.x = v.x; P.z = v.z; P.y = v.y; P.yaw = v.yaw; P.speed = Math.abs(v.speed);
@@ -645,6 +646,18 @@ function syncPlayer(dt) {
   else { g.rotation.order = 'XYZ'; g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z); }
 }
 
+/* 睡在地上：down 從 0 到 1 是「蹲下 → 坐在地上 → 往後躺平」，醒來倒過來；躺下時以屁股為支點，腳往前、頭往後 */
+function sleepAnim(g) {
+  const s = P.skip, pre = s.pre || 1.6, post = s.post || 2.4, t = s.t, wake = pre + 2.8, sm = (a, b, x) => { const k = U.clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+  const down = t < pre ? t / pre : t < wake ? 1 : 1 - Math.min(1, (t - wake) / post);
+  const o = { phase: 0, spd: 0, amp: 0, habit: false, slow: true };
+  if (down > 0.3) { o.sitf = 1; o.lieK = sm(0.6, 1, down); o.sleep = down >= 0.999; } else if (down > 0.04) o.crouch = 1;
+  g.visible = true; E.pose(P.h, o);
+  // 整個人以屁股（離地約 0.14 m）為支點往後倒；角度用和姿勢一樣的速度慢慢跟上，腿和身體才不會一高一低
+  const tgt = o.lieK ? 1.47 * o.lieK : 0; P.sleepA = U.lerp(P.sleepA || 0, tgt, 0.07); // 和 o.slow 的姿勢同樣每格 7%
+  const a = P.sleepA, h = 0.14, sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
+  g.rotation.order = 'YXZ'; g.rotation.set(-a, P.yaw, 0); g.position.set(P.x + h * Math.sin(a) * sy, P.y + h - h * Math.cos(a), P.z + h * Math.sin(a) * cy);
+}
 /* ---------- 鏡頭 ---------- */
 function updateCamera(dt) {
   const ax = (K('ArrowLeft') ? 1 : 0) - (K('ArrowRight') ? 1 : 0), ay = (K('ArrowDown') ? 1 : 0) - (K('ArrowUp') ? 1 : 0);

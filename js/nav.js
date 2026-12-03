@@ -133,7 +133,7 @@ function makeArrow() {
   const sh = new THREE.Shape();
   sh.moveTo(0, 1.25); sh.lineTo(0.85, 0.2); sh.lineTo(0.32, 0.2); sh.lineTo(0.32, -0.95); sh.lineTo(-0.32, -0.95); sh.lineTo(-0.32, 0.2); sh.lineTo(-0.85, 0.2); sh.closePath();
   const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.04, bevelSegments: 1 });
-  geo.rotateX(Math.PI / 2); geo.rotateY(Math.PI);  // 平放，尖端朝 +z
+  geo.rotateX(Math.PI / 2);  // 平放，尖端朝 +z（原本多轉了半圈，箭頭指著路線的反方向）
   const mat = new THREE.MeshBasicMaterial({ color: 0xffd23d, transparent: true, opacity: 0.92, depthTest: true });
   const edge = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3a2a00, transparent: true, opacity: 0.55 }));
   edge.scale.set(1.12, 1, 1.12); edge.position.y = -0.03;
