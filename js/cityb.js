@@ -297,7 +297,7 @@ function* buildTileGen(tx, tz, hold) {
     if ((r.c === 6 || r.c === 7) && r.w >= 6 && !r.o) for (let s = Math.ceil(s0 / 23) * 23 + 4; s < s1 - 3; s += 23) { if (cutAt(cuts, s, 6) || hash(Math.round(s), r.n + 77) > 0.3) continue; const q = P(s, hw - 1.1); if (W.inMarket(q[0], q[1])) continue; /* 夜市街上不停車 */ T.parkCars.push({ x: q[0], z: q[1], yaw: Math.atan2(dx, dz) }); }
     if (r.c <= 5 && r.w >= 12) for (let s = Math.ceil(s0 / 29) * 29 + 9; s < s1 - 3; s += 29) { if (cutAt(cuts, s, 8) || hash(Math.round(s), r.n + 31) > 0.18) continue; const sd = r.o ? 1 : (hash(Math.round(s), 3) < 0.5 ? 1 : -1), q = P(s, sd * (hw - 1.3)); if (W.inMarket(q[0], q[1])) continue; T.parkCars.push({ x: q[0], z: q[1], yaw: Math.atan2(dx * sd, dz * sd) }); }
   }
-  if (W.hw && W.hw.signs) for (const g of W.hw.signs) hwSign(g); // 國道的綠色指示牌
+  if (W.hw && W.hw.signs) for (const g of W.hw.signs) yield* hwSign(g); // 國道的綠色指示牌（一張字貼圖做一步：畫字比較慢，一次做完整格的牌子會卡一下）
   yield 'roads';
   /* 道路接縫：每個轉折點補一個圓 */
   for (const v of W.vtxTile.get(K) || []) { const r = R[v >> 12]; if (r.tu || r.elev) continue; const i = v & 4095; disc(r.c >= 10 ? base : gnd, r.p[2 * i], r.p[2 * i + 1], r.w / 2, roadY(r) - 0.002, r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, r.c === 12 ? 0xd8d4cc : 0xffffff, 8, r.w > 9 ? 14 : 10); }
@@ -686,11 +686,11 @@ function* buildTileGen(tx, tz, hold) {
     }
   }
   // 綠色指示牌：門架（出口預告）、分流處的出口牌、路邊的方向／路線確認牌
-  function hwSign(g) {
+  function* hwSign(g) {
     const r = R[g.ri], Lt = r.len; let i = 0; while (i < Lt.length - 2 && Lt[i + 1] < g.s) i++;
     const p = r.p, t = (g.s - Lt[i]) / ((Lt[i + 1] - Lt[i]) || 1), x = p[2 * i] + (p[2 * i + 2] - p[2 * i]) * t, z = p[2 * i + 1] + (p[2 * i + 3] - p[2 * i + 1]) * t; if (!inT(x, z)) return;
     const L = Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]) || 1, dx = (p[2 * i + 2] - p[2 * i]) / L, dz = (p[2 * i + 3] - p[2 * i + 1]) / L, rx = -dz, rz = dx, hw = r.w / 2;
-    const y = r.h[i] + (r.h[i + 1] - r.h[i]) * t + 0.08 + (r.k ? 0.03 : 0), c1 = signCell(g.t1, false, 'road'), c2 = signCell(g.t2, false, 'road'); if (c1) T.signs.push(c1); if (c2) T.signs.push(c2);
+    const y = r.h[i] + (r.h[i + 1] - r.h[i]) * t + 0.08 + (r.k ? 0.03 : 0), c1 = signCell(g.t1, false, 'road'); if (c1) T.signs.push(c1); yield 'hw'; const c2 = signCell(g.t2, false, 'road'); if (c2) T.signs.push(c2); yield 'hw';
     const panel = (cx, cz, cy, w) => { // 兩行字的綠色牌子，面向來車；後面是綠色的背板
       if (c1) signQuad(cx, cy + w / 8, cz, -dx, -dz, w, w / 4, c1); if (c2) signQuad(cx, cy - w / 8, cz, -dx, -dz, w, w / 4, c2);
       vc.box(cx + dx * 0.08, cy, cz + dz * 0.08, w + 0.12, w / 2 + 0.12, 0.12, { color: 0x0b6b3f, ry: Math.atan2(dx, dz) });
