@@ -267,16 +267,18 @@ function bodyStats(I) {
     return floorSd(stat(d, (j, i) => want(lab[j]) && sk[j] <= 0.3 && near(i)), 0.06, 0.25);
   };
   const top = main(l => l === 3), bot = main(l => l === 5), shoe = main(l => l === 6); // 鞋子：腳上不是皮膚的那些
-  const sim = (S, i, k) => { if (!S) return 0; const Lp = feat(d[i], d[i + 1], d[i + 2], f);
-    if (S.L < 50 && Lp < S.L * 2.2 + 10 && Math.abs(f[0]) < 0.35 && Math.abs(f[1]) < 0.35) return 1; // 深色衣服：暗的皺褶、縫線都算衣服（不然換色後會留一條條黑的）
+  const sim = (S, i, k, nd) => { if (!S) return 0; const Lp = feat(d[i], d[i + 1], d[i + 2], f);
+    if (!nd && S.L < 50 && Lp < S.L * 2.2 + 10 && Math.abs(f[0]) < 0.35 && Math.abs(f[1]) < 0.35) return 1; // 深色衣服：暗的皺褶、縫線都算衣服（不然換色後會留一條條黑的）
     const a = (f[0] - S.m[0]) / (S.sd[0] * k + 0.08), b = (f[1] - S.m[1]) / (S.sd[1] * k + 0.08), c = (f[2] - S.m[2]) / (S.sd[2] * k + 0.9); /* 皺褶、縫線：同色系但比較暗或亮的也算 */ return Math.max(0, Math.min(1, 1.8 - Math.sqrt(a * a + b * b + c * c) * 0.6)); };
+  const dst = (S, i) => { if (!S) return 1e9; feat(d[i], d[i + 1], d[i + 2], f); const a = (f[0] - S.m[0]) / (S.sd[0] * 2.2 + 0.08), b = (f[1] - S.m[1]) / (S.sd[1] * 2.2 + 0.08), c = (f[2] - S.m[2]) / (S.sd[2] * 2.2 + 0.9); return a * a + b * b + c * c + 1e-3; }; // 兩件都很像的時候：看比較接近哪一件（黑 T 配淺色牛仔褲）；還是分不出來（黑西裝配黑褲）才看位置，腿上的算褲子
+  const lite = !!(top && bot && bot.L > top.L * 1.5 + 10); // 深色上衣配淺一點的褲子（阿傑：黑上衣、灰褲子）：腿上暗的皺褶不要當成上衣
   const mSkin = new Uint8Array(W * W), mTop = new Uint8Array(W * W), mBot = new Uint8Array(W * W), mShoe = new Uint8Array(W * W);
   for (let j = 0, i = 0; j < W * W; j++, i += 4) {
     const L = lab[j]; if (!L) continue;
     if (L === 6) { mShoe[j] = Math.round(sim(shoe, i, 2.2) * 255); continue; }
     mSkin[j] = Math.round(sk[j] * 255); const rest = 1 - sk[j]; if (rest <= 0) continue;
-    let t = sim(top, i, 2.2), b = (L === 4 || L === 5) ? sim(bot, i, 2.2) : 0; // 上衣下襬會蓋到屁股、大腿：跟哪件比較像就算哪件
-    if (L >= 4) { if (t > b) b = 0; else t = 0; }
+    let t = sim(top, i, 2.2, L >= 4 && lite), b = (L === 4 || L === 5) ? sim(bot, i, 2.2) : 0; // 上衣下襬會蓋到屁股、大腿：跟哪件比較像就算哪件
+    if (L >= 4) { const x = j % W, y = (j - x) / W, leg = (x < W * 0.34 || x > W * 0.66) && y > W * 0.47; if (Math.abs(t - b) < 0.2) { const e1 = dst(top, i), e2 = dst(bot, i); if (e1 > e2 * 1.7) t = 0; else if (e2 > e1 * 1.7) b = 0; else if (leg || L === 5) t = 0; else b = 0; } else if (t > b) b = 0; else t = 0; } // 顏色分不出來（黑外套配黑褲）：看在貼圖的哪裡（腿在左下、右下兩欄）
     mTop[j] = Math.round(t * rest * 255); mBot[j] = Math.round(b * rest * 255);
   }
   return (I.bs = { W, lab, skin, top, bot, mSkin, mTop, mBot, mShoe, topL: top ? top.L : 60, botL: bot ? bot.L : 60, shoeL: shoe ? shoe.L : 60, skinL: skin.L });
@@ -302,24 +304,294 @@ function clothLUT(T, Lref) { const t = new Uint8ClampedArray(768), p = Lref < 50
 /* 膚色：每個顏色通道乘上增益（保留嘴唇、陰影的相對深淺） */
 function gainLUT(g) { const t = new Uint8ClampedArray(768); for (let v = 0; v < 256; v++) { t[v] = v * g[0]; t[256 + v] = v * g[1]; t[512 + v] = v * g[2]; } return t; }
 const colIdx = (sw, W) => { const xs = new Int32Array(W), k = sw / W; for (let x = 0; x < W; x++) xs[x] = Math.floor(x * k); return xs; };
-/* 身體：皮膚乘上增益、上衣褲子換色 */
-function bodyTex(B, gain, shirt, pants, clean, shoe) {
-  if (shoe === undefined) shoe = null;
-  if (!gain && shirt === null && pants === null && shoe === null) return B.tex.body;
+/* 身體：皮膚乘上增益、上衣褲子換色；ex：{ tp 上衣花樣, bp 褲子花樣, tights 光腿換成褲襪的顏色 }（服飾店的衣服） */
+function bodyTex(B, gain, shirt, pants, clean, shoe, ex) {
+  if (shoe === undefined) shoe = null; ex = ex || {};
+  const skc = ex.bare && ex.skc != null ? rgb(ex.skc) : null, tp = ex.tp && PAT[ex.tp.p] ? ex.tp : null, bp = ex.bp && PAT[ex.bp.p] && !ex.bare ? ex.bp : null, tg = ex.tights != null ? ex.tights : null, bare = !!ex.bare;
+  if (!gain && shirt === null && pants === null && shoe === null && !tp && !bp && tg === null && !bare) return B.tex.body;
   const S = bodyStats(B), s = srcPix(B.img.body), a = s.d, d = new Uint8ClampedArray(a), xs = colIdx(S.W, s.w), ky = S.W / s.h;
-  const G0 = gain ? gainLUT(gain) : null, C1 = shirt !== null ? clothLUT(rgb(shirt), S.topL) : null, C2 = pants !== null ? clothLUT(rgb(pants), S.botL) : null, C3 = shoe !== null ? clothLUT(rgb(shoe), S.shoeL) : null;
+  const G0 = gain ? gainLUT(gain) : null, C1 = shirt !== null && !tp ? clothLUT(rgb(shirt), S.topL) : null, C2 = pants !== null && !bp ? clothLUT(rgb(pants), S.botL) : null, C3 = shoe !== null ? clothLUT(rgb(shoe), S.shoeL) : null;
+  const PT = tp ? patPaint(B, tp, shirt !== null ? rgb(shirt) : (S.top ? S.top.rgb : [136, 136, 136]), S.topL) : null, PB = bp ? patPaint(B, bp, pants !== null ? rgb(pants) : (S.bot ? S.bot.rgb : [60, 60, 60]), S.botL) : null;
+  const TG = tg !== null ? rgb(tg) : null, o3 = [0, 0, 0];
   for (let y = 0, i = 0; y < s.h; y++) { const row = Math.floor(y * ky) * S.W; for (let x = 0; x < s.w; x++, i += 4) {
-    const j = row + xs[x], ms = G0 ? S.mSkin[j] : 0, mt = C1 ? S.mTop[j] : 0, mb = C2 ? S.mBot[j] : 0, mf = C3 ? S.mShoe[j] : 0; if (!(ms | mt | mb | mf)) continue;
+    const j = row + xs[x], lb = S.lab[j], mbare = bare && lb >= 4 ? S.mBot[j] : 0, ms = G0 ? S.mSkin[j] : 0, mt = C1 || PT ? S.mTop[j] : 0, mb = (C2 || PB) && !mbare ? S.mBot[j] : 0, mf = C3 ? S.mShoe[j] : 0, mg = TG && lb === 5 ? Math.min(255, S.mSkin[j] + mbare) : 0; if (!(ms | mt | mb | mf | mg | mbare)) continue;
     let r = a[i], g = a[i + 1], b = a[i + 2];
     if (clean && S.lab[j] === 3 && ms > 128) { const L = LUM(r, g, b); if (L < S.skinL * 0.7 || L > S.skinL * 1.4) { r = S.skin.rgb[0] | 0; g = S.skin.rgb[1] | 0; b = S.skin.rgb[2] | 0; } } // 換臉時胸口的項鍊抹掉（會被新脖子蓋掉一半）
     let R = r, Gg = g, Bb = b;
     if (ms) { const w = ms / 255; R += (G0[r] - R) * w; Gg += (G0[256 + g] - Gg) * w; Bb += (G0[512 + b] - Bb) * w; }
-    if (mt) { const w = mt / 255, L = LUM(r, g, b) * 3; R += (C1[L] - R) * w; Gg += (C1[L + 1] - Gg) * w; Bb += (C1[L + 2] - Bb) * w; }
-    if (mb) { const w = mb / 255, L = LUM(r, g, b) * 3; R += (C2[L] - R) * w; Gg += (C2[L + 1] - Gg) * w; Bb += (C2[L + 2] - Bb) * w; }
+    if (mt) { const w = mt / 255; if (PT) { PT(j, LUM(r, g, b), o3); R += (o3[0] - R) * w; Gg += (o3[1] - Gg) * w; Bb += (o3[2] - Bb) * w; } else { const L = LUM(r, g, b) * 3; R += (C1[L] - R) * w; Gg += (C1[L + 1] - Gg) * w; Bb += (C1[L + 2] - Bb) * w; } }
+    if (mb) { const w = mb / 255; if (PB) { PB(j, LUM(r, g, b), o3); R += (o3[0] - R) * w; Gg += (o3[1] - Gg) * w; Bb += (o3[2] - Bb) * w; } else { const L = LUM(r, g, b) * 3; R += (C2[L] - R) * w; Gg += (C2[L + 1] - Gg) * w; Bb += (C2[L + 2] - Bb) * w; } }
     if (mf) { const w = mf / 255, L = LUM(r, g, b) * 3; R += (C3[L] - R) * w; Gg += (C3[L + 1] - Gg) * w; Bb += (C3[L + 2] - Bb) * w; }
+    if (mbare) { const w = mbare / 255, k = 0.93 + 0.07 * Math.min(1.6, LUM(r, g, b) / (S.botL + 1)), sg = lb === 4 && skc ? skc : G0 ? [G0[S.skin.rgb[0] | 0], G0[256 + (S.skin.rgb[1] | 0)], G0[512 + (S.skin.rgb[2] | 0)]] : S.skin.rgb; /* 屁股那塊（裙子裡面）用裙子的顏色：萬一從外套開口露出來也像裙子 */ R += (sg[0] * k - R) * w; Gg += (sg[1] * k - Gg) * w; Bb += (sg[2] * k - Bb) * w; r = R; g = Gg; b = Bb; } // 裙子裡的短褲變成光腿（低對比，看不出口袋）
+    if (mg) { const w = mg / 255 * 0.9, k = Math.pow((LUM(r, g, b) + 10) / (S.skinL + 10), 0.8) * (0.86 + 0.14 * w); R += (TG[0] * k - R) * w; Gg += (TG[1] * k - Gg) * w; Bb += (TG[2] * k - Bb) * w; } // 褲襪：保留腿的明暗
     d[i] = R; d[i + 1] = Gg; d[i + 2] = Bb;
   } }
   return outOf(s, d);
+}
+
+/* ===================== 服飾店的衣服：布料花樣、下半身換別人的腿、程序產生的裙子 ===================== */
+/* 花樣：輸入布料上的座標（公分；s＝繞著身體或手腳的弧長、y＝沿著身體往上），輸出 [第二色比例, 第三色比例, 明暗] */
+const fr = x => x - Math.floor(x), AA = 0.2, stp = (dd, r) => Math.max(0, Math.min(1, (r - dd) / AA + 0.5)); // dd < r → 1（邊緣柔一點）
+const dm = (x, P) => Math.abs(fr(x / P + 0.5) - 0.5) * P; // 到最近的 P 倍數的距離
+const hh2 = (x, y) => { let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), u0 = x - xi, v0 = y - yi, u = u0 * u0 * (3 - 2 * u0), v = v0 * v0 * (3 - 2 * v0), a = hh2(xi, yi), b = hh2(xi + 1, yi), c = hh2(xi, yi + 1), d = hh2(xi + 1, yi + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
+const PAT = LK.PAT = {
+  stripe: (s, y, o) => { o[0] = stp(dm(y, 2.4), 0.55); o[1] = 0; o[2] = 1; }, // 細橫條紋
+  wide: (s, y, o) => { o[0] = stp(dm(y, 8), 2); o[1] = 0; o[2] = 1; }, // 寬條紋
+  pin: (s, y, o) => { o[0] = stp(dm(s, 1.8), 0.16); o[1] = 0; o[2] = 1; }, // 細直條紋
+  check: (s, y, o) => { o[0] = (stp(dm(y, 2.4), 0.6) + stp(dm(s, 2.4), 0.6)) / 2; o[1] = 0; o[2] = 1; }, // 小格子（重疊的地方最深）
+  plaid: (s, y, o) => { const a = stp(dm(y, 10), 2.4), b = stp(dm(s, 10), 2.4), l = Math.max(stp(dm(y + 5, 10), 0.28), stp(dm(s + 5, 10), 0.28)); o[1] = l; o[0] = Math.min(1 - l, 0.5 * a + 0.5 * b); o[2] = 1; }, // 格紋：寬帶交叉＋細線
+  dot: (s, y, o) => { const cy = Math.round(y / 3), ss = s + (cy & 1) * 1.5, cx = Math.round(ss / 3); o[0] = stp(Math.hypot(ss - cx * 3, y - cy * 3), 0.62); o[1] = 0; o[2] = 1; }, // 點點
+  floral: (s, y, o) => { // 碎花：五瓣小花（花心第三色）＋小一點的花
+    o[0] = 0; o[1] = 0; o[2] = 1;
+    for (const [P, R0, k] of [[4.6, 1.15, 0], [4.6, 0.7, 1]]) { const xx = s + k * 2.3, yy = y + k * 2.3, ci = Math.floor(xx / P), cj = Math.floor(yy / P), jx = (hh2(ci, cj + k * 99) - 0.5) * 1.4, jy = (hh2(ci + 17, cj) - 0.5) * 1.4;
+      const dx = xx - (ci + 0.5) * P - jx, dy = yy - (cj + 0.5) * P - jy, dd = Math.hypot(dx, dy), ph = Math.atan2(dy, dx) + hh2(ci, cj) * 6.28, rr = R0 * (0.5 + 0.5 * Math.abs(Math.cos(2.5 * ph)));
+      const c = stp(dd, R0 * 0.28), pe = stp(dd, rr); if (c > o[1]) o[1] = c; o[0] = Math.max(o[0], Math.min(1 - o[1], pe)); }
+  },
+  knit: (s, y, o) => { o[0] = 0; o[1] = 0; o[2] = 0.9 + 0.1 * (0.5 + 0.5 * Math.sin(s / 0.62 * 6.283)) + (vn(s * 3, y * 3) - 0.5) * 0.04; }, // 針織：直的羅紋
+  camo: (s, y, o) => { const n1 = vn(s / 7, y / 7) * 0.65 + vn(s / 3, y / 3) * 0.35, n2 = vn(s / 6 + 31, y / 6 + 17) * 0.7 + vn(s / 2.5 + 5, y / 2.5) * 0.3; o[0] = stp(-n1, -0.56); o[1] = Math.min(1 - o[0], stp(-n2, -0.6)); o[2] = 1; }, // 迷彩
+  leopard: (s, y, o) => { const P = 4.2, ci = Math.floor(s / P), cj = Math.floor(y / P), dx = s - (ci + 0.5) * P - (hh2(ci, cj) - 0.5) * 1.6, dy = y - (cj + 0.5) * P - (hh2(ci + 9, cj) - 0.5) * 1.6, dd = Math.hypot(dx, dy * 1.25) * (0.85 + 0.3 * vn(s * 1.3, y * 1.3)), ph = Math.atan2(dy, dx);
+    o[0] = stp(Math.abs(dd - 1.05), 0.26) * (Math.cos(ph * 3 + ci) > -0.55 ? 1 : 0); o[1] = Math.min(1 - o[0], stp(dd, 0.75) * 0.8); o[2] = 1; }, // 豹紋
+  track: (s, y, o) => { const d = Math.abs(Math.abs(s) - 11); o[0] = stp(Math.abs(d - 0.75), 0.32); o[1] = 0; o[2] = 1; }, // 運動褲：褲管外側兩條直線
+  denim: (s, y, o) => { o[0] = 0; o[1] = 0; o[2] = 0.93 + 0.08 * (fr((s + y) / 0.32) < 0.5 ? 1 : 0) + (vn(s * 2, y * 0.6) - 0.5) * 0.12; }, // 牛仔布：斜紋＋刷色
+};
+LK.PATNAME = { stripe: '條紋', wide: '寬條紋', pin: '細直條紋', check: '格子', plaid: '格紋', dot: '點點', floral: '碎花', knit: '針織', camo: '迷彩', leopard: '豹紋', denim: '牛仔', track: '運動條' };
+/* 身體貼圖每一格對應布料座標（s, y）：軀幹繞身體中軸、手臂繞手臂、腿繞腿（條紋在袖子、褲管上才會是一圈一圈的） */
+function patMap(I) {
+  if (I.pm) return I.pm;
+  const S = bodyStats(I), W = S.W, pm = new Float32Array(W * W * 2), UV = I.mesh.geometry.attributes.uv.array, Pp = I.mesh.geometry.attributes.position.array, v = new THREE.Vector3();
+  const bp = n => new THREE.Vector3().setFromMatrixPosition(I.bind[I.idx[n]]);
+  const arm = ['L', 'R'].map(sd => { const a = bp('Bip01_' + sd + '_UpperArm'), h = bp('Bip01_' + sd + '_Hand'), dir = h.clone().sub(a).normalize(), up = new V3(0, 0, 1).cross(dir).normalize(), fw = dir.clone().cross(up); return { a, dir, up, fw }; });
+  const leg = ['L', 'R'].map(sd => { const t = bp('Bip01_' + sd + '_Thigh'), c = bp('Bip01_' + sd + '_Calf'); return { x: (t.x + c.x) / 2, z: (t.z + c.z) / 2 }; });
+  const cz = bp('Bip01_Spine').z, q = new V3();
+  const P3 = [new V3(), new V3(), new V3()];
+  for (let t = 0; t < I.triMat.length; t++) {
+    if (I.kind[I.triMat[t]] !== 'body') continue;
+    for (let k = 0; k < 3; k++) P3[k].fromArray(Pp, (t * 3 + k) * 3).applyMatrix4(I.bindM);
+    const px = [0, 1, 2].map(k => [(UV[(t * 3 + k) * 2] % 1) * W, (1 - UV[(t * 3 + k) * 2 + 1] % 1) * W]);
+    const x0 = Math.max(0, Math.floor(Math.min(px[0][0], px[1][0], px[2][0])) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(px[0][0], px[1][0], px[2][0])) + 1);
+    const y0 = Math.max(0, Math.floor(Math.min(px[0][1], px[1][1], px[2][1])) - 1), y1 = Math.min(W - 1, Math.ceil(Math.max(px[0][1], px[1][1], px[2][1])) + 1);
+    const [a, b, cc] = px, den = (b[1] - cc[1]) * (a[0] - cc[0]) + (cc[0] - b[0]) * (a[1] - cc[1]); if (Math.abs(den) < 1e-9) continue;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const X = x + 0.5, Y = y + 0.5, l1 = ((b[1] - cc[1]) * (X - cc[0]) + (cc[0] - b[0]) * (Y - cc[1])) / den, l2 = ((cc[1] - a[1]) * (X - cc[0]) + (a[0] - cc[0]) * (Y - cc[1])) / den, l3 = 1 - l1 - l2;
+      if (l1 < -0.03 || l2 < -0.03 || l3 < -0.03) continue;
+      v.set(0, 0, 0).addScaledVector(P3[0], l1).addScaledVector(P3[1], l2).addScaledVector(P3[2], l3);
+      const j = y * W + x, L = S.lab[j]; let ss, yy;
+      if (L === 1 || L === 2) { const A = arm[v.x >= 0 ? 0 : 1]; q.copy(v).sub(A.a); yy = -q.dot(A.dir); ss = Math.atan2(q.dot(A.up), q.dot(A.fw)) * 5; } // 手臂：沿著手臂的距離、繞手臂的弧長
+      else if (L === 5 || L === 6) { const G2 = leg[v.x >= 0 ? 0 : 1]; yy = v.y; ss = Math.atan2(v.x - G2.x, v.z - G2.z) * 7; }
+      else { yy = v.y; ss = Math.atan2(v.x, v.z - cz) * 15; }
+      pm[j * 2] = ss; pm[j * 2 + 1] = yy;
+    }
+  }
+  return (I.pm = pm);
+}
+/* 花樣上色：底色＋第二色＋第三色，再乘上原本貼圖的明暗（皺褶、縫線保留） */
+function patPaint(I, pat, base, Lref) {
+  const pm = patMap(I), f = PAT[pat.p], c2 = rgb(pat.c2 != null ? pat.c2 : 0xf4f4f0), c3 = rgb(pat.c3 != null ? pat.c3 : 0xe8c040), pw = Lref < 50 ? 0.55 : 0.85, KL = new Float32Array(256), o = [0, 0, 1];
+  for (let L = 0; L < 256; L++) KL[L] = Math.pow((L + 8) / (Lref + 8), pw);
+  return (j, L, out) => { f(pm[j * 2], pm[j * 2 + 1], o); const k = KL[L] * o[2], k1 = 1 - o[0] - o[1]; out[0] = (base[0] * k1 + c2[0] * o[0] + c3[0] * o[1]) * k; out[1] = (base[1] * k1 + c2[1] * o[0] + c3[1] * o[1]) * k; out[2] = (base[2] * k1 + c2[2] * o[0] + c3[2] * o[1]) * k; };
+}
+/* 三角形在身體的哪裡（主要骨頭）：1 手、2 手臂、3 軀幹、4 屁股、5 腿、6 腳 */
+function triCat(I) {
+  if (I.tcat) return I.tcat;
+  const g = I.mesh.geometry.attributes, si = g.skinIndex.array, sw = g.skinWeight.array, nt = I.triMat.length, out = new Uint8Array(nt);
+  const cat = I.names.map(n => /Hand|Finger/.test(n) ? 1 : /UpperArm|Forearm/.test(n) ? 2 : /Spine|Neck|Clavicle|Head/.test(n) ? 3 : /Pelvis|^Bip01$/.test(n) ? 4 : /Thigh|Calf/.test(n) ? 5 : /Foot|Toe/.test(n) ? 6 : 0);
+  const dom = v => { let b = 0, w = -1; for (let k = 0; k < 4; k++) if (sw[v * 4 + k] > w) { w = sw[v * 4 + k]; b = si[v * 4 + k]; } return b; };
+  for (let t = 0; t < nt; t++) { const c0 = cat[dom(t * 3)], c1 = cat[dom(t * 3 + 1)], c2 = cat[dom(t * 3 + 2)]; out[t] = c0 === c1 || c0 === c2 ? c0 : c1 === c2 ? c1 : Math.max(c0, c1, c2); }
+  return (I.tcat = out);
+}
+/* 這個三角形是上衣（看貼圖遮罩）、它的中心高度（綁定姿勢，公分） */
+function triTop(I, t) { const S = bodyStats(I), UV = I.mesh.geometry.attributes.uv.array; let u = 0, w = 0; for (let k = 0; k < 3; k++) { u += UV[(t * 3 + k) * 2] % 1; w += UV[(t * 3 + k) * 2 + 1] % 1; } const j = Math.min(S.W - 1, Math.floor((1 - w / 3) * S.W)) * S.W + Math.min(S.W - 1, Math.floor(u / 3 * S.W)); return S.mTop[j] > S.mBot[j] && S.mTop[j] > 40; }
+/* 下半身的衣服（褲子、短褲、腿）：Rocketbox 的身體貼圖排版一樣，腿都在左下、右下兩欄（深色的上衣跟褲子用顏色分不出來，用位置） */
+function legUV(I, t) { const UV = I.mesh.geometry.attributes.uv.array; let u = 0, w = 0; for (let k = 0; k < 3; k++) { u += UV[(t * 3 + k) * 2] % 1; w += UV[(t * 3 + k) * 2 + 1] % 1; } u /= 3; const y = 1 - w / 3; return (u < 0.34 || u > 0.66) && y > 0.47; }
+const _cy = new THREE.Vector3();
+function triY(I, t) { const P = I.mesh.geometry.attributes.position.array; let y = 0; for (let k = 0; k < 3; k++) y += _cy.fromArray(P, (t * 3 + k) * 3).applyMatrix4(I.bindM).y; return y / 3; }
+/* 裙子的款式：腰的高度、裙襬高度（綁定姿勢的公分，女生的骨架都一樣）、往外張的斜率、跟著大腿動的程度、百褶的褶數 */
+const SKIRT = LK.SKIRT = {
+  mini: { name: '短裙', top: 99.5, hem: 66, flare: 0.24, follow: 1 },
+  pleat: { name: '百褶裙', top: 100, hem: 56, flare: 0.3, follow: 0.95, pleats: 26 },
+  pencil: { name: '窄裙', top: 101, hem: 51, flare: -0.02, follow: 1 },
+  midi: { name: '傘裙', top: 100, hem: 36, flare: 0.3, follow: 0.85 },
+  maxi: { name: '長裙', top: 100, hem: 11, flare: 0.15, follow: 0.7 },
+};
+const V3 = THREE.Vector3;
+/* 裙子會動的部分：每一格在 CPU 上算（著色器版在 Intel 顯示卡上編譯會卡死整頁）。
+   ‧中間那一片（兩腿之間的前片、後片）跟著「比較往外頂」的那條腿（前片跟往前的腿、後片跟往後的腿）；一般的骨架權重只能固定比例混兩條腿，走路時中間會被拉進腿裡
+   ‧膝蓋以下的後片也跟一點小腿（跑步往後踢時把裙子往後頂）
+   ‧最後把每個點推到大腿、小腿的膠囊外面（腿怎麼動都不會穿出來）
+   做法：加一根虛擬骨頭（跟骨盆一起動），裙子的點綁在它身上，每格把算好的位置寫回網格（相對骨盆、綁定姿勢的座標） */
+const _sm = new THREE.Matrix4(), _si = new THREE.Matrix4(), _sv = new THREE.Vector3();
+class SkirtBone extends THREE.Bone {
+  constructor() { super(); this.lk = null; this._b = null; this._k = new Float32Array(80); }
+  copy(src, rec) { super.copy(src, rec); this.lk = src.lk; return this; }
+  updateWorldMatrix() { this.updateMatrixWorld(); } // 不照自己的本地矩陣（世界矩陣是算出來的）
+  updateMatrixWorld() {
+    const L = this.lk; if (!L || !this.parent) { this.matrixWorld.identity(); return; }
+    const b = this._b || (this._b = L.names.map(n => this.parent.getObjectByName(n))); if (b.some(x => !x)) { this.matrixWorld.identity(); return; }
+    this.matrixWorld.multiplyMatrices(b[0].matrixWorld, L.inv[0]); // 跟骨盆一起動（綁定姿勢 → 現在）
+    let same = L.last === this; const k = this._k; for (let j = 0; j < 5; j++) { const e = b[j].matrixWorld.elements; for (let q = 0; q < 16; q++) { const v = e[q]; if (k[j * 16 + q] !== v) { same = false; k[j * 16 + q] = v; } } }
+    if (same || LK.skirtOff) return; L.last = this; const a = L.an ? this._a || (this._a = L.an.names.map(n => this.parent.getObjectByName(n))) : null; skirtDeform(L, b, this.matrixWorld, a && a.every(x => x) ? a : null);
+  }
+}
+function skirtDeform(L, b, SP, ab) {
+  const D = L.dyn, R = L.R, iS = _si.copy(SP).invert();
+  const AH = ab ? D.AH : null, AW = D.AW, AL = ab ? L.an.AL : null, AM = ab ? L.an.M : null; if (ab) for (let j = 0; j < ab.length; j++) AM[j].multiplyMatrices(iS, _sm.multiplyMatrices(ab[j].matrixWorld, L.an.inv[j])); // 外套下襬用到的骨頭（相對骨盆）
+  for (let j = 1; j < 5; j++) R[j].multiplyMatrices(iS, _sm.multiplyMatrices(b[j].matrixWorld, L.inv[j])); // 大腿、小腿相對骨盆（綁定姿勢的座標，公分）
+  const e1 = R[1].elements, e2 = R[2].elements, e3 = R[3].elements, e4 = R[4].elements, LG = D.legs, jt = L.jt;
+  const tf = (e, i, o) => { const x = LG[i * 4], y = LG[i * 4 + 1], z = LG[i * 4 + 2]; jt[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; jt[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; jt[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; };
+  for (let k = 0; k < 6; k++) { tf(k < 3 ? e1 : e3, k, k * 3); tf(k < 3 ? e2 : e4, 6 + k, 18 + k * 3); } // 左腿 6 截、右腿 6 截（大腿跟大腿骨、小腿跟小腿骨）
+  const U = D.U, DB = D.DB, DN = D.DN, DW = D.DW, CP = D.CP, P = L.P;
+  const push = (o, a, c, ra, rb, nx, nz) => { // 點在腿的膠囊裡面：順著裙子往外的方向推出去（布蓋在腿上；往四面撐開的話小腿往後踢時裙襬會被撕成鋸齒）
+    const ax = jt[a], ay = jt[a + 1], az = jt[a + 2], bx = jt[c] - ax, by = jt[c + 1] - ay, bz = jt[c + 2] - az, L2 = bx * bx + by * by + bz * bz;
+    let u = ((P[o] - ax) * bx + (P[o + 1] - ay) * by + (P[o + 2] - az) * bz) / (L2 || 1); u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const cx = ax + bx * u, cy = ay + by * u, cz = az + bz * u, dx = P[o] - cx, dy = P[o + 1] - cy, dz = P[o + 2] - cz, l2 = dx * dx + dy * dy + dz * dz, r = ra + (rb - ra) * u;
+    if (l2 >= r * r) return;
+    const il = 1 / Math.sqrt(L2 || 1), qx = bx * il, qy = by * il, qz = bz * il, an = nx * qx + nz * qz, mx = nx - an * qx, my = -an * qy, mz = nz - an * qz, m2 = mx * mx + my * my + mz * mz; // 在跟腿垂直的平面上解：走多遠才出得去
+    const ad = dx * qx + dy * qy + dz * qz, wx = dx - ad * qx, wy = dy - ad * qy, wz = dz - ad * qz, wm = wx * mx + wy * my + wz * mz, w2 = wx * wx + wy * wy + wz * wz;
+    if (m2 > 0.05 && u > 0 && u < 1) { const sq = Math.sqrt(Math.max(0, wm * wm - m2 * (w2 - r * r))), t2 = (-wm + sq) / m2; if (t2 > 0) { P[o] += nx * t2; P[o + 2] += nz * t2; return; } }
+    const l = Math.sqrt(l2); if (l > 1e-4) { const f = r / l; P[o] = cx + dx * f; P[o + 1] = cy + dy * f; P[o + 2] = cz + dz * f; } };
+  for (let u = 0; u < U; u++) { const o = u * 3, x = DB[o], y = DB[o + 1], z = DB[o + 2];
+    if (!CP[u]) { P[o] = x; P[o + 1] = y; P[o + 2] = z; continue; }
+    const t = DW[u * 4], sm = DW[u * 4 + 1], cw = DW[u * 4 + 2], cc = DW[u * 4 + 3], c0 = 1 - cw;
+    let lx = e1[0] * x + e1[4] * y + e1[8] * z + e1[12], ly = e1[1] * x + e1[5] * y + e1[9] * z + e1[13], lz = e1[2] * x + e1[6] * y + e1[10] * z + e1[14];
+    let rx = e2[0] * x + e2[4] * y + e2[8] * z + e2[12], ry = e2[1] * x + e2[5] * y + e2[9] * z + e2[13], rz = e2[2] * x + e2[6] * y + e2[10] * z + e2[14];
+    if (cw > 0) { lx = lx * c0 + (e3[0] * x + e3[4] * y + e3[8] * z + e3[12]) * cw; ly = ly * c0 + (e3[1] * x + e3[5] * y + e3[9] * z + e3[13]) * cw; lz = lz * c0 + (e3[2] * x + e3[6] * y + e3[10] * z + e3[14]) * cw;
+      rx = rx * c0 + (e4[0] * x + e4[4] * y + e4[8] * z + e4[12]) * cw; ry = ry * c0 + (e4[1] * x + e4[5] * y + e4[9] * z + e4[13]) * cw; rz = rz * c0 + (e4[2] * x + e4[6] * y + e4[10] * z + e4[14]) * cw; }
+    let sd = sm; if (cc > 0) { const d = (lx - rx) * DN[o] + (lz - rz) * DN[o + 2], q = Math.max(0, Math.min(1, d / 3 + 0.5)), pk = q * q * (3 - 2 * q); sd = sm + (pk - sm) * cc; } // 哪條腿把這一片往外頂得比較多就跟哪條
+    P[o] = x + t * (lx * sd + rx * (1 - sd) - x); P[o + 1] = y + t * (ly * sd + ry * (1 - sd) - y); P[o + 2] = z + t * (lz * sd + rz * (1 - sd) - z);
+    if (AH && AH[u] > 0) { const h = AH[u]; let ax = 0, ay = 0, az = 0; for (let c = 0; c < 4; c++) { const w = AW[u * 4 + c]; if (!w) continue; const e = AM[AL[u * 4 + c]].elements; ax += w * (e[0] * x + e[4] * y + e[8] * z + e[12]); ay += w * (e[1] * x + e[5] * y + e[9] * z + e[13]); az += w * (e[2] * x + e[6] * y + e[10] * z + e[14]); } P[o] += h * (ax - P[o]); P[o + 1] += h * (ay - P[o + 1]); P[o + 2] += h * (az - P[o + 2]); } } // 剛從外套下襬出來的地方：跟著下襬動
+  const NA1 = D.NA + 1, Q = L.Q, it = LK.sit != null ? LK.sit : 10; for (let r = 0; r < it; r++) { Q.set(P); for (let u = 0; u < U; u++) { if (!CP[u]) continue; const k = u % NA1, a = (k === 0 ? u + NA1 - 2 : u - 1) * 3, c = (k >= NA1 - 2 ? u - k + (k === NA1 - 2 ? 0 : 1) : u + 1) * 3, o = u * 3; for (let q = 0; q < 3; q++) P[o + q] = (Q[a + q] + 2 * Q[o + q] + Q[c + q]) / 4; } } // 左右抹平（每一圈第 0 個和最後一個是同一點）
+  const SD = L.SD, SE = L.SE; SD.fill(0);
+  const SB = L.SB; for (let g = 0; g < 2; g++) for (let k = 0; k < 5; k++) { const a = (g * 6 + k) * 3, rr = Math.max(LG[(g * 6 + k) * 4 + 3], LG[(g * 6 + k) * 4 + 7]), s6 = (g * 5 + k) * 6; for (let d = 0; d < 3; d++) { const p0 = jt[a + d], p1 = jt[a + 3 + d]; SB[s6 + d * 2] = (p0 < p1 ? p0 : p1) - rr; SB[s6 + d * 2 + 1] = (p0 > p1 ? p0 : p1) + rr; } } // 每一截腿的外框：點在框外就不用算
+  for (let u = 0; u < U; u++) { if (!CP[u] || DW[u * 4] <= 0.05) continue; const o = u * 3, x0 = P[o], z0 = P[o + 2]; for (let g = 0; g < 2; g++) for (let k = 0; k < 5; k++) { const s6 = (g * 5 + k) * 6, px = P[o], py = P[o + 1], pz = P[o + 2]; if (px < SB[s6] || px > SB[s6 + 1] || py < SB[s6 + 2] || py > SB[s6 + 3] || pz < SB[s6 + 4] || pz > SB[s6 + 5]) continue; const a = g * 6 + k; push(o, a * 3, a * 3 + 3, LG[a * 4 + 3], LG[a * 4 + 7], DN[o], DN[o + 2]); } SD[u] = Math.max(0, (P[o] - x0) * DN[o] + (P[o + 2] - z0) * DN[o + 2]); }
+  { const fo = 0.85, nd = LK.dil != null ? LK.dil : 8; SE.set(SD); for (let r = 0; r < nd; r++) { let any = false; for (let u = 0; u < U; u++) { if (!CP[u]) continue; const k = u % NA1, lf = k === 0 ? u + NA1 - 2 : u - 1, rt = k >= NA1 - 2 ? u - k + (k === NA1 - 2 ? 0 : 1) : u + 1; let m = Math.max(SE[lf], SE[rt]); if (u >= NA1) m = Math.max(m, SE[u - NA1]); if (u + NA1 < U) m = Math.max(m, SE[u + NA1]); m *= fo; if (m > SE[u]) { SE[u] = m; any = true; } } if (!any) break; } // 被腿頂出去的地方，旁邊的布也跟著被撐起來（不然裙襬會有一根根尖刺）
+    for (let u = 0; u < U; u++) { const e = SE[u] - SD[u]; if (e > 0.01 && CP[u]) { const o = u * 3; P[o] += DN[o] * e; P[o + 2] += DN[o + 2] * e; } } }
+  // 法線（百褶：一片一片平的；其他：平滑）→ 寫回網格（B 的網格座標）
+  const idx = D.idx, nf = idx.length / 3, N = L.N, FN = L.FN; N.fill(0);
+  for (let f = 0; f < nf; f++) { const A = idx[f * 3] * 3, B2 = idx[f * 3 + 1] * 3, C = idx[f * 3 + 2] * 3, cbx = P[C] - P[B2], cby = P[C + 1] - P[B2 + 1], cbz = P[C + 2] - P[B2 + 2], abx = P[A] - P[B2], aby = P[A + 1] - P[B2 + 1], abz = P[A + 2] - P[B2 + 2];
+    const nx = cby * abz - cbz * aby, ny = cbz * abx - cbx * abz, nz = cbx * aby - cby * abx; FN[f * 3] = nx; FN[f * 3 + 1] = ny; FN[f * 3 + 2] = nz;
+    if (!D.pleat) { N[A] += nx; N[A + 1] += ny; N[A + 2] += nz; N[B2] += nx; N[B2 + 1] += ny; N[B2 + 2] += nz; N[C] += nx; N[C + 1] += ny; N[C + 2] += nz; } }
+  const ib = L.ib, pa = L.pos.array, na = L.nrm.array, o0 = D.o, TP = L.TP, TN = L.TN, nrmT = (S, q, T, t) => { const nx = S[q], ny = S[q + 1], nz = S[q + 2], mx = ib[0] * nx + ib[4] * ny + ib[8] * nz, my = ib[1] * nx + ib[5] * ny + ib[9] * nz, mz = ib[2] * nx + ib[6] * ny + ib[10] * nz, l = Math.sqrt(mx * mx + my * my + mz * mz) || 1; T[t] = mx / l; T[t + 1] = my / l; T[t + 2] = mz / l; };
+  for (let u = 0; u < U; u++) { if (!CP[u]) continue; const o = u * 3, x = P[o], y = P[o + 1], z = P[o + 2]; TP[o] = ib[0] * x + ib[4] * y + ib[8] * z + ib[12]; TP[o + 1] = ib[1] * x + ib[5] * y + ib[9] * z + ib[13]; TP[o + 2] = ib[2] * x + ib[6] * y + ib[10] * z + ib[14]; if (!D.pleat) nrmT(N, o, TN, o); } // 每個格點換一次座標，再抄到三角形的頂點上
+  if (D.pleat) for (let f = 0; f < nf; f++) nrmT(FN, f * 3, FN, f * 3);
+  for (let k = 0; k < idx.length; k++) { const u = idx[k]; if (!CP[u]) continue; const o = u * 3, w = (o0 + k) * 3; pa[w] = TP[o]; pa[w + 1] = TP[o + 1]; pa[w + 2] = TP[o + 2]; const S = D.pleat ? FN : TN, q = D.pleat ? (k / 3 | 0) * 3 : o; na[w] = S[q]; na[w + 1] = S[q + 1]; na[w + 2] = S[q + 2]; }
+  for (const at of [L.pos, L.nrm]) { at.updateRange.offset = o0 * 3; at.updateRange.count = idx.length * 3; at.needsUpdate = true; }
+  LK.skirtN = (LK.skirtN || 0) + 1;
+}
+/* 組好模型後：加虛擬骨頭、接上要寫回的網格 */
+function skirtRig(B, fbx, sm, geo) {
+  const D = geo.userData.dyn; if (!D) return;
+  const names = ['Bip01_Pelvis', 'Bip01_L_Thigh', 'Bip01_R_Thigh', 'Bip01_L_Calf', 'Bip01_R_Calf'], ix = names.map(n => B.idx[n]); if (ix.some(i => i === undefined)) return;
+  const sk = sm.skeleton, vb = new SkirtBone(); vb.name = 'LK_Skirt'; fbx.add(vb);
+  vb.lk = { dyn: D, names, inv: ix.map(i => sk.boneInverses[i].clone()), R: [0, 1, 2, 3, 4].map(() => new THREE.Matrix4()), jt: new Float32Array(36), P: new Float32Array(D.U * 3), Q: new Float32Array(D.U * 3), SD: new Float32Array(D.U), SE: new Float32Array(D.U), N: new Float32Array(D.U * 3), FN: new Float32Array(D.idx.length), TP: new Float32Array(D.U * 3), TN: new Float32Array(D.U * 3), SB: new Float32Array(60), ib: B.bindInv.elements, pos: geo.attributes.position, nrm: geo.attributes.normal, last: null };
+  if (D.AH) { const ab = []; for (let u = 0; u < D.U; u++) if (D.AH[u] > 0) for (let c = 0; c < 4; c++) if (D.AW[u * 4 + c] > 0 && ab.indexOf(D.AI[u * 4 + c]) < 0) ab.push(D.AI[u * 4 + c]); // 外套下襬下面那一段用到的骨頭
+    const AL = new Uint8Array(D.AI.length); for (let q = 0; q < AL.length; q++) AL[q] = Math.max(0, ab.indexOf(D.AI[q])); vb.lk.an = { names: ab.map(i => B.names[i]), inv: ab.map(i => sk.boneInverses[i].clone()), M: ab.map(() => new THREE.Matrix4()), AL }; }
+  sm.bind(new THREE.Skeleton(sk.bones.concat([vb]), sk.boneInverses.concat([new THREE.Matrix4()])), sm.bindMatrix);
+}
+/* 裙子的布料貼圖：20 公分見方一格、可以重複 */
+function skirtTex(sk) {
+  const N = 256, cv = canvasOf(N, N), ctx = cv.getContext('2d'), im = ctx.createImageData(N, N), d = im.data, f = PAT[sk.p], c1 = rgb(sk.c), c2 = rgb(sk.c2 != null ? sk.c2 : 0xf4f4f0), c3 = rgb(sk.c3 != null ? sk.c3 : 0xe8c040), o = [0, 0, 1];
+  for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i += 4) {
+    const s = x / N * 20, yy = 20 - y / N * 20; if (f) f(s, yy, o); else { o[0] = 0; o[1] = 0; o[2] = 1; }
+    const k = o[2] * (0.95 + 0.05 * hh2(x, y)) * (0.97 + 0.03 * Math.sin(x * 1.7) * Math.sin(y * 1.9)), k1 = 1 - o[0] - o[1]; // 布紋
+    d[i] = (c1[0] * k1 + c2[0] * o[0] + c3[0] * o[1]) * k; d[i + 1] = (c1[1] * k1 + c2[1] * o[0] + c3[1] * o[1]) * k; d[i + 2] = (c1[2] * k1 + c2[2] * o[0] + c3[2] * o[1]) * k; d[i + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0); const t = texOf(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+/* 裙子的網格（B 的網格座標，跟身體一樣綁在骨架上）：照下半身的外形（每個高度、每個方向往外量）做，大腿動的時候裙子跟著擺 */
+function skirtGeo(B, pos, cnt, sk, posA, wA, wB) { // posA：外套的點；wA：外套頂點的骨頭權重（裙子在外套裡面的部分照外套動，才不會穿出來）
+  const K = SKIRT[sk.k] || SKIRT.mini, bm = B.bindM, bi = B.bindInv, p = new V3(), NP = K.pleats || 0, NA = NP ? NP * 4 : 72;
+  const yT = K.top, yH = K.hem, yC = 96, yK = Math.max(yH, 50); // yC：從這個高度往下，裙子慢慢跟著大腿擺（屁股那一圈也要跟一點，不然走路時後腿的屁股會凸出來）
+  // 下半身的點（綁定座標）：三角形裡面也取點（只用頂點的話，大三角形那一帶會量不到，裙子凹進去）
+  const a0 = new V3(), a1 = new V3(), a2 = new V3(), samp = (P, n0) => { const pts = [];
+    for (let v = 0; v + 2 < n0; v += 3) { a0.fromArray(P, v * 3).applyMatrix4(bm); a1.fromArray(P, v * 3 + 3).applyMatrix4(bm); a2.fromArray(P, v * 3 + 6).applyMatrix4(bm);
+      if (Math.max(a0.y, a1.y, a2.y) < yH - 4 || Math.min(a0.y, a1.y, a2.y) > yT + 4 || Math.min(Math.abs(a0.x), Math.abs(a1.x), Math.abs(a2.x)) > 28) continue; // 手垂下來的地方不算
+      const n = Math.min(12, Math.ceil(Math.max(a0.distanceTo(a1), a1.distanceTo(a2), a2.distanceTo(a0)) / 1.2));
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, w = j / n, x = a0.x + (a1.x - a0.x) * u + (a2.x - a0.x) * w, y = a0.y + (a1.y - a0.y) * u + (a2.y - a0.y) * w, z = a0.z + (a1.z - a0.z) * u + (a2.z - a0.z) * w; if (y > yH - 4 && y < yT + 4 && Math.abs(x) < 28) pts.push(x, y, z); } }
+    return pts; };
+  const pts = samp(pos, cnt);
+  let z0 = 1e9, z1 = -1e9; for (let i = 0; i < pts.length; i += 3) if (Math.abs(pts[i + 1] - 86) < 4) { z0 = Math.min(z0, pts[i + 2]); z1 = Math.max(z1, pts[i + 2]); }
+  const cz = z0 < z1 ? (z0 + z1) / 2 : 0, DY = 1, NB = Math.ceil((yT + 4 - (yH - 4)) / DY), yb0 = yH - 4;
+  const ca = new Float32Array(NA), sa = new Float32Array(NA); for (let k = 0; k < NA; k++) { const a = k / NA * Math.PI * 2; ca[k] = Math.sin(a); sa[k] = Math.cos(a); } // 角度 0＝正前方（+z），往 +x（左邊）轉
+  const supOf = pts => { // 每個高度帶、每個方向：身體往外最遠到哪（支撐函數，兩腿之間會自動補平）
+    const sup = new Float32Array(NB * NA), br = new Float32Array(NB * NA), bx = new Float32Array(NB * NA), bz = new Float32Array(NB * NA), TP = Math.PI * 2; // 先每個方向留最外面那一點，再用這些點算（點很多，不要每點掃一圈）
+    for (let i = 0; i < pts.length; i += 3) { const b = Math.min(NB - 1, Math.max(0, Math.floor((pts[i + 1] - yb0) / DY))), dx = pts[i], dz = pts[i + 2] - cz, r2 = dx * dx + dz * dz, k = (Math.round((Math.atan2(dx, dz) / TP + 1) * NA) % NA), j = b * NA + k; if (r2 > br[j]) { br[j] = r2; bx[j] = dx; bz[j] = dz; } }
+    for (let b = 0; b < NB; b++) for (let j = b * NA, e = j + NA; j < e; j++) { if (!(br[j] > 0)) continue; const x = bx[j], z = bz[j]; for (let k = 0; k < NA; k++) { const r = x * ca[k] + z * sa[k]; if (r > sup[b * NA + k]) sup[b * NA + k] = r; } }
+    for (let b = 0; b < NB; b++) { if (sup[b * NA] > 0) continue; for (let d = 1; d < NB; d++) { const o2 = b + d < NB && sup[(b + d) * NA] > 0 ? b + d : b - d >= 0 && sup[(b - d) * NA] > 0 ? b - d : -1; if (o2 >= 0) { for (let k = 0; k < NA; k++) sup[b * NA + k] = sup[o2 * NA + k]; break; } } }
+    const rp = new Float32Array(NB * NA); for (let b = 0; b < NB; b++) for (let k = 0; k < NA; k++) { let m0 = 1e9; for (let m = 0; m < NA; m++) { const c = ca[k] * ca[m] + sa[k] * sa[m]; if (c > 0.15) { const r = sup[b * NA + m] / c; if (r < m0) m0 = r; } } rp[b * NA + k] = m0; } // 支撐函數 → 每個方向的半徑（凸包的邊；直接拿來當半徑的話斜角會太大，變成方方的）
+    return rp; };
+  const sup = supOf(pts);
+  let rJ = null, jV = null, jr = null, yJ = 1e9; if (posA) { const pj = samp(posA, posA.length / 3), TP = Math.PI * 2; rJ = new Float32Array(NB * NA); { const h = new Float32Array(120); for (let i = 1; i < pj.length; i += 3) { const y = pj[i]; if (y > 60 && y < 110) h[y | 0]++; } for (let y = 61; y < 110; y++) if (h[y] > 20) { yJ = y; break; } } // 外套下襬最低到哪（腳、腿上被誤認成外套的零星點不算） // 外套本身（只算外套的點）：每個高度帶、每個方向最外面在哪（沒有點＝那個方向沒有外套，例如開襟的前面）
+    for (let i = 0; i < pj.length; i += 3) { const b = Math.floor((pj[i + 1] - yb0) / DY); if (b < 0 || b >= NB) continue; const dx = pj[i], dz = pj[i + 2] - cz, r = Math.sqrt(dx * dx + dz * dz), j = b * NA + (Math.round((Math.atan2(dx, dz) / TP + 1) * NA) % NA); if (r > rJ[j]) rJ[j] = r; }
+    if (wA) { jV = new Int32Array(NB * NA).fill(-1); jr = new Float32Array(NB * NA); for (let q = 0; q < wA.v.length; q++) { a0.fromArray(posA, q * 3).applyMatrix4(bm); const b = Math.floor((a0.y - yb0) / DY); if (b < 0 || b >= NB) continue; const dx = a0.x, dz = a0.z - cz, r = dx * dx + dz * dz, j = b * NA + (Math.round((Math.atan2(dx, dz) / TP + 1) * NA) % NA); if (r > jr[j]) { jr[j] = r; jV[j] = q; } }
+      const arm = B.names.map(n => /Arm|Hand|Finger|Clavicle|Neck|Head/.test(n)), isArm = o => { for (let c = 0; c < 4; c++) if (wA.sw[o * 4 + c] > 0.05 && arm[wA.si[o * 4 + c]]) return true; return false; }; // 手垂在旁邊的點不算
+      if (wA.pv) for (let q = 0; q < wA.pv.length; q++) { if (isArm(wA.pv[q])) continue; a0.fromArray(pos, q * 3).applyMatrix4(bm); const b = Math.floor((a0.y - yb0) / DY); if (b < 0 || b >= NB) continue; const dx = a0.x, dz = a0.z - cz, r = dx * dx + dz * dz, j = b * NA + (Math.round((Math.atan2(dx, dz) / TP + 1) * NA) % NA); if (r > jr[j]) { jr[j] = r; jV[j] = -(q + 2); } } } // 外套沒量到的地方（例如開襟衫下半截被當成褲子）也照最外面那一層動
+    const f2 = rJ.slice(); for (let b = 0; b < NB; b++) for (let k = 0; k < NA; k++) { const j = b * NA + k; if (f2[j] > 0) continue; const l = f2[b * NA + (k + NA - 1) % NA], r = f2[b * NA + (k + 1) % NA]; if (l > 0 && r > 0) rJ[j] = Math.max(l, r); } } // 單一格沒點到的補起來
+  const rAt = (y, k, S) => { S = S || sup; const f = Math.max(0, Math.min(NB - 1.001, (y - yb0) / DY - 0.5)), b = Math.floor(f), t = f - b; return S[b * NA + k] * (1 - t) + S[Math.min(NB - 1, b + 1) * NA + k] * t; };
+  // 每一圈的半徑：腰到臀照身體＋一點空隙；臀部以下往外張（窄裙稍微收）
+  const ys = []; ys.push(yT + 0.8, yT - 2.6); for (let y = yT - 4; y > yH + 0.5; y -= y > 76 ? 1.6 : 2.6) ys.push(y); ys.push(yH); // 腰到臀密一點（外套下襬、臀部的線條比較順）
+  const NR = ys.length, R = new Float32Array(NR * NA), hip = new Float32Array(NA); let yHip = 84;
+  for (let k = 0; k < NA; k++) { let best = 0; for (let y = yT - 3; y > 74; y -= 1) { const r = rAt(y, k); if (r > best) best = r; } hip[k] = best; }
+  for (let i = 0; i < NR; i++) { const y = ys[i]; for (let k = 0; k < NA; k++) {
+    let r = rAt(y, k) + (y > yHip ? 0.9 : 1.3);
+    if (y <= yHip) { const below = yHip - y, base = hip[k] + 1.3; r = Math.max(r, K.flare >= 0 ? base + below * K.flare : Math.max(rAt(y, k) + 1.0, base + below * K.flare)); }
+    if (i === 0 || i === 1) r += 0.45; // 腰帶比裙身凸一點
+    R[i * NA + k] = r;
+  } }
+  for (let i = 2; i < NR; i++) for (let k = 0; k < NA; k++) { const up = R[(i - 1) * NA + k] - (i === 2 ? 0.45 : 0) - 0.08 * (ys[i - 1] - ys[i]); if (R[i * NA + k] < up) R[i * NA + k] = up; } // 腰帶下面不往內縮（上衣比較寬時從腰帶直直垂下）
+  for (let it = 0; it < 3; it++) for (let i = 0; i < NR; i++) { const row = R.slice(i * NA, i * NA + NA); for (let k = 0; k < NA; k++) R[i * NA + k] = Math.max(row[k], (row[(k + NA - 1) % NA] + row[k] * 2 + row[(k + 1) % NA]) / 4); } // 左右抹平（不往內縮）
+  if (NP) for (let i = 2; i < NR; i++) { const a = Math.min(1, (yT - 3 - ys[i]) / (yT - 3 - yH)) * 0.075; for (let k = 0; k < NA; k++) { const ph = (k % 4) / 4, z = ph < 0.5 ? 1 - ph * 4 : -1 + (ph - 0.5) * 4; R[i * NA + k] *= 1 + a * z * 0.5 + a * 0.5; } } // 百褶：一褶一褶的鋸齒
+  const CL = new Uint8Array(NR * NA); // 在外套裡面的那幾圈
+  if (rJ) for (let i = 0; i < NR; i++) { const y = ys[i], b0 = Math.floor((y - yb0) / DY); for (let k = 0; k < NA; k++) { const rI = rAt(y, k), j = i * NA + k; for (let bb = b0 - 1; bb <= b0 + 1; bb++) { if (bb < 0 || bb >= NB) continue; const v = rJ[bb * NA + k], jm = LK.jm != null ? LK.jm : 1.5; if (v > 0) CL[j] = 1; if (v > 0 && v > rI - 1) { const lim = Math.max(v - jm, Math.min(v - 0.45, rI + 0.4)); if (R[j] > lim) R[j] = lim; } } } } /* CL：這一圈這個方向有外套蓋著 → 照外套的權重動，不每格算 */
+  if (jr && LK.jrc) for (let i = 0; i < NR; i++) { const y = ys[i]; if (y < yJ - 0.5) continue; const b0 = Math.floor((y - yb0) / DY); for (let k = 0; k < NA; k++) { let o2 = 0; for (let bb = b0 - 1; bb <= b0 + 1; bb++) { if (bb < 0 || bb >= NB) continue; for (let dk = -1; dk <= 1; dk++) o2 = Math.max(o2, jr[bb * NA + (k + dk + NA) % NA]); } if (o2 > 0) { const lim = Math.sqrt(o2) - 0.45, j = i * NA + k; if (R[j] > lim) R[j] = lim; } } } // 外套下襬以上：裙子一律收在最外面那一層（外套、沒認出來的外套下半截）裡面 // 外套、開襟衫、帽T 蓋住的地方：裙子收在外套裡面（褲子跑出來也是在外套裡面，看不到）
+  if (rJ) for (let i = 2; i < NR; i++) { const g = Math.max(0.23, Math.abs(K.flare) * 1.6) * (ys[i - 1] - ys[i]); for (let k = 0; k < NA; k++) { const j = i * NA + k, up = Math.max(R[j - NA] + g, CL[j] ? 0 : rAt(ys[i], k) + 0.9); if (R[j] > up) R[j] = up; } } // 從外套下襬出來以後慢慢張開（不要一層一層像蛋糕）
+  // 骨頭與權重
+  const hemIn = 2.2, NRT = NR + 2; // 多兩圈：最上面腰帶往內收（看不到裙子跟身體之間的縫）、裙襬往內折上去（從下面看有厚度）
+  const iP = B.idx.Bip01_Pelvis, iL = B.idx.Bip01_L_Thigh, iR = B.idx.Bip01_R_Thigh, cL = B.idx.Bip01_L_Calf, cR = B.idx.Bip01_R_Calf, VB = B.names.length; // VB：虛擬骨頭（組好後加在骨架最後）
+  // 腿：每條腿取 6 截（大腿 3、小腿 3）的中心和粗細（照綁定姿勢的點量；骨頭不在腿正中間，用骨頭當軸會把裙子推得太鼓）
+  const jy = n => { const i = B.idx['Bip01_' + n]; return i === undefined ? null : p.setFromMatrixPosition(B.bind[i]).toArray(); }, legs = new Float32Array(48); // [腿][截] → x, y, z, 半徑
+  for (let g = 0; g < 2; g++) { const sg = g ? -1 : 1, S = g ? 'R_' : 'L_', H = jy(S + 'Thigh'), Kn = jy(S + 'Calf'), An = jy(S + 'Foot'); if (!H || !Kn || !An) continue;
+    const ys2 = [78, (78 + Kn[1]) / 2, Kn[1] + 4, Kn[1] - 4, (Kn[1] + An[1]) / 2, An[1] + 6], dflt = [8, 7, 6, 5.4, 4.8, 3.8];
+    ys2.forEach((yy, k) => { const a = k < 3 ? H : Kn, c = k < 3 ? Kn : An, u = (yy - a[1]) / (c[1] - a[1] || 1), bx = a[0] + (c[0] - a[0]) * u, bz = a[2] + (c[2] - a[2]) * u; // 骨頭在這個高度的位置
+      let sx = 0, sz = 0, n = 0; const near = []; for (let i = 0; i < pts.length; i += 3) { if (Math.abs(pts[i + 1] - yy) > 2.5 || pts[i] * sg < 0.5) continue; const dx = pts[i] - bx, dz = pts[i + 2] - bz; if (dx * dx + dz * dz > 144) continue; near.push(pts[i], pts[i + 2]); sx += pts[i]; sz += pts[i + 2]; n++; }
+      const o = (g * 6 + k) * 4; legs[o + 1] = yy; if (n < 12) { legs[o] = bx; legs[o + 2] = bz; legs[o + 3] = dflt[k]; return; }
+      const mx = sx / n, mz = sz / n, d = []; for (let i = 0; i < near.length; i += 2) d.push(Math.hypot(near[i] - mx, near[i + 1] - mz)); d.sort((x, y) => x - y);
+      legs[o] = mx; legs[o + 2] = mz; legs[o + 3] = Math.min(dflt[k] + 2, d[Math.floor(d.length * 0.95)] + 0.5); }); }
+  const DB = new Float32Array(NRT * (NA + 1) * 3), DN = new Float32Array(NRT * (NA + 1) * 3), DW = new Float32Array(NRT * (NA + 1) * 4), CP = new Uint8Array(NRT * (NA + 1)); // 每個點：綁定位置、往外的方向、[跟腿的比例、左右、小腿、中間程度]、要不要每格算
+  const P2 = new Float32Array(NRT * (NA + 1) * 3), UVs = new Float32Array(NRT * (NA + 1) * 2), SI = new Uint16Array(NRT * (NA + 1) * 4), SW = new Float32Array(NRT * (NA + 1) * 4);
+  let JT = null, JY = null, JN = 0; if (wA && posA) { JN = posA.length / 9 | 0; JT = new Float32Array(JN * 9); JY = new Float32Array(JN * 2); for (let q = 0; q < JN * 3; q++) { a0.fromArray(posA, q * 3).applyMatrix4(bm); JT[q * 3] = a0.x; JT[q * 3 + 1] = a0.y; JT[q * 3 + 2] = a0.z; } for (let t = 0; t < JN; t++) { const o = t * 9; JY[t * 2] = Math.min(JT[o + 1], JT[o + 4], JT[o + 7]); JY[t * 2 + 1] = Math.max(JT[o + 1], JT[o + 4], JT[o + 7]); } } // 外套的三角形（綁定姿勢）：裙子在外套裡面的點照「最近的外套表面那一點」的權重動
+  const BC = [0, 0, 0], cpt = (px, py, pz, t) => { const o = t * 9, ax = JT[o], ay = JT[o + 1], az = JT[o + 2], abx = JT[o + 3] - ax, aby = JT[o + 4] - ay, abz = JT[o + 5] - az, acx = JT[o + 6] - ax, acy = JT[o + 7] - ay, acz = JT[o + 8] - az; // 點到三角形最近的點（重心座標放 BC，回傳距離平方）
+    let u, v, w; const apx = px - ax, apy = py - ay, apz = pz - az, d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
+    if (d1 <= 0 && d2 <= 0) { u = 1; v = 0; w = 0; } else { const bpx = apx - abx, bpy = apy - aby, bpz = apz - abz, d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
+      if (d3 >= 0 && d4 <= d3) { u = 0; v = 1; w = 0; } else { const vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { v = d1 / (d1 - d3); u = 1 - v; w = 0; } else { const cpx = apx - acx, cpy = apy - acy, cpz = apz - acz, d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
+        if (d6 >= 0 && d5 <= d6) { u = 0; v = 0; w = 1; } else { const vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { w = d2 / (d2 - d6); u = 1 - w; v = 0; } else { const va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); u = 0; v = 1 - w; } else { const dn = 1 / (va + vb + vc); v = vb * dn; w = vc * dn; u = 1 - v - w; } } } } } }
+    BC[0] = u; BC[1] = v; BC[2] = w; const qx = abx * v + acx * w - apx, qy = aby * v + acy * w - apy, qz = abz * v + acz * w - apz; return qx * qx + qy * qy + qz * qz; };
+  const triW = (t, b0, b1, b2, I, W, o4) => { const acc = {}, bw = [b0, b1, b2]; for (let c3 = 0; c3 < 3; c3++) { const o = wA.v[t * 3 + c3]; for (let c = 0; c < 4; c++) { const w = wA.sw[o * 4 + c] * bw[c3]; if (w > 0) acc[wA.si[o * 4 + c]] = (acc[wA.si[o * 4 + c]] || 0) + w; } } // 三個頂點的骨頭權重按比例混，留最重的 4 根
+    const top = Object.keys(acc).map(Number).sort((x, z) => acc[z] - acc[x]).slice(0, 4); let sum = 0; top.forEach(b => sum += acc[b]); for (let c = 0; c < 4; c++) { I[o4 + c] = c < top.length ? top[c] : 0; W[o4 + c] = c < top.length ? acc[top[c]] / sum : 0; } };
+  const AI = new Uint16Array(NRT * (NA + 1) * 4), AW = new Float32Array(NRT * (NA + 1) * 4), AH = new Float32Array(NRT * (NA + 1)); let nAH = 0; // 外套下襬下面那一段：每格算的形狀再往「外套下襬怎麼動」拉（比例 AH），從下襬出來的地方不會穿過外套
+  let perim = 0; { const i = 1; for (let k = 0; k < NA; k++) { const a = R[i * NA + k], b2 = R[i * NA + (k + 1) % NA]; perim += Math.hypot(a * ca[k] - b2 * ca[(k + 1) % NA], a * sa[k] - b2 * sa[(k + 1) % NA]); } }
+  for (let i = 0; i < NRT; i++) { const ii = Math.max(0, Math.min(i - 1, NR - 1)), y = i === 0 ? ys[0] - 0.4 : i <= NR ? ys[i - 1] : yH + hemIn, sh = i <= NR ? 1 : 0.985;
+    for (let k = 0; k <= NA; k++) { const kk = k % NA, r = i === 0 ? Math.max(R[kk] - 2.5, rAt(ys[0], kk) - 0.8) : R[ii * NA + kk] * sh, v = i * (NA + 1) + k;
+      p.set(r * ca[kk], y, cz + r * sa[kk]); const q = p.clone().applyMatrix4(bi); P2[v * 3] = q.x; P2[v * 3 + 1] = q.y; P2[v * 3 + 2] = q.z;
+      UVs[v * 2] = k / NA * perim / 20; UVs[v * 2 + 1] = (yT - y) / 20;
+      const rq = Math.max(0, Math.min(1, (yC - y) / (LK.tr != null ? LK.tr : 8))), t = y >= yK ? Math.pow(Math.max(0, Math.min(1, (yC - y) / (yC - yK))), LK.tp || 0.45) * rq * rq * (3 - 2 * rq) * (yK > yH ? 1 : K.follow) : 1 - (1 - K.follow) * Math.min(1, (yK - y) / Math.max(1, yK - yH)), side = Math.max(0, Math.min(1, 0.5 + (r * ca[kk]) / ((LK.sd || 0.4) * Math.max(8, hip[kk])))), sm2 = side * side * (3 - 2 * side);
+      const cw = y < yK + 5 && cL !== undefined ? Math.min(1, (yK + 5 - y) / 20) * Math.max(0, -sa[kk]) * (LK.cw != null ? LK.cw : 0.7) : 0; // 膝蓋以下的後片也跟小腿（跑步往後踢時把裙子往後頂）
+      SI[v * 4] = VB; SW[v * 4] = 1; SI[v * 4 + 1] = SI[v * 4 + 2] = SI[v * 4 + 3] = 0; SW[v * 4 + 1] = SW[v * 4 + 2] = SW[v * 4 + 3] = 0; // 綁在虛擬骨頭上，形狀每格算
+      DB[v * 3] = p.x; DB[v * 3 + 1] = p.y; DB[v * 3 + 2] = p.z; DN[v * 3] = ca[kk]; DN[v * 3 + 2] = sa[kk]; DW[v * 4] = t; DW[v * 4 + 1] = sm2; DW[v * 4 + 2] = cw; DW[v * 4 + 3] = 1 - Math.abs(2 * sm2 - 1); CP[v] = 1;
+      if (wB && i <= 2 && !(jV && CL[ii * NA + kk])) { let bq = -1, bd = 1e9; for (let m = 0; m < wB.n; m++) { const dx = wB.b[m * 3] - p.x, dy = wB.b[m * 3 + 1] - p.y, dz = wB.b[m * 3 + 2] - p.z, d = dx * dx + dy * dy * 4 + dz * dz; if (d < bd) { bd = d; bq = m; } } // 腰帶照裡面上衣（腰）最近的頂點動：彎腰、跑步時腰帶跟上衣一起，不會開縫
+        if (bq >= 0) { const o = wB.v[bq]; let sum = 0; for (let c = 0; c < 4; c++) { const bi = wB.si[o * 4 + c], w = LK.wbt || !/Thigh|Calf|Foot|Toe/.test(B.names[bi]) ? wB.sw[o * 4 + c] : 0; SI[v * 4 + c] = bi; SW[v * 4 + c] = w; sum += w; } if (sum > 0.05) { for (let c = 0; c < 4; c++) SW[v * 4 + c] /= sum; } else { SI[v * 4] = iP; SW[v * 4] = 1; for (let c = 1; c < 4; c++) { SI[v * 4 + c] = 0; SW[v * 4 + c] = 0; } } CP[v] = 0; } }
+      if (JT && i <= NR && CL[ii * NA + kk] && !LK.noCL && !LK.noTri) { let bt = -1, bd = 1e9, b0 = 0, b1 = 0, b2 = 0; for (let t = 0; t < JN; t++) { if (JY[t * 2] > p.y + 5 || JY[t * 2 + 1] < p.y - 5) continue; const d = cpt(p.x, p.y, p.z, t); if (d < bd) { bd = d; bt = t; b0 = BC[0]; b1 = BC[1]; b2 = BC[2]; } }
+        if (bt >= 0 && bd < 36) { triW(bt, b0, b1, b2, SI, SW, v * 4); CP[v] = 0; } } // 外套蓋住的地方：照外套表面最近那一點的權重（三個頂點按比例混），跟外套一起動
+      if (jV && CP[v] && i <= NR && CL[ii * NA + kk] && !LK.noCL) { const b0 = Math.floor((y - yb0) / DY); let bq = -1, bd = 1e9; for (let bb = b0 - 5; bb <= b0 + 5; bb++) { if (bb < 0 || bb >= NB) continue; for (let dk = -4; dk <= 4; dk++) { const q = jV[bb * NA + (kk + dk + NA) % NA]; if (q === -1) continue; if (q >= 0) a1.fromArray(posA, q * 3); else a1.fromArray(pos, (-q - 2) * 3); a1.applyMatrix4(bm); const d = a1.distanceToSquared(p); if (d < bd) { bd = d; bq = q; } } } // 外套蓋住的高度：照最近、最外面那一層的頂點的權重動（跟外套一起動，不會穿出來）
+        if (bq !== -1) { const o = bq >= 0 ? wA.v[bq] : wA.pv[-bq - 2]; for (let c = 0; c < 4; c++) { SI[v * 4 + c] = wA.si[o * 4 + c]; SW[v * 4 + c] = wA.sw[o * 4 + c]; } CP[v] = 0; } }
+      if (JT && CP[v] && !LK.noAnc) { const LH = LK.ah || 12; let bt = -1, bd = 1e9, b0 = 0, b1 = 0, b2 = 0; for (let t = 0; t < JN; t++) { if (JY[t * 2] > p.y + LH || JY[t * 2 + 1] < p.y) continue; const d = cpt(p.x, p.y, p.z, t); if (d < bd) { bd = d; bt = t; b0 = BC[0]; b1 = BC[1]; b2 = BC[2]; } } // 只看上面的外套（下襬在這一點上面＝這一點剛從外套下面出來）；開襟前面旁邊的外套不算
+        if (bt >= 0 && bd < LH * LH) { const o9 = bt * 9, dy = JT[o9 + 1] * b0 + JT[o9 + 4] * b1 + JT[o9 + 7] * b2 - p.y; if (dy > 0.5 * Math.sqrt(Math.max(0, bd - dy * dy))) { const s1 = 1 - Math.sqrt(bd) / LH; AH[v] = s1 * s1 * (3 - 2 * s1); triW(bt, b0, b1, b2, AI, AW, v * 4); nAH++; } } }
+    } }
+  const idx = []; for (let i = 0; i < NRT - 1; i++) for (let k = 0; k < NA; k++) { const a = i * (NA + 1) + k, b2 = a + 1, c = a + NA + 1, d = c + 1; if (i === NR) idx.push(a, b2, c, b2, d, c); else idx.push(a, c, b2, b2, c, d); } // 法線朝外；最後一段是往內折的裙襬
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P2, 3)); g.setAttribute('uv', new THREE.BufferAttribute(UVs, 2)); g.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4)); g.setIndex(idx);
+  if (NP) { g = g.toNonIndexed(); g.computeVertexNormals(); } else { g.computeVertexNormals(); g = g.toNonIndexed(); } // 百褶要有稜角
+  g.userData.dyn = { idx: Uint32Array.from(idx), U: NRT * (NA + 1), NA, DB, DN, DW, CP, legs, pleat: !!NP, o: 0, AH: nAH ? AH : null, AI, AW, cz };
+  return g;
 }
 /* 頭：A 的臉＋C 的頭皮頭髮（同樣的 UV 排版，直接逐像素合成） */
 function faceTex(A, C, hairC, skinC, st) { // st＝路人用：每 st 格取一格（貼圖縮小），並另外輸出頭髮／皮膚遮罩
@@ -385,13 +657,18 @@ function xfm(R, B) { // R 的每根骨頭 → (B 同名骨頭的綁定位置) ×
   });
   return (LK.xf[key] = M);
 }
-function buildGeo(B, A, C) {
+function buildGeo(B, A, C, opt) {
+  opt = opt || {}; // opt：{ Lg 腿換成這個模型的, sk 裙子, cutY 上衣在這個高度以下剪掉（塞進裙子裡） }
   const of = (S, cls) => { const r = []; for (let t = 0; t < S.cls.length; t++) if (S.cls[t] === cls && (cls !== 0 || S.kind[S.triMat[t]] === 'body')) r.push(t); return r; };
   // [來源, 三角形, 材質（0 身體、1 臉、2 頭部貼圖的頭髮、3 半透明頭髮、4 睫毛、5 B 原本的胸口皮膚）, 貼合到誰的頭, 往內縮]
   // 換臉時：A 的胸口那片不要（會從 B 的衣服裡凸出來），改用 B 原本的胸口（往內縮一點，讓 A 的脖子蓋在上面）
   const aBib = A !== B ? new Set(A.cut) : null, aHead = of(A, 1).filter(t => !aBib || !aBib.has(t));
-  const parts = [[B, of(B, 0), 0], [A, aHead, 1], [A, of(A, 2), 1], [C, of(C, 3), 2, A], [C, of(C, 4), 3, A], [A, of(A, 5), 4]];
+  const Lg = opt.Lg && opt.Lg !== B ? opt.Lg : null, cutY = opt.cutY || 0; let bBody = of(B, 0);
+  const over = opt.sk && !cutY, skip = []; // over：外套、開襟衫、帽T 不剪，蓋在裙子外面（裙子照裡面的褲子量）
+  if (Lg || cutY) { const tc = triCat(B); bBody = bBody.filter(t => { const c = tc[t]; if (Lg && (c === 6 || ((c === 4 || c === 5) && legUV(B, t)))) return false; if (cutY && c >= 3 && triTop(B, t) && triY(B, t) < cutY) return false; return true; }); } // 腿（褲子、鞋子）換別人的；上衣下襬塞進裙子
+  const parts = [[B, bBody, 0], [A, aHead, 1], [A, of(A, 2), 1], [C, of(C, 3), 2, A], [C, of(C, 4), 3, A], [A, of(A, 5), 4]];
   if (A !== B) parts.push([B, B.bib, 5, null, 0.08]);
+  if (Lg) { const tc = triCat(Lg); parts.push([Lg, of(Lg, 0).filter(t => { const c = tc[t]; return c === 6 || ((c === 4 || c === 5) && legUV(Lg, t)); }), 6]); } // 別人的腿（光腿、短褲、牛仔褲…），骨架一樣
   const lists = parts.map(x => x[1]);
   const nt = lists.reduce((s, l) => s + l.length, 0), N = nt * 3;
   const pos = new Float32Array(N * 3), nrm = new Float32Array(N * 3), uv = new Float32Array(N * 2), si = new Uint16Array(N * 4), sw = new Float32Array(N * 4);
@@ -400,7 +677,7 @@ function buildGeo(B, A, C) {
   // B 自己的脖子、胸口表面（B 的網格座標）：A 的脖子根部要貼上去，接縫才不會有縫或凸出衣領
   const bn = B.neckPts || (B.neckPts = (() => { const a = B.mesh.geometry.attributes, P = a.position.array, out = [], seen = new Set(); for (let t = 0; t < B.cls.length; t++) { if (B.cls[t] !== 1) continue; for (let k = 0; k < 3; k++) { const v = t * 3 + k, key = Math.round(P[v * 3] * 4) + ',' + Math.round(P[v * 3 + 1] * 4) + ',' + Math.round(P[v * 3 + 2] * 4); if (seen.has(key)) continue; seen.add(key); out.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); } } return Float32Array.from(out); })());
   const snap = (x, y, z, o) => { let b1 = 1e18, b2 = 1e18, i1 = 0, i2 = 0; for (let i = 0; i < bn.length; i += 3) { const dx = bn[i] - x, dy = bn[i + 1] - y, dz = bn[i + 2] - z, d = dx * dx + dy * dy + dz * dz; if (d < b1) { b2 = b1; i2 = i1; b1 = d; i1 = i; } else if (d < b2) { b2 = d; i2 = i; } } for (let c = 0; c < 3; c++) o[c] = (bn[i1 + c] + bn[i2 + c]) / 2; };
-  const sp = [0, 0, 0];
+  const sp = [0, 0, 0], low = [];
   parts.forEach(([S, tris, mat, fitTo, push]) => {
     if (!tris.length) return;
     const start = o, a = S.mesh.geometry.attributes, P = a.position.array, Nn = a.normal.array, U = a.uv.array, SI = a.skinIndex.array, SW = a.skinWeight.array;
@@ -440,36 +717,54 @@ function buildGeo(B, A, C) {
       pos[o * 3] = acc.x; pos[o * 3 + 1] = acc.y; pos[o * 3 + 2] = acc.z; nrm[o * 3] = an.x; nrm[o * 3 + 1] = an.y; nrm[o * 3 + 2] = an.z;
       o++;
     }
-    if (o > start) geo.addGroup(start, o - start, mat);
+    if (o > start) { geo.addGroup(start, o - start, mat); if (mat === 0 || mat === 6) low.push([start, o, over && S === B && mat === 0 ? tris : null]); }
   });
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  let aP = pos, aN = nrm, aU = uv, aI = si, aW = sw;
+  if (opt.sk) { // 裙子：照下半身（身體、腿）的外形做，接在後面當第 7 個材質
+    const lp = [], la = over ? [] : null, lv = over ? [] : null, lpv = over ? [] : null, tc = over ? triCat(B) : null;
+    for (const [s0, s1, tl] of low) for (let v = s0; v < s1; v++) { if (tl && v % 3 === s0 % 3) { const t = tl[(v - s0) / 3]; if (tc[t] >= 3 && (!legUV(B, t) || triTop(B, t))) { for (let q = v; q < v + 3; q++) { la.push(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]); lv.push(q); } v += 2; continue; } } lp.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); if (lpv) lpv.push(v); }
+    const wb = [], wv = [], yT0 = (SKIRT[opt.sk.k] || SKIRT.mini).top; for (const [s0, s1] of low) for (let v = s0; v < s1; v++) { p.fromArray(pos, v * 3).applyMatrix4(B.bindM); if (Math.abs(p.y - yT0) < 4) { wb.push(p.x, p.y, p.z); wv.push(v); } }
+    const sg = skirtGeo(B, lp, lp.length / 3, opt.sk, la, lv ? { v: lv, pv: lpv, si, sw } : null, wv.length ? { b: wb, v: wv, n: wv.length, si, sw } : null), A2 = sg.attributes, n2 = A2.position.count, T = o + n2, cat = (X, Y, k) => { const r = new X.constructor(T * k); r.set(X.subarray(0, o * k)); r.set(Y, o * k); return r; };
+    if (cutY && !LK.noTuck) { const tcB = triCat(B), ty = yT0 + (LK.ty != null ? LK.ty : 2.5), czS = sg.userData.dyn.cz || 0, tk = LK.tk != null ? LK.tk : 2.5; for (let n = 0; n < bBody.length; n++) { const t = bBody[n]; if (tcB[t] < 3 || !triTop(B, t)) continue; for (let k = 0; k < 3; k++) { const v = n * 3 + k; p.fromArray(pos, v * 3).applyMatrix4(B.bindM); const f = Math.min(1, (ty - p.y) / 3); if (f <= 0) continue; const dx = -p.x, dz = czS - p.z, l = Math.hypot(dx, dz) || 1, d = tk * f; q.set(p.x + dx / l * d, p.y, p.z + dz / l * d).applyMatrix4(B.bindInv); pos[v * 3] = q.x; pos[v * 3 + 1] = q.y; pos[v * 3 + 2] = q.z; } } } // 上衣塞進裙子的那一截往內收（裙子照原本的上衣量好了；背後下襬的大三角形不會從裙頭露出來）
+    aP = cat(pos, A2.position.array, 3); aN = cat(nrm, A2.normal.array, 3); aU = cat(uv, A2.uv.array, 2); aI = cat(si, A2.skinIndex.array, 4); aW = cat(sw, A2.skinWeight.array, 4); geo.addGroup(o, n2, 7); geo.userData.dyn = Object.assign(sg.userData.dyn, { o }); sg.dispose();
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(aP, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(aN, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(aU, 2));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(aI, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(aW, 4));
   geo.computeBoundingSphere();
   return geo;
 }
 
 /* ---------- 組一個模型（同樣的組合會重複用） ---------- */
-LK.keyOf = rb => [rb.body, rb.face, rb.cut, rb.hair, rb.skin, rb.shirt, rb.pants].join('|') + (rb.shoe != null || rb.hat || rb.glass ? '|' + [rb.shoe, rb.hat, rb.hatC, rb.pom ? 1 : '', rb.glass].join('|') : '');
-LK.ready = rb => [rb.body, rb.face, rb.cut].every(n => info(n));
+LK.keyOf = rb => [rb.body, rb.face, rb.cut, rb.hair, rb.skin, rb.shirt, rb.pants].join('|') + (rb.shoe != null || rb.hat || rb.glass ? '|' + [rb.shoe, rb.hat, rb.hatC, rb.pom ? 1 : '', rb.glass].join('|') : '')
+  + (rb.legs || rb.sk || rb.tp || rb.bp || rb.tights != null ? '|' + JSON.stringify([rb.legs || 0, rb.sk || 0, rb.tp || 0, rb.bp || 0, rb.tights == null ? 0 : rb.tights, rb.tuck == null ? 0 : rb.tuck ? 1 : 2]) : ''); // 服飾店的衣服：腿、裙子、花樣、褲襪
+const SKLEG = { Female_Adult_03: 1, Female_Adult_09: 1 }, SKOVER = { Business_Female_01: 1, Female_Adult_09: 1, Female_Adult_12: 1 }; // SKOVER：上衣是外套類，不塞進裙子
+LK.tuckOf = rb => rb.tuck != null ? !!rb.tuck : !SKOVER[rb.body];
+// 窄管黑褲＋平底鞋：穿裙子時把褲子換成光腿或褲襪
+LK.legsOf = rb => rb.legs || (rb.sk && SKIRT[rb.sk.k] && !SKLEG[rb.body] ? 'Female_Adult_03' : null);
+LK.ready = rb => [rb.body, rb.face, rb.cut].concat(LK.legsOf(rb) ? [LK.legsOf(rb)] : []).every(n => info(n));
 LK.build = function (rb) {
   const key = LK.keyOf(rb); if (LK.cache.has(key)) { const e = LK.cache.get(key); LK.cache.delete(key); LK.cache.set(key, e); return e; } // 最近用過的放到最後
   const B = info(rb.body), A = info(rb.face), C = info(rb.cut); if (!B || !A || !C) return null;
+  const lgN = LK.legsOf(rb), Lg0 = lgN ? info(lgN) : null; if (lgN && !Lg0) return null; const Lg = Lg0 && Lg0 !== B ? Lg0 : null, sk = rb.sk && SKIRT[rb.sk.k] ? rb.sk : null;
   const t0 = performance.now(), nn = v => (v === undefined ? null : v);
   const hairC = nn(rb.hair), skinC = nn(rb.skin), HA = headStats(A), HB = headStats(B);
   const gain = skinC !== null ? rgb(skinC).map((t, k) => t / HB.skin.rgb[k]) : (A === B ? null : HA.skin.rgb.map((t, k) => t / HB.skin.rgb[k]));
   const made = [], P0 = LK.prof, tk = (k, t) => { const n = performance.now(); P0[k] = Math.round(n - t); return n; }; let tt = tk('stats', t0); const mk = t => { if (t && t.isCanvasTexture) made.push(t); return t; };
-  const tBody = mk(bodyTex(B, gain, nn(rb.shirt), nn(rb.pants), false, nn(rb.shoe))); tt = tk('body', tt); const tFace = mk(faceTex(A, C, hairC, skinC)); tt = tk('face', tt);
+  const tBody = mk(bodyTex(B, gain, nn(rb.shirt), nn(rb.pants), false, nn(rb.shoe), { tp: rb.tp || null, bp: Lg ? null : rb.bp || null, tights: Lg ? null : nn(rb.tights), bare: !Lg && !!sk, skc: sk ? sk.c : null })); tt = tk('body', tt);
+  let tLegs = null; if (Lg) { const HL = headStats(Lg), tgt = skinC !== null ? rgb(skinC) : HA.skin.rgb; tLegs = mk(bodyTex(Lg, tgt.map((t, k) => t / HL.skin.rgb[k]), null, nn(rb.pants), false, nn(rb.shoe), { bp: rb.bp || null, tights: nn(rb.tights), bare: !!sk, skc: sk ? sk.c : null })); } // 別人的腿：膚色跟臉一樣
+  const tSkirt = sk ? mk(skirtTex(sk)) : null; tt = tk('dress', tt); const tFace = mk(faceTex(A, C, hairC, skinC)); tt = tk('face', tt);
   const tHairH = C.cls.indexOf(3) >= 0 ? mk(hairTex(C, 'head', hairC)) : tFace, tHairO = C.img.op ? mk(hairTex(C, 'op', hairC)) : null; tt = tk('hair', tt);
   const lam = (map, op) => new THREE.MeshLambertMaterial(op ? { map, alphaTest: 0.45, side: THREE.DoubleSide } : { map });
   const tBib = A !== B ? mk(gainTex(B, gain || [1, 1, 1])) : tFace; // 跟身體的皮膚同一個增益，坦克背心、V 領露出來的地方才不會一塊一塊
-  const mats = [lam(tBody), lam(tFace), lam(tHairH), lam(tHairO || tHairH, true), lam(A.tex.op || tFace, true), lam(tBib)];
-  tt = tk('bib', tt); const geo = buildGeo(B, A, C); tt = tk('geo', tt);
+  const mats = [lam(tBody), lam(tFace), lam(tHairH), lam(tHairO || tHairH, true), lam(A.tex.op || tFace, true), lam(tBib), lam(tLegs || tBody), tSkirt ? new THREE.MeshLambertMaterial({ map: tSkirt, side: THREE.DoubleSide }) : lam(tBody)];
+  tt = tk('bib', tt); const geo = buildGeo(B, A, C, { Lg, sk, cutY: sk && LK.tuckOf(rb) ? SKIRT[sk.k].top - 1.5 : 0 }); tt = tk('geo', tt);
   const fbx = THREE.SkeletonUtils.clone(B.av.fbx); let sm = null; fbx.traverse(o => { if (o.isSkinnedMesh) sm = o; });
   sm.geometry = geo; sm.material = mats; sm.frustumCulled = false; sm.castShadow = true;
+  if (sk) skirtRig(B, fbx, sm, geo); // 裙子：每格照腿算形狀
   const acc = (rb.hat || rb.glass) ? LK.accGroup(A, C, { hat: rb.hat, hatC: rb.hatC, pom: rb.pom, glass: rb.glass }) : null; // 帽子、眼鏡：掛在頭骨頭上（複製人物時一起複製）
   if (acc) fbx.getObjectByName('Bip01_Head').add(acc);
   const name = 'LK:' + key, b = B.av;
-  const av = { name, fbx, sc: b.sc, flip: b.flip, ref: b.ref, female: b.female, headY: b.headY, rig: b.name, uses: [rb.body, rb.face, rb.cut], made, geo, mats, acc };
+  const av = { name, fbx, sc: b.sc, flip: b.flip, ref: b.ref, female: b.female, headY: b.headY, rig: b.name, uses: [rb.body, rb.face, rb.cut].concat(lgN ? [lgN] : []), made, geo, mats, acc };
   PP().avs[name] = av; PP().pool[name] = [];
   LK.cache.set(key, av); LK.ms = Math.round(performance.now() - t0);
   // 舊的組合太多就丟掉（正在用的不丟）

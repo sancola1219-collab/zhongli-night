@@ -496,14 +496,28 @@ window.SelfTest = function () {
     c = run(9); G.god = true; stepTo(); const minD = Math.min(...c.targets.map(n => U.dist(n.x, n.z, p.x, p.z))), king = c.king; for (const n of c.targets) n.state = 'idle';
     ok('第 10 關（打倒）：鱷魚王和 7 個拿長槍的手下散開在鐵皮倉庫區，阿德先給步槍和防彈衣', c.targets.length === 8 && minD > 2.5 && king.hp === 700 && p.armor === 100 && p.weapons.rifle, '最近的敵人 ' + minD.toFixed(1) + ' m');
     if (MS.active) MS.fail('reset', true); G.god = false; for (const d of QL) delete MS.done[d.id]; Object.assign(MS.done, d0); }
-  { fresh(); G.clock = 15; const sh = W.rooms.filter(r => r.type === 'clothes').sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; // 服飾店：擺設、試穿、購買、存進外觀
+  { fresh(); G.clock = 15; const sh = W.rooms.filter(r => r.type === 'clothes' && (!G.boutique || !G.boutique.forG || G.boutique.forG(r))).sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; // 服飾店：擺設、試穿、購買、存進外觀
     if (sh && G.boutique) { T.tp(sh.x, sh.z, 0); W.ensure(p.x, p.z); G.sim(0.3); if (!sh.fm) sh.furnish(); const v = sh.fm ? sh.fm.reduce((s, m) => s + m.geometry.attributes.position.count, 0) : 0;
       const look0 = p.look, slot = G.slot; G.slot = 0; p.money = 5000; G.roomMenu(sh); const opened = G.boutique.on; G.boutique.tab = 'b'; G.boutique.render();
       const its = document.querySelectorAll('#bqsel .bq-it'); if (its.length) its[its.length - 1].click(); const tried = p.look === look0 && !!G.boutique.sel; // 試穿不會改到存檔用的外觀
       const price = G.boutique.sel ? G.boutique.sel.price : 0; const b = document.querySelector('#bqsel .bq-buy'); if (b) b.click(); const rb = p.look.rb || {}, paid = p.money === 5000 - price && price > 0;
       G.boutique.close(); const closed = !G.boutique.on && !G.busy; G.slot = slot;
-      ok('服飾店：走進去有吊衣桿、模特兒、試衣間等擺設，試穿看得到、買了才穿上、扣錢、記在外觀和衣櫃裡', opened && tried && paid && closed && rb.body === G.boutique.sel.v && (p.look.ward || []).length > 0 && v > 20000, '擺設 ' + v + ' 個頂點，買了 ' + (G.boutique.sel ? G.boutique.sel.name : '?') + ' $' + price);
+      ok('服飾店：走進去有吊衣桿、模特兒、試衣間等擺設，試穿看得到、買了才穿上、扣錢、記在外觀和衣櫃裡', opened && tried && paid && closed && G.boutique.isOn(rb, G.boutique.sel) && (p.look.ward || []).length > 0 && v > 20000, '擺設 ' + v + ' 個頂點，買了 ' + (G.boutique.sel ? G.boutique.sel.name : '?') + ' $' + price);
       p.look = look0; E.relook(p.h, p.look); } else ok('服飾店：走進去、試穿、購買', false, '找不到服飾店'); }
+  { fresh(); G.clock = 15; T.tp(ST.x, ST.z, 0); W.ensure(p.x, p.z); G.sim(0.3); const BQ = G.boutique; // 服飾店很多間、每家至少 20 套、女裝多樣、裙子跟著腿動
+    if (BQ && BQ.cat) { const all = W.rooms.filter(r => r.type === 'clothes'), near = all.filter(r => U.dist(r.x, r.z, ST.x, ST.z) < 250), kinds = new Set(near.map(r => BQ.kindOf(r)));
+      let few = 0, nc = 0; const sig = new Set(), fi = new Map(); for (const r of all) for (const g of ['f', 'm']) { if (!BQ.forG(r, g)) continue; const c = BQ.cat(r, g); nc++; if (c.length < 20) few++; sig.add(g + c.map(i => i.name).join('|')); if (g === 'f') for (const i of c) fi.set(i.name, i); }
+      const fl = [...fi.values()], skK = new Set(fl.filter(i => i.rb && i.rb.sk).map(i => i.rb.sk.k)), pats = new Set(fl.map(i => i.rb && ((i.rb.tp && i.rb.tp.p) || (i.rb.sk && i.rb.sk.p))).filter(Boolean)), wsh = near.find(r => !BQ.forG(r, 'm')), noM = !!wsh && BQ.cat(wsh, 'm').length === 0;
+      ok('服飾店很多間：車站附近 ' + near.length + ' 間、' + kinds.size + ' 種店（女裝、洋裝、男裝、潮牌、西服、運動、平價），每家能穿的款式都至少 20 套、各家不一樣，女裝店不賣男裝', near.length >= 8 && kinds.size >= 5 && few === 0 && sig.size >= nc * 0.8 && noM, '全城 ' + all.length + ' 間、' + nc + ' 份型錄（' + sig.size + ' 種不同），少於 20 套的 ' + few + ' 份');
+      ok('女裝多樣：洋裝、短裙、中長裙、長裙、窄裙、百褶裙，碎花、點點、條紋、豹紋、牛仔、格子…', fl.length >= 60 && skK.size >= 5 && pats.size >= 6, fl.length + ' 套、裙子 ' + [...skK].join('/') + '、花樣 ' + pats.size + ' 種');
+      const it = fl.find(i => i.rb && i.rb.sk && i.rb.sk.k === 'maxi'); let res = '找不到長裙', good = false;
+      if (it) { const a = G.looks.build(Object.assign({ face: it.rb.body, cut: it.rb.body }, it.rb)); if (!a) res = '組不出來（模型還沒載完）'; else {
+        let m = null, bone = null; a.fbx.traverse(o => { if (o.isSkinnedMesh && o.geometry.userData.dyn) m = o; if (o.name === 'LK_Skirt') bone = o; }); const grp = m ? new Set(m.geometry.groups.map(g2 => g2.materialIndex)) : new Set();
+        const o = THREE.SkeletonUtils.clone(a.fbx), mx = new THREE.AnimationMixer(o); mx.clipAction(G.people.clips.run).play(); const D = m ? m.geometry.userData.dyn : null, P2 = m ? m.geometry.attributes.position.array : null, k0 = D ? (D.o + D.idx.length) * 3 - 30 : 0, snap = () => P2 ? Array.from(P2.subarray(k0, k0 + 30)) : [];
+        const n0 = G.looks.skirtN || 0; mx.update(0.1); o.updateMatrixWorld(true); const s1 = snap(); mx.update(0.25); o.updateMatrixWorld(true); const s2 = snap(); let mv = 0; for (let q = 0; q < s1.length; q++) mv = Math.max(mv, Math.abs(s1[q] - s2[q]));
+        good = !!bone && grp.has(7) && (G.looks.skirtN || 0) - n0 >= 2 && mv > 0.5; res = it.name + '：' + (bone ? '有' : '沒有') + '裙子骨頭、跑步時裙襬動了 ' + mv.toFixed(1) + ' 公分'; } }
+      ok('試穿長裙：裙子是另外做的布，跑步時跟著腿擺動（不是黏在腿上的褲管）', good, res); }
+    else ok('服飾店很多間', false, '沒有 boutique.js'); }
   fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
   // 17. 黑市（醫院旁）、新槍械、火箭爆炸、戰車、開山刀、警察升級裝備
   { const AR = G.arms, TK = G.tank, PO = G.police, guns = WORDER.filter(w => !WEAPONS[w].melee);

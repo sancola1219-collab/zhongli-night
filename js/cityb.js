@@ -1003,7 +1003,8 @@ function* buildTileGen(tx, tz, hold) {
       const lobby = !poi && tower && j === Math.floor(nU / 2) && uw >= 3.4;
       if (lobby) type = 'lobby';
       if (!type) { const r = hash(b.i * 13 + j, 7); type = busy ? (r < 0.08 ? 'closed' : r < 0.15 ? 'home' : GEN[Math.floor(hash(b.i, j + 40) * GEN.length)]) : (r < 0.3 ? 'home' : r < 0.4 ? 'closed' : GEN[Math.floor(hash(b.i, j + 40) * GEN.length)]); if (type === 'shop') sub = GEN_SUB[Math.floor(hash(b.i, j + 77) * GEN_SUB.length)]; }
-      const gname = type === 'eatery' ? GEN_EAT[Math.floor(hash(b.i, j + 5) * GEN_EAT.length)] : type === 'breakfast' ? GEN_BF[Math.floor(hash(b.i, j + 5) * GEN_BF.length)] : type === 'drinks' ? GEN_DR[Math.floor(hash(b.i, j + 5) * GEN_DR.length)] : type === 'shop' && sub ? SUBNAME[sub] : GENNAME[type];
+      if (!poi && G.boutique && G.boutique.unit) { const t2 = G.boutique.unit(type, b, j, busy); if (t2) { type = t2; sub = null; } } // 商圈（車站、SOGO、夜市、中原）多開幾間服飾店：boutique.js 決定
+      const gname = type === 'eatery' ? GEN_EAT[Math.floor(hash(b.i, j + 5) * GEN_EAT.length)] : type === 'breakfast' ? GEN_BF[Math.floor(hash(b.i, j + 5) * GEN_BF.length)] : type === 'drinks' ? GEN_DR[Math.floor(hash(b.i, j + 5) * GEN_DR.length)] : type === 'shop' && sub ? SUBNAME[sub] : type === 'clothes' && G.boutique && G.boutique.gname ? G.boutique.gname(b, j) : GENNAME[type]; /* 服飾店：女裝、男裝、潮牌…各有店名 */
       const name = poi ? poi.name : type === 'home' ? '民宅' : type === 'lobby' ? (b.n >= 0 ? W.name(b.n) : '大樓') + '大廳' : gname || '';
       if (type === 'closed' || uw < 2.8) { closedUnit(f, u0, u1, A, D, j); if (type !== 'home') W.shopStat.closed++; }
       else { room(f, u0, u1, A, D, type, name, b, !!poi, sub); if (type !== 'home' && type !== 'lobby') W.shopStat.room++; }
