@@ -10,7 +10,7 @@ const PAINT = [0xdfe3e6, 0x1c1c1e, 0x2b4c7e, 0x8b1e1e, 0x1abc9c, 0xf39c12, 0x8e4
 
 const P = G.player = {
   x: 0, z: 311, y: 0.12, vy: 0, yaw: Math.PI, speed: 0, hp: 100, armor: 0, money: 500, bank: 0,
-  weapons: { fist: true }, ammo: { pistol: 0, smg: 0, shotgun: 0 }, cur: 'fist', veh: null,
+  weapons: { fist: true }, ammo: Object.fromEntries(WORDER.filter(w => !WEAPONS[w].melee).map(w => [w, 0])), cur: 'fist', veh: null, // 每把槍自己的子彈（總數，含彈匣裡的）
   wanted: 0, heat: 0, evadeT: 0, seen: false, lastSeen: null, seenVeh: null, bustT: 0,
   atkCd: 0, atkT: 0, aimT: 0, intT: 0, phase: 0, dead: false, deadT: 0, deadKind: '',
   look: { shirt: 0x2b2f38, top: 'jacket', inner: 0xf2f2f2, pants: 0x2b3a55, skin: 0xe0ac69, hair: 0x141414, hairStyle: 'short', shoes: 'sneaker', shoe: 0xf0f0f0, hat: null },
@@ -101,8 +101,8 @@ function respawn() {
   P.dead = false; P.hp = 100; P.bustT = 0; P.vy = 0; P.atkT = 0;
   if (busted) {
     const a = W.spot('police'); P.x = a.x; P.z = a.z; P.armor = 0;
-    for (const w of ['knife', 'pistol', 'smg', 'shotgun']) delete P.weapons[w];
-    P.ammo.pistol = P.ammo.smg = P.ammo.shotgun = 0; G.setWeapon('fist');
+    for (const w of WORDER) if (w !== 'fist' && w !== 'bat') delete P.weapons[w];
+    for (const w of WORDER) if (!WEAPONS[w].melee) P.ammo[w] = 0; G.setWeapon('fist');
     const fine = Math.min(P.money, 300 + Math.floor(P.money * 0.1)); P.money -= fine;
     UI.sub('繳了 $' + fine + ' 保釋金，刀槍全部被沒收。', 5);
   } else {
@@ -155,24 +155,28 @@ function attack() {
     if (hit) { Sfx.punch(1); G.shake = Math.max(G.shake, 0.12); } else E.notice('swing', P.x, P.z, 5);
     return;
   }
-  if (P.ammo[P.cur] <= 0) { Sfx.click(); UI.sub('沒子彈了！（黑市可以補）', 1.5); P.atkCd = 0.4; return; }
-  P.ammo[P.cur]--; P.aimT = 1.3; Sfx.shot(P.cur, 1);
-  G.crime(P.wanted === 0 ? 1 : 0.2, P.x, P.z, { loud: true, kind: 'gun' });
-  E.panic(P.x, P.z, 34);
+  if ((P.ammo[P.cur] | 0) <= 0) { Sfx.click(); UI.sub('沒子彈了！（醫院旁的黑市可以補）', 1.5); P.atkCd = 0.4; return; }
+  if (G.arms && !G.arms.ready(P.cur)) { P.atkCd = 0.12; return; } // 彈匣空了：換彈匣中（guns.js）
+  P.ammo[P.cur]--; if (G.arms) G.arms.spent(P.cur); P.aimT = 1.3; Sfx.shot(wd.snd || P.cur, 1);
+  G.crime(P.wanted === 0 ? 1 : 0.2, P.x, P.z, { loud: !wd.quiet, kind: 'gun' }); // 滅音槍：只有附近的人聽得到
+  E.panic(P.x, P.z, wd.quiet ? 12 : wd.proj ? 45 : 34);
   camera.getWorldDirection(TMP);
   const o = camera.position, fpS = G.fpv && G.fpv.active(), mx = fpS ? o.x + TMP.x * 0.6 + Math.cos(cam.yaw) * -0.12 : P.x + fx * 0.6, my = fpS ? o.y + TMP.y * 0.6 - 0.12 : P.y + 1.35, mz = fpS ? o.z + TMP.z * 0.6 - Math.sin(cam.yaw) * -0.12 : P.z + fz * 0.6, n = wd.pellets || 1;
+  if (G.arms) G.arms.recoil(wd, fpS);
+  if (wd.proj && G.arms) { G.arms.launch(P.cur, mx, my, mz, TMP.x, TMP.y, TMP.z, o, 'player'); G.shake = Math.max(G.shake, 0.3); if (fpS) G.fpv.kick(); return; } // 火箭、榴彈：會飛的彈體
+  const bloom = G.arms ? G.arms.bloom(wd) : 1; // 連射越久越散
   for (let k = 0; k < n; k++) {
-    let dx = TMP.x + U.rand(-1, 1) * wd.spread, dy = TMP.y + U.rand(-1, 1) * wd.spread, dz = TMP.z + U.rand(-1, 1) * wd.spread;
+    let dx = TMP.x + U.rand(-1, 1) * wd.spread * bloom, dy = TMP.y + U.rand(-1, 1) * wd.spread * bloom, dz = TMP.z + U.rand(-1, 1) * wd.spread * bloom;
     const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     const h = E.fireRay(o.x, o.y, o.z, dx, dy, dz, wd.range, cam.cur * 0.9, null);
     const hx = o.x + dx * h.t, hy = o.y + dy * h.t, hz = o.z + dz * h.t;
     FX.tracer(mx, my, mz, hx, hy, hz);
     if (h.npc) E.hurtNPC(h.npc, wd.dmg * (h.head ? 2.5 : 1), 'player', 'gun', dx, dz);
     else if (h.veh) { E.damageVeh(h.veh, wd.dmg * 0.4, true); FX.part(hx, hy, hz, 'spark', 3, 3); }
-    else if (h.t < wd.range) FX.part(hx, hy, hz, 'spark', 2, 2);
+    else if (h.t < wd.range) { FX.part(hx, hy, hz, 'spark', 2, 2); if (G.arms) G.arms.impact(hx, hy, hz, wd); }
   }
-  FX.part(mx, my, mz, 'spark', 2, 1.5); G.shake = Math.max(G.shake, 0.14);
-  if (G.fpv && G.fpv.active()) { G.fpv.kick(); cam.pitch -= P.cur === 'shotgun' ? 0.06 : P.cur === 'smg' ? 0.012 : 0.025; }
+  FX.part(mx, my, mz, 'spark', 2, 1.5); G.shake = Math.max(G.shake, 0.08 + (wd.rec || 0.02) * 1.5);
+  if (G.fpv && G.fpv.active()) { G.fpv.kick(); cam.pitch -= wd.rec || 0.025; } // 第一人稱：每把槍後座力不同（第三人稱在 guns.js 的 kickP）
 }
 G.attack = attack;
 
@@ -244,8 +248,9 @@ const SHOPS = {
   hardware: () => ({ title: '阿土伯五金行', note: '阿土伯：少年欸，買回去不要亂來捏。', items: [
     { label: '球棒', price: 600, ok: () => !P.weapons.bat, why: '你已經有了。', fn: () => { P.weapons.bat = true; G.setWeapon('bat'); save(); } },
     { label: '西瓜刀', price: 1500, ok: () => !P.weapons.knife, why: '你已經有了。', fn: () => { P.weapons.knife = true; G.setWeapon('knife'); save(); } },
+    { label: '開山刀（被警察沒收了可以再買）', price: 1200, ok: () => !P.weapons.machete, why: '你已經有一把了。', fn: () => { P.weapons.machete = true; G.setWeapon('machete'); save(); } },
   ] }),
-  black: () => ({ title: '黑市阿龍', note: '阿龍：不問來源、不問用途。', items: [
+  black: () => ({ title: '黑市阿龍', note: () => '阿龍：不問來源、不問用途。我這裡只有基本款，要大傢伙去' + ((W.anchors.hospital && W.anchors.hospital.name) || '醫院') + '旁邊找老K。', items: [
     { label: '手槍（附 48 發）', price: 3500, ok: () => !P.weapons.pistol, why: '你已經有了，買子彈就好。', fn: () => buyGun('pistol', 48) },
     { label: '衝鋒槍（附 120 發）', price: 9000, ok: () => !P.weapons.smg, why: '你已經有了，買子彈就好。', fn: () => buyGun('smg', 120) },
     { label: '霰彈槍（附 24 發）', price: 7000, ok: () => !P.weapons.shotgun, why: '你已經有了，買子彈就好。', fn: () => buyGun('shotgun', 24) },
@@ -349,7 +354,7 @@ function openShop(s) {
 G.openShop = openShop;
 const TAXI = []; // 計程車目的地：真實地點（W.setupAnchors 之後才知道座標）
 function taxiList() {
-  if (!TAXI.length) for (const id of ['station', 'market', 'market2', 'hospital', 'temple', 'sogo', 'cycu', 'ncu', 'garage', 'river', 'gas', 'police', 'park']) { const a = W.anchors[id]; if (!a) continue; const sp = W.spot(id); TAXI.push([a.label || a.name, sp.x, sp.z]); }
+  if (!TAXI.length) for (const id of ['station', 'market', 'market2', 'hospital', 'temple', 'sogo', 'cycu', 'ncu', 'garage', 'river', 'gas', 'police', 'park', 'camp']) { const a = W.anchors[id]; if (!a) continue; const sp = W.spot(id); TAXI.push([a.label || a.name, sp.x, sp.z]); }
   return TAXI;
 }
 function callTaxi() {
@@ -568,6 +573,7 @@ function updateDriving(dt, busy) {
     }
     if (Input.hit('KeyF')) { G.exitVehicle(false); UI.prompt(''); return; }
   }
+  if (v.spec.turret && G.tank) prompt = G.tank.drive(v, dt, busy, prompt); // 戰車：砲塔跟著鏡頭轉、左鍵開砲（tank.js）
   UI.prompt(G.busy ? '' : prompt);
   Sfx.engine(true, Math.abs(v.speed) / v.spec.max, v.type === 'scooter');
   if (v.fuel <= 0 && !v.noFuelMsg) { v.noFuelMsg = true; UI.sub('沒油了！去加油站，或換一台車。', 3); }
@@ -587,9 +593,8 @@ function updatePlayer(dt) {
   G.life.update(dt);
   const busy = G.busy;
   if (!busy) {
-    for (let i = 0; i < WORDER.length; i++) if (Input.hit('Digit' + (i + 1))) { if (!G.setWeapon(WORDER[i])) UI.sub('你還沒有' + WEAPONS[WORDER[i]].name + '。', 1.2); }
-    if (Input.wheel) cycleWeapon(Input.wheel > 0 ? 1 : -1);
-    if (Input.hit('KeyQ')) cycleWeapon(1);
+    if (G.arms) G.arms.keys(); // 換武器：數字鍵 1～8 選分類（同一個鍵再按換下一把）、9 換回上一把、滾輪／Q 輪換、R 換彈匣（guns.js）
+    else { for (let i = 0; i < 9 && i < WORDER.length; i++) if (Input.hit('Digit' + (i + 1))) G.setWeapon(WORDER[i]); if (Input.wheel) cycleWeapon(Input.wheel > 0 ? 1 : -1); if (Input.hit('KeyQ')) cycleWeapon(1); }
     if (Input.hit('KeyM')) UI.toggleMap();
     if (Input.hit('KeyV') && G.fpv) G.fpv.toggle();
     if (Input.hit('KeyZ') && !P.veh) G.life.trySleep();
@@ -632,9 +637,10 @@ function syncPlayer(dt) {
 /* ---------- 鏡頭 ---------- */
 function updateCamera(dt) {
   const ax = (K('ArrowLeft') ? 1 : 0) - (K('ArrowRight') ? 1 : 0), ay = (K('ArrowDown') ? 1 : 0) - (K('ArrowUp') ? 1 : 0);
-  const fp = G.fpv && G.fpv.active(), aimFp = fp && Input.mb[2] && !WEAPONS[P.cur].melee;
-  cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * (aimFp ? 0.6 : 1);
-  cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * (aimFp ? 0.6 : 1), fp ? -1.3 : -0.3, fp ? 1.3 : 1.25);
+  const fp = (G.fpv && G.fpv.active()) || (G.arms && G.arms.scoped()), aimFp = fp && Input.mb[2] && !WEAPONS[P.cur].melee; // 狙擊鏡：第三人稱瞄準時也換成鏡內視角
+  const sens = aimFp ? 0.6 * ((G.arms && G.arms.adsFov()) || 42) / 42 : 1; // 放大越多，轉得越慢
+  cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * sens;
+  cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * sens, fp ? -1.3 : -0.3, fp ? 1.3 : 1.25);
   if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
   if (G.boutique && G.boutique.cam(camera, dt)) return; // 服飾店試穿：鏡頭對著人（boutique.js）
   if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
@@ -643,7 +649,7 @@ function updateCamera(dt) {
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), ex = P.x + Math.sin(cam.yaw) * 0.12, ez = P.z + Math.cos(cam.yaw) * 0.12, ey = P.y + eh + bob;
     let sh = 0; if (G.shake > 0) sh = (Math.random() - 0.5) * G.shake * 0.25;
     camera.position.set(ex + sh, ey + sh, ez); camera.lookAt(ex + Math.sin(cam.yaw) * cp, ey - sp, ez + Math.cos(cam.yaw) * cp);
-    const fov = aimFp ? 42 : 72; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = U.lerp(camera.fov, fov, Math.min(1, dt * 12)); camera.updateProjectionMatrix(); }
+    const fov = aimFp ? (G.arms && G.arms.adsFov()) || 42 : 72; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = U.lerp(camera.fov, fov, Math.min(1, dt * 12)); camera.updateProjectionMatrix(); }
     cam.cur = 0.3; cam.dist = 0.3; return;
   }
   if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
@@ -651,7 +657,7 @@ function updateCamera(dt) {
   const v = P.veh; let td, tx = P.x, ty, tz = P.z;
   if (v) {
     td = v.spec.cam ? v.spec.cam + (v.trl ? 6 : 0) : v.type === 'scooter' ? 6.5 : 9; ty = P.y + (v.spec.camY || 1.7); // 大車：鏡頭拉遠拉高（聯結車要看得到拖車）
-    if (cam.idle > 1.2 && Math.abs(v.speed) > 2) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); }
+    if (cam.idle > 1.2 && Math.abs(v.speed) > 2 && !v.spec.turret) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); } // 戰車：鏡頭不自動轉回車頭（砲塔跟著鏡頭）
   } else {
     const gun = !WEAPONS[P.cur].melee; td = gun && Input.mb[2] ? 3 : P.room ? 2.7 : 5; ty = P.y + 1.65 - (P.eyeDrop || 0) * 0.8;
     if (gun) { tx -= Math.cos(cam.yaw) * 0.55; tz += Math.sin(cam.yaw) * 0.55; }
@@ -664,6 +670,7 @@ function updateCamera(dt) {
   let cx = tx + dx * d, cy = Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
   if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }
   camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz);
+  if (G.arms && G.arms.kickP > 1e-4) camera.rotateX(G.arms.kickP); // 第三人稱的後座力：準心往上跳，再慢慢回來
 }
 
 /* ---------- 日夜與天氣 ---------- */
@@ -724,7 +731,7 @@ G.placeAt = placeAt;
 /* 開新遊戲：在中壢車站前站出發 */
 G.newGame = function (c, name, slot) {
   G.slot = slot; P.pname = name || c.name; applyChar(c);
-  P.money = c.money; P.bank = 0; P.hp = 100; P.armor = c.armor || 0; P.weapons = { fist: true }; for (const k in P.ammo) P.ammo[k] = 0;
+  P.money = c.money; P.bank = 0; P.hp = 100; P.armor = c.armor || 0; P.weapons = { fist: true }; for (const k of WORDER) if (!WEAPONS[k].melee) P.ammo[k] = 0;
   for (const w of (c.weapons || [])) P.weapons[w] = true;
   P.items = Object.assign({ paper: 0, umb: false }, c.items || {}); P.food = 80; P.energy = 90; P.clean = 90; P.rentUntil = 0; P.luckDay = -1;
   MS.done = {}; G.clock = c.clock || 9;
@@ -739,7 +746,7 @@ G.loadSlot = function (slot) {
   if (s.look) { P.look = s.look; E.relook(P.h, P.look); }
   P.money = s.money | 0; P.bank = s.bank | 0; P.weapons = { fist: true };
   for (const w of WORDER) if (s.weapons && s.weapons[w]) P.weapons[w] = true;
-  for (const k in P.ammo) P.ammo[k] = (s.ammo && s.ammo[k]) | 0;
+  for (const k of WORDER) if (!WEAPONS[k].melee) P.ammo[k] = (s.ammo && s.ammo[k]) | 0;
   MS.done = s.done || {};
   if (typeof s.clock === 'number') G.clock = s.clock;
   if (typeof s.day === 'number') { G.day = s.day; G.date0 = s.date0 || G.date0; }

@@ -192,7 +192,31 @@ const FORTUNE = [
   ['上上籤', '時來運轉，貴人在旁。做事順利，財運亨通。'], ['上籤', '雲開見月，守得雲開。凡事耐心，終有好消息。'], ['中籤', '平平順順，不宜冒進。小心開車，多做好事。'],
   ['中籤', '有得有失，量力而為。錢財守住，不要借人。'], ['下籤', '時運未到，宜靜不宜動。最近少惹事，遠離是非。'], ['上籤', '春風得意，喜事臨門。出門在外，自有人相助。'],
 ];
+/* 醫院旁邊的黑市（blackmkt.js 把店面改裝成「老K 地下槍店」）：分類 → 每一把槍（沒有就買槍、有了就買子彈） */
+const GUN_DESC = { pistol: '標準 9mm，準、便宜', mpistol: '可以全自動連發，近距離掃射', revolver: '六發轉輪，一槍很痛', hpistol: '.50 大口徑，後座力超大', smg: '射速快、好控制', micro: '射速最快，但比較不準', pdw: '有滅音管，開槍不容易被聽到',
+  shotgun: '泵動式，近距離一槍倒', dbarrel: '雙管連發兩槍，最猛的霰彈槍', ashotgun: '半自動 8 發彈匣，連續轟', rifle: '全自動、射程遠、30 發彈匣', sniper: '狙擊鏡放大，一槍 140', lmg: '100 發彈鏈，壓制火力', rpg: '火箭彈會飛、爆炸、炸翻車子', gl: '六發榴彈，拋物線、範圍爆炸' };
+function blackMenu(s) {
+  const p = P(), A = G.arms, title = (s && s.name) || '老K 地下槍店';
+  const done = () => { if (G.save) G.save(); };
+  const buy = id => { const w = WEAPONS[id]; p.weapons[id] = true; p.ammo[id] = (p.ammo[id] | 0) + w.apack; if (A) { delete A.mag[id]; A.equip(id); } else G.setWeapon(id); Sfx.pickup(); UI.sub('買了' + w.name + '（附 ' + w.apack + ' 發' + w.ammo + '）。老K：「拿去，別說是我這裡出的。」', 3); done(); };
+  const ammo = (id, quiet) => { const w = WEAPONS[id]; p.ammo[id] = (p.ammo[id] | 0) + w.apack; if (!quiet) { Sfx.pickup(); UI.sub(w.name + ' +' + w.apack + ' 發（' + w.ammo + '）', 1.8); done(); } };
+  const item = id => { const w = WEAPONS[id]; return p.weapons[id] ? { label: w.name + '　子彈 ×' + w.apack + '（' + w.ammo + '，身上 ' + (p.ammo[id] | 0) + ' 發）', price: w.aprice, fn: () => ammo(id) } : { label: w.name + '（' + GUN_DESC[id] + '；附 ' + w.apack + ' 發）', price: w.price, fn: () => buy(id) }; };
+  const back = { label: '← 回上一頁', fn: () => UI.menu(blackMenu(s)) };
+  const cat = (name, ids, note) => ({ label: name + '（' + ids.map(i => WEAPONS[i].name).join('、') + '）', fn: () => UI.menu({ title: title + '・' + name, note, items: () => ids.map(item).concat([back]) }) });
+  const owned = () => WORDER.filter(w => p.weapons[w] && !WEAPONS[w].melee), all = () => owned().reduce((a, w) => a + WEAPONS[w].aprice, 0);
+  return { title, note: '老K：不問來源、不問用途。現金交易，看完不要到處亂講。', items: () => [
+    cat('手槍', ['pistol', 'mpistol', 'revolver', 'hpistol'], '老K：小傢伙好藏，出門帶一把比較安心。'),
+    cat('衝鋒槍', ['smg', 'micro', 'pdw'], '老K：巷子裡近距離，這種最好用。滅音的那把比較貴，但開槍沒什麼人聽得到。'),
+    cat('霰彈槍', ['shotgun', 'dbarrel', 'ashotgun'], '老K：近距離一槍解決，遠了就不準。'),
+    cat('步槍、狙擊槍', ['rifle', 'sniper'], '老K：狙擊槍按右鍵用瞄準鏡，滾輪換槍、R 換彈匣。'),
+    cat('機槍、重武器', ['lmg', 'rpg', 'gl'], '老K：這些是戰爭用的東西……炸了東西條子一定來，自己看著辦。'),
+    { label: '把身上每一把槍都補一盒子彈', price: all(), ok: () => owned().length > 0, why: '你身上一把槍都沒有。', fn: () => { for (const w of owned()) ammo(w, true); Sfx.pickup(); UI.sub('每把槍都補了一盒子彈。', 2); done(); } },
+    { label: '防彈衣', price: 2500, ok: () => p.armor < 100, why: '你身上的防彈衣還是新的。', fn: () => { p.armor = 100; Sfx.pickup(); done(); } },
+    { label: '問老K：最近有什麼門路？', fn: () => UI.sub('老K：' + U.pick(['聽說' + ((G.world.anchors.camp && G.world.anchors.camp.name) || '營區') + '裡停了一台戰車，鑰匙就插在上面……我什麼都沒說喔。', '火箭筒打車子，一發就翻。別在我店門口試。', '狙擊槍按右鍵用瞄準鏡，放大很多倍，遠的也打得到。', '條子追你的時候，換衣服、烤漆都比躲起來有用。']), 5) },
+  ] };
+}
 L.menus = {
+  black: blackMenu,
   hotel: (s) => ({ title: (s && s.name) || '旅館', note: '櫃台：休息還是住宿？熱水澡二十四小時都有。', items: [
     { label: '休息 3 小時（含洗澡）', price: 350, close: true, ok: () => P().wanted === 0, why: '櫃台：你是不是被通緝了？我們不敢讓你住。', fn: () => { if (!L.sleep('hotel', 3)) P().money += 350; } },
     { label: '住宿到早上 8 點（含洗澡、自動存檔）', price: 900, close: true, ok: () => P().wanted === 0, why: '櫃台：你是不是被通緝了？我們不敢讓你住。', fn: () => { if (!L.sleep('hotel', Math.max(3, L.hoursUntil(8)))) P().money += 900; } },

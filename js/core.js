@@ -19,16 +19,32 @@ const U = {
   angLerp(a, b, t) { return a + U.angDiff(a, b) * U.clamp(t, 0, 1); },
 };
 
-/* 武器表 */
+/* 武器表
+   cat 分類（數字鍵 1～8 選分類）；mag 彈匣、rl 換彈秒數、rec 後座力（鏡頭上抬）、kz 第一人稱後座、snd 槍聲、ammo 彈藥種類、price/apack/aprice 黑市價格與一盒子彈；
+   quiet 滅音（目擊範圍小）、scope 狙擊鏡、proj 會飛的彈體（rocket 火箭、grenade 榴彈）、blastR/blastD 爆炸半徑與中心傷害；long 雙手長槍、heavy 扛在肩上。槍的模型、彈道、爆炸在 guns.js */
 const WEAPONS = {
-  fist:    { name: '拳頭',   melee: true, dmg: 12, range: 1.8, cd: 0.36 },
-  bat:     { name: '球棒',   melee: true, dmg: 34, range: 2.4, cd: 0.55, cleave: 2 },
-  knife:   { name: '西瓜刀', melee: true, dmg: 52, range: 2.1, cd: 0.45 },
-  pistol:  { name: '手槍',   dmg: 34, cd: 0.26, range: 140, spread: 0.008 },
-  smg:     { name: '衝鋒槍', dmg: 17, cd: 0.085, range: 110, spread: 0.028, auto: true },
-  shotgun: { name: '霰彈槍', dmg: 14, cd: 0.85, range: 45, spread: 0.07, pellets: 8 },
+  fist:     { name: '拳頭',       cat: 1, melee: true, dmg: 12, range: 1.8, cd: 0.36 },
+  bat:      { name: '球棒',       cat: 1, melee: true, dmg: 34, range: 2.4, cd: 0.55, cleave: 2 },
+  knife:    { name: '西瓜刀',     cat: 1, melee: true, dmg: 52, range: 2.1, cd: 0.45 },
+  machete:  { name: '開山刀',     cat: 1, melee: true, dmg: 46, range: 2.35, cd: 0.5, cleave: 2, chop: true }, // 每個角色開局都有一把
+  pistol:   { name: '手槍',       cat: 2, dmg: 34, cd: 0.26, range: 140, spread: 0.008, mag: 15, rl: 1.3, rec: 0.025, kz: 1, snd: 'pistol', ammo: '9mm 手槍彈', price: 3500, apack: 48, aprice: 500 },
+  mpistol:  { name: '衝鋒手槍',   cat: 2, dmg: 15, cd: 0.06, range: 70, spread: 0.045, auto: true, mag: 20, rl: 1.4, rec: 0.014, kz: 0.55, snd: 'mpistol', ammo: '.380 ACP 彈', price: 4800, apack: 80, aprice: 650 },
+  revolver: { name: '左輪手槍',   cat: 2, dmg: 58, cd: 0.55, range: 150, spread: 0.006, mag: 6, rl: 2.4, rec: 0.06, kz: 1.5, snd: 'revolver', ammo: '.357 麥格農彈', price: 5500, apack: 36, aprice: 750 },
+  hpistol:  { name: '重型手槍',   cat: 2, dmg: 75, cd: 0.45, range: 170, spread: 0.01, mag: 7, rl: 1.8, rec: 0.085, kz: 1.8, snd: 'hpistol', ammo: '.50 AE 彈', price: 8500, apack: 28, aprice: 1100 },
+  smg:      { name: '衝鋒槍',     cat: 3, dmg: 17, cd: 0.085, range: 110, spread: 0.028, auto: true, mag: 30, rl: 1.8, rec: 0.012, kz: 0.6, snd: 'smg', ammo: '10mm 衝鋒槍彈', price: 9000, apack: 120, aprice: 1200, long: true },
+  micro:    { name: '微型衝鋒槍', cat: 3, dmg: 14, cd: 0.055, range: 80, spread: 0.04, auto: true, mag: 32, rl: 1.6, rec: 0.01, kz: 0.5, snd: 'micro', ammo: '.45 ACP 彈', price: 7500, apack: 128, aprice: 1100 },
+  pdw:      { name: '滅音衝鋒槍', cat: 3, dmg: 20, cd: 0.075, range: 120, spread: 0.02, auto: true, mag: 30, rl: 2.0, rec: 0.009, kz: 0.45, snd: 'pdw', quiet: true, ammo: '.300 亞音速彈', price: 13500, apack: 120, aprice: 1700, long: true },
+  shotgun:  { name: '霰彈槍',     cat: 4, dmg: 14, cd: 0.85, range: 45, spread: 0.07, pellets: 8, mag: 6, rl: 2.6, rec: 0.06, kz: 1.6, snd: 'shotgun', ammo: '12 號 00 鹿彈', price: 7000, apack: 24, aprice: 900, long: true },
+  dbarrel:  { name: '雙管霰彈槍', cat: 4, dmg: 18, cd: 0.32, range: 38, spread: 0.085, pellets: 10, mag: 2, rl: 2.2, rec: 0.11, kz: 2.2, snd: 'dbarrel', ammo: '10 號霰彈', price: 6200, apack: 20, aprice: 700, long: true },
+  ashotgun: { name: '半自動霰彈槍', cat: 4, dmg: 12, cd: 0.28, range: 50, spread: 0.065, pellets: 8, mag: 8, rl: 2.6, rec: 0.05, kz: 1.3, snd: 'ashotgun', ammo: '20 號霰彈', price: 16000, apack: 40, aprice: 1400, long: true },
+  rifle:    { name: '突擊步槍',   cat: 5, dmg: 30, cd: 0.1, range: 200, spread: 0.012, auto: true, mag: 30, rl: 2.2, rec: 0.018, kz: 0.8, snd: 'rifle', ammo: '5.56mm 步槍彈', price: 19500, apack: 120, aprice: 1900, long: true },
+  sniper:   { name: '狙擊槍',     cat: 6, dmg: 140, cd: 1.25, range: 450, spread: 0.0008, mag: 5, rl: 3.0, rec: 0.12, kz: 2.2, snd: 'sniper', scope: 9, ammo: '.338 狙擊彈', price: 28000, apack: 20, aprice: 2600, long: true },
+  lmg:      { name: '輕機槍',     cat: 7, dmg: 26, cd: 0.075, range: 220, spread: 0.03, auto: true, mag: 100, rl: 4.5, rec: 0.02, kz: 0.7, snd: 'lmg', ammo: '7.62mm 彈鏈', price: 36000, apack: 200, aprice: 3800, long: true, heavy: true },
+  rpg:      { name: '火箭筒',     cat: 8, dmg: 260, cd: 0.8, range: 400, spread: 0.004, mag: 1, rl: 2.8, rec: 0.08, kz: 2, snd: 'rpg', proj: 'rocket', vel: 62, blastR: 7.5, blastD: 260, ammo: '火箭彈', price: 52000, apack: 3, aprice: 7500, long: true, heavy: true },
+  gl:       { name: '榴彈發射器', cat: 8, dmg: 170, cd: 0.6, range: 300, spread: 0.006, mag: 6, rl: 3.5, rec: 0.05, kz: 1.6, snd: 'gl', proj: 'grenade', vel: 34, blastR: 5.5, blastD: 170, ammo: '40mm 榴彈', price: 42000, apack: 12, aprice: 5200, long: true },
 };
-const WORDER = ['fist', 'bat', 'knife', 'pistol', 'smg', 'shotgun'];
+const WORDER = ['fist', 'bat', 'knife', 'machete', 'pistol', 'mpistol', 'revolver', 'hpistol', 'smg', 'micro', 'pdw', 'shotgun', 'dbarrel', 'ashotgun', 'rifle', 'sniper', 'lmg', 'rpg', 'gl'];
+const WCAT = ['', '近戰', '手槍', '衝鋒槍', '霰彈槍', '步槍', '狙擊槍', '機槍', '重武器']; // 數字鍵 1～8 的分類名稱
 
 /* 幾何合批：把大量幾何合成一個 Mesh（降低 draw call），並提供圓柱、橢球、管子、曲面等平滑外形 */
 const TAU = Math.PI * 2;
