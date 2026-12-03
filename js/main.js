@@ -459,12 +459,14 @@ function vaultTarget(gy) {
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw); let top = 0, dW = 0;
   for (let d = 0.35; d <= 1.05; d += 0.1) { const h = W.obstacleH(P.x + fx * d, P.z + fz * d, 0.12); if (h > top) { top = h; dW = d; } if (top > 0 && d > dW + 0.25) break; }
   if (top >= 99 && G.swim) return G.swim.vaultInto(gy, fx, fz); // 前面是水（河岸欄杆、橋、埤塘圍籬）：翻過去跳進水裡（swim.js）
-  if (top < 0.5 || top > 2.45) return null;
+  if (top < 0.5 || top > 3.0) return null;
+  if (top > 2.45) { let ts = 0; for (let d = 0.35; d <= 1.05; d += 0.1) ts = Math.max(ts, W.obstacleH(P.x + fx * d, P.z + fz * d, 0.12, true)); if (ts < top - 0.01) return null; } // 高的只能爬實心的牆（不爬路燈、樹）
+  const kind = top <= 1.3 ? 1 : top <= 2.45 ? 2 : 3, wx = P.x + fx * dW, wz = P.z + fz * dW; // 1 單手側翻、2 雙手撐上去、3 跳起來抓牆頭爬上去
   for (let d = dW + 0.75; d <= dW + 2.4; d += 0.15) {
     const x = P.x + fx * d, z = P.z + fz * d;
     if (W.obstacleH(x, z, 0.42) > 0) continue;
     const y1 = W.groundY(x, z); if (Math.abs(y1 - gy) > 1.2) continue;
-    return { sx: P.x, sz: P.z, ex: x, ez: z, y0: P.y, top: gy + top, y1, t: 0, dur: 0.5 + top * 0.2, h: top };
+    return { sx: P.x, sz: P.z, ex: x, ez: z, wx, wz, y0: P.y, top: gy + top, y1, t: 0, dur: kind === 1 ? 0.6 : kind === 2 ? 0.8 + top * 0.15 : 2.4, h: top, kind };
   }
   return null;
 }
@@ -488,9 +490,15 @@ function updateFoot(dt, busy) {
   // 翻牆中：跑上前、手撐牆頭把身體撐過去，再落到另一邊
   if (P.vault) {
     const c = P.vault; c.t = Math.min(1, c.t + dt / c.dur); const u = c.t, sm = (a, b) => { const x = U.clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-    const fw = sm(0.08, 0.92), apex = c.top + 0.12;
+    if (c.kind === 3) { // 高牆：先靠到牆邊，跳起來雙手抓牆頭、掛著，引體向上，一腳跨上牆頭，再往另一邊跳下
+      const dx = c.wx - c.sx, dz = c.wz - c.sz, dl = Math.hypot(dx, dz) || 1, ux = dx / dl, uz = dz / dl, hx = c.wx - ux * 0.38, hz = c.wz - uz * 0.38, a1 = sm(0, 0.16), a2 = sm(0.6, 0.76), a3 = sm(0.8, 1);
+      const bx = U.lerp(U.lerp(c.sx, hx, a1), c.wx, a2), bz = U.lerp(U.lerp(c.sz, hz, a1), c.wz, a2); P.x = U.lerp(bx, c.ex, a3); P.z = U.lerp(bz, c.ez, a3);
+      const hang = c.top - 1.95; P.y = u < 0.16 ? U.lerp(c.y0, hang, Math.sin(u / 0.16 * Math.PI / 2)) : u < 0.42 ? hang + Math.sin(u * 40) * 0.03 : u < 0.6 ? U.lerp(hang, c.top - 0.95, sm(0.42, 0.6)) : u < 0.8 ? U.lerp(c.top - 0.95, c.top + 0.02, sm(0.6, 0.78)) : U.lerp(c.top + 0.02, c.y1, Math.pow(sm(0.8, 1), 1.7));
+    } else {
+    const fw = sm(0.08, 0.92), apex = c.top + (c.kind === 1 ? 0.2 : 0.12);
     P.x = U.lerp(c.sx, c.ex, fw); P.z = U.lerp(c.sz, c.ez, fw);
     P.y = u < 0.55 ? U.lerp(c.y0, apex, Math.sin(Math.min(1, u / 0.55) * Math.PI / 2)) : U.lerp(apex, c.y1, Math.pow((u - 0.55) / 0.45, 1.6));
+    }
     P.vy = 0; P.speed = 0; P.yaw = U.angLerp(P.yaw, Math.atan2(c.ex - c.sx, c.ez - c.sz), 10 * dt);
     if (c.t >= 1) { P.vault = null; P.y = c.y1; P.landT = 0.32; P.jumpT = undefined; }
     return;
@@ -632,7 +640,7 @@ function syncPlayer(dt) {
   P.phase += dt * P.speed * (P.crouch ? 3.4 : 2.3);
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
+  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
   if (P.act === 'lie') { const k = Math.min(1, (P.actT || 0) / 0.6); g.rotation.order = 'YXZ'; g.rotation.set(-1.52 * k, P.yaw, 0); g.position.set(P.x, P.y + 0.13 * k, P.z); }
   else { g.rotation.order = 'XYZ'; g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z); }
 }

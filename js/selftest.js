@@ -462,6 +462,15 @@ window.SelfTest = function () {
       for (const sd of [1, -1]) { const sx = mx + nx * sd * 0.75, sz = mz + nz * sd * 0.75; if (W.blocked(sx, sz, 0.4)) continue; const yw = Math.atan2(-nx * sd, -nz * sd); T.tp(sx, sz, yw); p.yaw = yw; G.cam.yaw = yw; G.sim(0.1); T.tap('Space'); const v0 = !!p.vault; G.sim(1.4); if (v0) { res = { side: ((p.x - mx) * nx + (p.z - mz) * nz) * sd, y: p.y - W.groundY(p.x, p.z), stuck: W.blocked(p.x, p.z, 0.38) }; break; } }
       if (res) break; }
     ok('面對矮牆（1.6 m 圍牆）按跳會翻過去，落在牆的另一邊', !!res && res.side < -0.3 && Math.abs(res.y) < 0.05 && !res.stuck, res ? '翻過去後在另一邊 ' + (-res.side).toFixed(2) + ' m' : '附近 ' + walls.length + ' 段圍牆都翻不過去'); }
+  { fresh(); G.clock = 13; const over = (cx, cz, h) => { const walls = []; W.eachPoly(cx - 260, cz - 260, cx + 260, cz + 260, (poly, hh, o) => { if (o && o.p && Math.abs(hh - h) < 0.01 && poly.length === 8) walls.push(poly); });
+      for (const w of walls.slice(0, 60)) { const ax = (w[0] + w[6]) / 2, az = (w[1] + w[7]) / 2, bx = (w[2] + w[4]) / 2, bz = (w[3] + w[5]) / 2, L = Math.hypot(bx - ax, bz - az); if (L < 0.5) continue; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = -(bz - az) / L, nz = (bx - ax) / L;
+        for (const sd of [1, -1]) { const sx = mx + nx * sd * 0.8, sz = mz + nz * sd * 0.8; T.tp(sx, sz, 0); G.sim(0.1); if (W.blocked(sx, sz, 0.4)) continue; const yw = Math.atan2(-nx * sd, -nz * sd); p.yaw = yw; G.cam.yaw = yw; G.sim(0.05); T.tap('Space'); if (!p.vault) continue;
+          const k = p.vault.kind; let peak = p.y; while (p.vault) { G.sim(1 / 30); peak = Math.max(peak, p.y); } G.sim(0.5); return { k, side: ((p.x - mx) * nx + (p.z - mz) * nz) * sd, ground: Math.abs(p.y - W.groundY(p.x, p.z)) < 0.05, stuck: W.blocked(p.x, p.z, 0.38), peak: peak - W.groundY(p.x, p.z) }; } }
+      return null; };
+    T.tp(ST.x, ST.z, 0); G.sim(0.3); const r1 = over(ST.x, ST.z, 1.0), r2 = over(ST.x, ST.z, 1.7); const A2 = W.anchors.ware; let r3 = null; if (A2) { T.tp(A2.cx, A2.cz, 0); G.sim(0.3); r3 = over(A2.cx, A2.cz, 2.7); }
+    const good = r => r && r.side < -0.3 && r.ground && !r.stuck;
+    ok('翻牆、爬牆分三種：1 m 的垃圾桶單手撐住側翻過去、1.7 m 的圍牆雙手撐上去跨過、2.7 m 的工廠高牆跳起來抓牆頭爬上去再跳下', good(r1) && r1.k === 1 && good(r2) && r2.k === 2 && good(r3) && r3.k === 3 && r3.peak > 2.6,
+      [r1, r2, r3].map(r => r ? '種類 ' + r.k + '、最高 ' + r.peak.toFixed(1) + ' m、落在另一邊 ' + (-r.side).toFixed(2) + ' m' : '找不到').join('；')); }
   { fresh(); G.clock = 12; G.raining = false; G.rain = 0; let best = null; for (const e of W.edges) { if (e.c > 4 || e.len < 260 || e.market) continue; const a = W.edgePt(e, 20, 0), b = W.edgePt(e, e.len - 20, 0); if (Math.hypot(b.x - a.x, b.z - a.z) / (e.len - 40) > 0.995 && (!best || e.len > best.len)) best = e; }
     const KK = Input.keys, ang = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }, q0 = W.edgePt(best, 30, 0), yaw = Math.atan2(q0.dx, q0.dz);
     const stick = (x, y) => { KK.KeyW = y < -0.32; KK.KeyS = y > 0.32; KK.KeyA = x < -0.32; KK.KeyD = x > 0.32; Input.axis = { x, y, on: true }; };

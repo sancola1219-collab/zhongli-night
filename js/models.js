@@ -562,6 +562,29 @@ MD.pose = function (h, o) {
       const ins = sm(4.6, 5.0) * (1 - sm(5.25, 5.7)); fast = true;
       V[4] = V[7] = -0.95 * k - 0.35 * ins; V[6] = -0.42 * k + 0.3 * ins; V[9] = 0.42 * k - 0.3 * ins; V[10] = V[11] = -1.3 * k + 0.75 * ins; V[5] = V[8] = 0;
       V[0] = 0.02 + 0.5 * bow + 0.28 * ins; V[20] = 0.22 * bow + 0.15 * ins; V[19] = 0; V[1] = 0; V[18] = 0.06 * ins;
+    } else if (o.vault >= 0) { // 翻牆、爬牆：1 矮的單手撐住側翻過去、2 中等的雙手撐上去縮腿跨過、3 高牆跳起來抓牆頭→掛著腳蹬牆→引體向上→跨腳上去→往下跳
+      const u = o.vault, sm = (a, b) => { const x = U.clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, k = o.vk; fast = true; V[19] = 0; V[21] = 0;
+      if (k === 1) { const reach = sm(0, 0.25) * (1 - sm(0.6, 0.85)), over = sm(0.2, 0.45) * (1 - sm(0.62, 0.9)), land = sm(0.7, 1) * (1 - sm(0.92, 1));
+        V[0] = 0.4 * reach + 0.1 * over; V[2] = 0.28 * over; V[1] = 0.32 * over; V[3] = -0.12 * land;
+        V[4] = -1.25 * reach + 0.85 * over; V[6] = 0.12 + 0.35 * over; V[10] = -0.15;                                   // 左手往前撐在牆上，身體翻過去時手撐直
+        V[7] = -0.6 * reach - 0.7 * over; V[9] = -0.25 - 0.9 * over; V[11] = -0.5;                                      // 右手往外張開保持平衡
+        V[12] = -0.4 * reach - 1.25 * over - 0.5 * land; V[13] = -0.2 * reach - 1.35 * over - 0.5 * land; V[14] = 0.5 * reach + 1.5 * over + 0.9 * land; V[15] = 0.3 * reach + 1.6 * over + 0.9 * land; V[16] = 0.06 + 0.3 * over; V[17] = -0.06 + 0.25 * over; // 兩腳縮起來從側邊甩過去
+        V[20] = 0.25 * reach;
+      } else if (k === 2) { const up = sm(0, 0.3), push = sm(0.3, 0.6), over = sm(0.55, 0.8), land = sm(0.78, 1);
+        V[4] = V[7] = -2.6 * up * (1 - push) - 0.35 * push * (1 - over) - 0.9 * over * (1 - land) - 0.3 * land; V[6] = 0.3; V[9] = -0.3; // 雙手舉高搭上牆頭 → 往下撐 → 跨過去時手往前
+        V[10] = V[11] = -0.7 * up * (1 - push) - 0.1 * push - 0.5 * over;
+        V[0] = 0.15 * up + 0.55 * push * (1 - land) + 0.15 * land; V[3] = -0.1 * land;
+        V[12] = -0.9 * up * (1 - push) - 1.45 * push * (1 - land) - 0.6 * land; V[13] = -0.3 * up - 1.5 * push * (1 - land) - 0.6 * land; // 一腳先抬、兩腳縮起來跨過牆頭
+        V[14] = 1.2 * up * (1 - push) + 1.75 * push * (1 - land) + 0.9 * land; V[15] = 0.6 * up + 1.8 * push * (1 - land) + 0.9 * land; V[20] = 0.2 * up - 0.1 * push;
+      } else { const jump = sm(0, 0.16), hangW = sm(0.16, 0.2) * (1 - sm(0.42, 0.46)), pull = sm(0.42, 0.6), legUp = sm(0.6, 0.78), drop = sm(0.8, 1), kick = Math.sin(u * 46) * hangW;
+        const armUp = Math.max(jump, hangW, 1 - pull * 0.3) * (1 - legUp);
+        V[4] = V[7] = -2.95 * armUp * (1 - pull) - 1.5 * pull * (1 - legUp) - 0.6 * legUp * (1 - drop) - 2.2 * drop * (1 - sm(0.95, 1)); V[6] = 0.22; V[9] = -0.22; // 雙手抓牆頭 → 引體向上手肘彎到胸前 → 撐在牆頭 → 跳下時舉手平衡
+        V[10] = V[11] = -0.2 * armUp * (1 - pull) - 2.0 * pull * (1 - legUp) - 0.4 * legUp;
+        V[0] = -0.08 * hangW + 0.45 * pull * (1 - drop) + 0.2 * legUp * (1 - drop); V[20] = -0.35 * jump * (1 - pull) + 0.2 * pull;   // 掛著時抬頭看牆頭
+        V[12] = -0.35 * hangW + kick * 0.45 - 0.6 * pull * (1 - legUp) - 0.3 * legUp - 0.5 * drop; V[13] = -0.35 * hangW - kick * 0.45 - 0.6 * pull * (1 - legUp) - 1.7 * legUp * (1 - drop) - 0.5 * drop; // 掛著時兩腳輪流蹬牆、右腳跨上牆頭
+        V[14] = 0.6 * hangW + Math.max(0, kick) * 0.6 + 0.9 * pull * (1 - legUp) + 0.4 * legUp + 0.9 * drop; V[15] = 0.6 * hangW + Math.max(0, -kick) * 0.6 + 0.9 * pull * (1 - legUp) + 1.9 * legUp * (1 - drop) + 0.9 * drop;
+        V[2] = 0.18 * legUp * (1 - drop); V[16] = 0.06; V[17] = -0.06 - 0.25 * legUp * (1 - drop);
+      }
     } else if (o.climb > 0) { // 爬上車：雙手撐上去、一腳跨上去，身體往前壓
       const u = o.climb, up = Math.sin(Math.min(1, u * 1.3) * Math.PI * 0.5); fast = true;
       V[4] = V[7] = -2.3 * (1 - u) - 1.0 * u; V[6] = 0.35; V[9] = -0.35; V[10] = V[11] = -0.5 * (1 - u) - 1.2 * u;

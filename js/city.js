@@ -258,11 +258,11 @@ W.collide = function (p, r) {
 };
 W.blocked = function (x, z, r) { const q = { x, z }; W.collide(q, r); return Math.abs(q.x - x) > 1e-4 || Math.abs(q.z - z) > 1e-4; };
 /* 半徑 r 的圓碰到的障礙物最高多高（圍牆、欄杆、攤子、花台…；建築、水回傳很高）：翻牆用 */
-W.obstacleH = function (x, z, r) {
+W.obstacleH = function (x, z, r, noThin) { // noThin：不算細的（路燈、電線桿、樹、站牌）——爬高牆時只算實心的牆
   let top = 0;
   for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
     const a = W.grid.get(key(i, j)); if (!a) continue;
-    for (const c of a) { const nx = Math.max(c.x0, Math.min(x, c.x1)), nz = Math.max(c.z0, Math.min(z, c.z1)); if ((x - nx) ** 2 + (z - nz) ** 2 < r * r && c.h > top) top = c.h; }
+    for (const c of a) { if (noThin && c.thin) continue; const nx = Math.max(c.x0, Math.min(x, c.x1)), nz = Math.max(c.z0, Math.min(z, c.z1)); if ((x - nx) ** 2 + (z - nz) ** 2 < r * r && c.h > top) top = c.h; }
   }
   eachPoly(x - r, z - r, x + r, z + r, (poly, h) => { let hit = pip(poly, x, z); if (!hit) for (let i = 0, n = poly.length, j = n - 2; i < n && !hit; j = i, i += 2) if (near(x, z, poly[j], poly[j + 1], poly[i], poly[i + 1])[3] < r * r) hit = true; if (hit) top = Math.max(top, h || 10); });
   if (W.waterBlock(x, z, r)) top = Math.max(top, 99);
