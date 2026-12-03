@@ -1111,6 +1111,7 @@ function spawnPoliceCar() {
   const p = G.player, tg = p.seen ? p : (p.lastSeen || p);
   for (let t = 0; t < 6; t++) {
     const ne = randomEdgeNear(tg.x, tg.z, 80, 150, e => e.c <= 7); if (!ne) continue;
+    if (ne.e.mw && ((p.veh || p).y || 0) < 1.5 && W.edgeY(ne.e, ne.s) > 1) continue; /* 玩家在地面：警車不要派到高架的國道上 */
     if (U.dist(ne.x, ne.z, p.x, p.z) < 65) continue;
     const d0 = W.edgePt(ne.e, ne.s, 0); let fwd = (d0.dx * (tg.x - ne.x) + d0.dz * (tg.z - ne.z)) >= 0; if (!allowed(ne.e, fwd)) fwd = !fwd;
     const v = makeAIOn('police', ne.e, fwd, ne.s); if (!v) continue;

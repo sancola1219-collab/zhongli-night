@@ -451,12 +451,13 @@ W.hwMove = function (q, rad, o) {
   }
   return hit;
 };
-/* 走路的玩家：在橋面上就不跟地面的東西碰撞（回傳 true）。從橋上掉下去（翻過護欄）落地會受傷：高 4 m 以上才算 */
+/* 走路的玩家：在橋面上就不跟地面的東西碰撞（回傳 true）。從國道橋面掉下去（翻過護欄）落地會受傷：高 4 m 以上才算；別的地方往下跳（跳河、跳下屋頂）不算在這裡 */
 W.hwFoot = function (p, rad) {
   const on = p.hwRi >= 0 && p.y > 0.6; W.hwMove(p, rad, p);
-  const t = G.t || 0, fresh = p.hwT === undefined || t - p.hwT > 1.5 || Math.hypot(p.x - p.hwX, p.z - p.hwZ) > 4; // 傳送、上下車：重新算
-  if (fresh) p.hwTop = p.y;
-  else if (p.vy > -0.5 && p.jumpT === undefined) { const fall = (p.hwTop || 0) - p.y; if (fall > 4 && G.hurtPlayer) { G.hurtPlayer((fall - 3) * 9, null); G.shake = Math.max(G.shake || 0, 0.7); } p.hwTop = p.y; }
+  const t = G.t || 0, fresh = p.hwT === undefined || t - p.hwT > 3 || Math.hypot(p.x - p.hwX, p.z - p.hwZ) > 4; // 傳送、上下車：重新算
+  if (fresh || p.swim) p.hwTop = undefined;
+  else if (p.hwRi >= 0 && p.y > 0.6) p.hwTop = p.y; /* 站在橋面上：記下從多高開始掉 */
+  else if (p.hwTop !== undefined && p.vy > -0.5 && p.jumpT === undefined && !p.vault && (p.onVeh || p.roof || p.y - W.groundY(p.x, p.z, p.y) < 0.3)) { const fall = p.hwTop - p.y; if (fall > 4 && G.hurtPlayer) { G.hurtPlayer((fall - 3) * 9, null); G.shake = Math.max(G.shake || 0, 0.7); } p.hwTop = undefined; } /* 從橋面掉下來落地 */
   p.hwT = t; p.hwX = p.x; p.hwZ = p.z;
   return on && p.hwRi >= 0;
 };

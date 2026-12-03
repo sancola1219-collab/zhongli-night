@@ -256,11 +256,12 @@ function* buildTileGen(tx, tz, hold) {
   }
   yield 'water';
   /* 道路 */
-  let hwT0 = performance.now(); // 國道的橋面、護欄、橋墩比較花時間：每做 4 ms 就讓出一次（交流道那幾格才不會卡一下）
+  let hwT0 = performance.now(); // 道路（尤其國道的橋面、護欄、橋墩）比較花時間：每做 4 ms 就讓出一次（交流道那幾格才不會卡一下）
   for (const v of W.segTile.get(K) || []) {
+    if (performance.now() - hwT0 > 4) { yield 'roads'; hwT0 = performance.now(); }
     const r = R[v >> 12], i = v & 4095, p = r.p, ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
     if (r.tu) continue;
-    if (r.elev) { hwSeg(r, v >> 12, i); if (performance.now() - hwT0 > 4) { yield 'hw'; hwT0 = performance.now(); } continue; } // 國道（整個是高架層）：橋面、引道、護欄、車道線、橋墩、路燈（hwSeg）
+    if (r.elev) { hwSeg(r, v >> 12, i); continue; } // 國道（整個是高架層）：橋面、引道、護欄、車道線、橋墩、路燈（hwSeg）
     const y = roadY(r), slot = r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, hw = r.w / 2;
     band(r.c >= 10 ? base : gnd, ax, az, bx, bz, -hw, hw, y, slot, r.c === 12 ? 0xd8d4cc : 0xffffff, r.c >= 10 ? 4 : 8); // 步道、小路放在會被挖掉的地面（沿著河的步道不會浮在水上）
     if (r.c > 9) continue;

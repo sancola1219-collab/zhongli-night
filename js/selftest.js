@@ -188,7 +188,7 @@ window.SelfTest = function () {
   // 13. 這一版新增：死後恢復、紅綠燈、吃的店、店內擺設、民宅、大樓頂樓、廟、第一人稱
   fresh(); T.tp(ST.x, ST.z); p.food = 8; p.energy = 5; p.clean = 3; G.die('wasted'); G.sim(5);
   ok('掛掉後所有狀態恢復', p.hp === 100 && p.food > 99 && p.energy > 99 && p.clean > 99 && !p.dead, '飽足 ' + Math.round(p.food) + ' 精神 ' + Math.round(p.energy) + ' 清潔 ' + Math.round(p.clean));
-  { const need = W.junctions.filter(q => q.arms >= 3), lit = need.filter(q => q.sig).length; ok('每個路口都有紅綠燈', lit === need.length && need.length > 1500, lit + ' / ' + need.length + ' 個路口'); }
+  { const need = W.junctions.filter(q => q.arms >= 3 && q.gnd), lit = need.filter(q => q.sig).length; ok('每個路口都有紅綠燈（國道上的分流匯流點不算）', lit === need.length && need.length > 1500, lit + ' / ' + need.length + ' 個路口'); }
   fresh(); T.tp(ST.x, ST.z); G.sim(0.5);
   { const FR = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, cvs: 1 }, near = (x, z) => U.dist(x, z, ST.x, ST.z) < 500;
     const rooms = W.rooms.filter(r => FR[r.type] && near(r.x, r.z)).length, stalls = W.shops.filter(s => s.stall && near(s.x, s.z)).length;
@@ -695,7 +695,7 @@ window.SelfTest = function () {
       ok('時速 100 斜撞國道護欄、一直踩油門也衝不出去，車還在橋面上', rode && worst < -0.3 && minY > m.h[i0] - 0.2, '車身離橋面邊緣最近 ' + (-worst).toFixed(2) + ' m、最低 ' + minY.toFixed(2) + ' m');
       /* 在橋面上下車、走到護欄邊、翻過去摔下來 */
       T.place(car, cx, cz, dy0); car.y = m.h[i0]; car.hwRi = main; car.speed = 0; G.sim(0.3); T.tap('KeyF'); G.sim(0.5); const outY = p.y, onDeck = !p.veh && Math.abs(p.y - m.h[i0]) < 0.3 && p.hwRi >= 0; E.removeVeh(car); p.x = cx; p.z = cz; G.sim(0.1); /* 車移走、站回橋面中間再走向護欄 */
-      G.god = false; p.hp = 100; const sideOK = sg => { const a = dy0 + sg * Math.PI / 2; return !W.hwAt(cx + Math.sin(a) * (m.w / 2 + 2.5), cz + Math.cos(a) * (m.w / 2 + 2.5), m.h[i0] + 0.5); }, ny = dy0 + (sideOK(1) ? 1 : -1) * Math.PI / 2; /* 翻向外側（不是另一個方向的橋面那邊） */ p.yaw = G.cam.yaw = ny; let wd = -99, wy = 99; for (let t = 0; t < 360; t++) { K3.KeyW = true; G.tick(1 / 60); Input.endFrame(); wd = Math.max(wd, dTo(main, p.x, p.z) - m.w / 2); wy = Math.min(wy, p.y); } K3.KeyW = false;
+      G.god = false; p.hp = 100; p.armor = 0; const sideOK = sg => { const a = dy0 + sg * Math.PI / 2; return !W.hwAt(cx + Math.sin(a) * (m.w / 2 + 2.5), cz + Math.cos(a) * (m.w / 2 + 2.5), m.h[i0] + 0.5); }, ny = dy0 + (sideOK(1) ? 1 : -1) * Math.PI / 2; /* 翻向外側（不是另一個方向的橋面那邊） */ p.yaw = G.cam.yaw = ny; let wd = -99, wy = 99; for (let t = 0; t < 360; t++) { K3.KeyW = true; G.tick(1 / 60); Input.endFrame(); wd = Math.max(wd, dTo(main, p.x, p.z) - m.w / 2); wy = Math.min(wy, p.y); } K3.KeyW = false;
       const hp0 = p.hp; T.tap('Space'); G.sim(3); const fell = p.y < 0.5 && dTo(main, p.x, p.z) > m.w / 2 && p.hp < hp0 - 15 && !p.dead;
       ok('在橋面上下車、走路被護欄擋住；翻過護欄會掉到地面摔傷', onDeck && wd < -0.2 && wy > m.h[i0] - 0.2 && fell, '下車高度 ' + outY.toFixed(2) + ' m、走到離邊緣 ' + (-wd).toFixed(2) + ' m、翻過去落地 ' + p.y.toFixed(2) + ' m、血 ' + Math.round(hp0) + '→' + Math.round(p.hp));
       G.god = true; if (p.veh) G.exitVehicle(true);
@@ -724,8 +724,8 @@ window.SelfTest = function () {
       ok('導航：開車會走國道，走路不走國道', mwD >= 2 && mwW === 0, '直線 ' + Math.round(fd) + ' m：開車路線經過國道主線 ' + mwD + ' 段、走路 ' + mwW + ' 段');
     }
     /* 效能：國道那幾格產生區塊時，國道那一步不會卡太久 */
-    { W.prof = { on: true }; const t0 = performance.now(); W.ensure(1300, -4000); const tt = performance.now() - t0, P = W.prof.max || {}; W.prof = {}; const mx = Math.max(P.roads || 0, P.hw || 0);
-      ok('效能：國道交流道附近產生區塊時，橋面、護欄那一步不會卡太久', !Object.keys(P).length || mx < 60, Object.keys(P).length ? '道路／國道單步最久 ' + mx.toFixed(1) + ' ms（整批 ' + Math.round(tt) + ' ms）' : '（區塊已經建好，略過）'); }
+    { W.prof = { on: true }; const t0 = performance.now(); W.ensure(1300, -4000); const tt = performance.now() - t0, P = W.prof.max || {}, S = W.prof.sum || {}; W.prof = {}; const mx = Math.max(P.roads || 0, P.hw || 0), other = Math.max(0, ...Object.keys(P).filter(k => k !== 'roads' && k !== 'hw').map(k => P[k])), share = ((S.roads || 0) + (S.hw || 0)) / Math.max(1, tt); /* 電腦很忙時毫秒數會變大：跟同一批的其他步驟比 */
+      ok('效能：國道交流道附近產生區塊時，國道那一步不比原本最慢的步驟慢，占建區塊時間不到兩成', !Object.keys(P).length || ((mx < 60 || mx <= other) && share < 0.2), Object.keys(P).length ? '道路／國道單步最久 ' + mx.toFixed(1) + ' ms、其他步驟最久 ' + other.toFixed(1) + ' ms、道路加國道占 ' + Math.round(share * 100) + '%（整批 ' + Math.round(tt) + ' ms）' : '（區塊已經建好，略過）'); }
     } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; K3.KeyW = K3.KeyS = K3.KeyA = K3.KeyD = false; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
   }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
