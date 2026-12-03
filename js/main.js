@@ -201,12 +201,12 @@ G.exitVehicle = function (force) {
   const side = v.spec.wid / 2 + 0.9, dz0 = v.spec.door || 0; let placed = false; // 大車：從車頭那扇門下車
   for (const s of [1, -1]) { // 先試左側（駕駛座），再試右側
     const x = v.x + Math.cos(v.yaw) * s * side + Math.sin(v.yaw) * dz0, z = v.z - Math.sin(v.yaw) * s * side + Math.cos(v.yaw) * dz0;
-    if (!W.blocked(x, z, 0.4)) { P.x = x; P.z = z; placed = true; break; }
+    if (v.y > 0.6 ? !!W.hwAt(x, z, v.y + 0.3, -0.6) : !W.blocked(x, z, 0.4)) { P.x = x; P.z = z; placed = true; break; } // 在國道橋面上：下車的位置要在護欄裡面
   }
-  if (!placed) { P.x = v.x; P.z = v.z; W.collide(P, 0.4); }
+  if (!placed) { P.x = v.x; P.z = v.z; if (v.y <= 0.6) W.collide(P, 0.4); }
   const sp = Math.abs(v.speed);
   v.driver = null; v.inp = null; P.veh = null;
-  P.h.g.visible = true; P.yaw = v.yaw; P.y = W.groundY(P.x, P.z); P.vy = 0; P.speed = 0;
+  P.h.g.visible = true; P.yaw = v.yaw; P.y = W.groundY(P.x, P.z, v.y + 0.3); P.hwRi = v.hwRi; P.hwTop = P.y; P.vy = 0; P.speed = 0;
   Sfx.engine(false, 0);
   if (!force && sp > 12) { UI.sub('高速跳車！', 1.5); G.hurtPlayer(sp * 0.8, null); }
 };
@@ -456,6 +456,7 @@ G.actMenu = function () {
 /* 面前有矮牆、欄杆、攤子、花台、垃圾桶（0.5～2.45 m 高）：按跳翻過去，另一邊要有地方站 */
 function vaultTarget(gy) {
   if (P.roof) return null;
+  if (W.hwVault) { const hv = W.hwVault(P, gy); if (hv) return hv; } // 國道橋面的護欄：翻過去（外面是空的就會掉下去）
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw); let top = 0, dW = 0;
   for (let d = 0.35; d <= 1.05; d += 0.1) { const h = W.obstacleH(P.x + fx * d, P.z + fz * d, 0.12); if (h > top) { top = h; dW = d; } if (top > 0 && d > dW + 0.25) break; }
   if (top >= 99 && G.swim) return G.swim.vaultInto(gy, fx, fz); // 前面是水（河岸欄杆、橋、埤塘圍籬）：翻過去跳進水裡（swim.js）
@@ -519,7 +520,7 @@ function updateFoot(dt, busy) {
     const b = P.roof.b; if (!roofIn(b, P.x, P.z, 0.45)) { if (roofIn(b, P.x, oz, 0.45)) P.z = oz; else if (roofIn(b, ox, P.z, 0.45)) P.x = ox; else { P.x = ox; P.z = oz; } }
     const ddx = P.x - P.roof.dx, ddz = P.z - P.roof.dz; if (Math.abs(ddx) < 1.6 && Math.abs(ddz) < 1.6) { if (Math.abs(ddx) > Math.abs(ddz)) P.x = P.roof.dx + Math.sign(ddx) * 1.6; else P.z = P.roof.dz + Math.sign(ddz) * 1.6; }
   } else {
-    W.collide(P, 0.4);
+    if (!W.hwFoot(P, 0.4)) W.collide(P, 0.4); // 在國道橋面上：只擋護欄，不跟橋下的東西碰撞
     { const rm = W.roomAt(P.x, P.z); if (rm !== P.room) { P.room = rm; if (rm) UI.sub('走進：' + rm.name, 1.6); } } // 走進店面或民宅
     for (const v of G.vehicles) {
       if (Math.abs(v.x - P.x) > v.spec.len / 2 + 1 || Math.abs(v.z - P.z) > v.spec.len / 2 + 1) continue;
@@ -528,7 +529,7 @@ function updateFoot(dt, busy) {
       if (E.pushOut(P, 0.4, v)) W.collide(P, 0.4);
     }
   }
-  let gy = P.roof ? P.roof.y : W.groundY(P.x, P.z); if (onCar && carTop > gy) gy = carTop;
+  let gy = P.roof ? P.roof.y : W.groundY(P.x, P.z, P.y); if (onCar && carTop > gy) gy = carTop; // 國道橋面：照腳的高度找那一層
   if (!busy && Input.hit('Space') && P.y <= gy + 0.02 && !(P.jumpPrep > 0)) { const ct = !onCar && climbTarget(); if (ct) { const v = ct.v, vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, sz = dx * vx + dz * vz, sx = -dx * vz + dz * vx, hw = v.spec.wid / 2 + 0.32, hl = v.spec.len / 2 + 0.32; P.climb = { v, lx: ct.lx, lz: ct.lz, sx, sz, ex: U.clamp(sx, -hw, hw), ez: U.clamp(sz, -hl, hl), y0: P.y, t: 0, dur: 0.85 }; P.jumpT = undefined; return; } const vt = !onCar && vaultTarget(gy); if (vt) { P.vault = vt; P.crouch = false; P.jumpT = undefined; return; } P.jumpPrep = 0.1; } // 面前有矮牆就翻過去；不然先蹲一下再跳
   if (P.jumpPrep > 0) { P.jumpPrep -= dt; if (P.jumpPrep <= 0) { P.jumpPrep = 0; P.vy = 6; P.jumpT = 0; } }
   if (!onCar && P.jumpT === undefined && P.y > gy + 0.45) P.jumpT = 0; // 從車頂走下去：也有空中、落地的動作
@@ -595,8 +596,8 @@ function updatePlayer(dt) {
   if (G.life.tick(dt)) { P.speed = 0; return; }                                    // 睡覺、打工、搭公車中
   if (G.train && G.train.ride(dt)) { P.speed = 0; return; }                         // 搭火車中（train.js）
   if (P.downT > 0) { // 被撞倒在地上
-    P.downT -= dt; const k = Math.min(1, dt * 3); P.x += P.kx * dt; P.z += P.kz * dt; P.kx -= P.kx * k; P.kz -= P.kz * k; W.collide(P, 0.4);
-    const gy = W.groundY(P.x, P.z); P.vy -= 17 * dt; P.y += P.vy * dt; if (P.y < gy) { P.y = gy; P.vy = 0; } P.speed = 0;
+    P.downT -= dt; const k = Math.min(1, dt * 3); P.x += P.kx * dt; P.z += P.kz * dt; P.kx -= P.kx * k; P.kz -= P.kz * k; if (!W.hwFoot(P, 0.4)) W.collide(P, 0.4);
+    const gy = W.groundY(P.x, P.z, P.y); P.vy -= 17 * dt; P.y += P.vy * dt; if (P.y < gy) { P.y = gy; P.vy = 0; } P.speed = 0;
     if (P.downT <= 0) UI.sub('慢慢爬起來……', 1.2);
     return;
   }

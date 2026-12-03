@@ -256,17 +256,11 @@ function* buildTileGen(tx, tz, hold) {
   }
   yield 'water';
   /* 道路 */
+  let hwT0 = performance.now(); // 國道的橋面、護欄、橋墩比較花時間：每做 4 ms 就讓出一次（交流道那幾格才不會卡一下）
   for (const v of W.segTile.get(K) || []) {
     const r = R[v >> 12], i = v & 4095, p = r.p, ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
     if (r.tu) continue;
-    if (r.elev) { // 高架道路：橋面、護欄、橋墩
-      const y = 7 + 3 * Math.max(0, (r.l || 1) - 1), L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
-      const ry = Math.atan2(bx - ax, bz - az), mx = (ax + bx) / 2, mz = (az + bz) / 2;
-      vc.box(mx, y - 0.45, mz, r.w, 0.9, L + 0.6, { color: 0x8e8c86, ry }); vc.box(mx, y + 0.02, mz, r.w - 0.4, 0.04, L + 0.6, { color: 0x45464b, ry, sides: false });
-      for (const s of [-1, 1]) vc.box(mx + Math.cos(ry) * s * (r.w / 2 - 0.15), y + 0.5, mz - Math.sin(ry) * s * (r.w / 2 - 0.15), 0.3, 1.0, L + 0.6, { color: 0xb0aea8, ry });
-      const cnt = Math.max(1, Math.floor(L / 28)); for (let q = 0; q < cnt; q++) { const t = (q + 0.5) / cnt, px = ax + (bx - ax) * t, pz = az + (bz - az) * t; vc.box(px, (y - 0.9) / 2, pz, Math.min(r.w * 0.5, 3), y - 0.9, 1.6, { color: 0x8a8880, ry }); W.addCollider(px - 1, pz - 1, px + 1, pz + 1, y, false, T); }
-      continue;
-    }
+    if (r.elev) { hwSeg(r, v >> 12, i); if (performance.now() - hwT0 > 4) { yield 'hw'; hwT0 = performance.now(); } continue; } // 國道（整個是高架層）：橋面、引道、護欄、車道線、橋墩、路燈（hwSeg）
     const y = roadY(r), slot = r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, hw = r.w / 2;
     band(r.c >= 10 ? base : gnd, ax, az, bx, bz, -hw, hw, y, slot, r.c === 12 ? 0xd8d4cc : 0xffffff, r.c >= 10 ? 4 : 8); // 步道、小路放在會被挖掉的地面（沿著河的步道不會浮在水上）
     if (r.c > 9) continue;
@@ -302,6 +296,7 @@ function* buildTileGen(tx, tz, hold) {
     if ((r.c === 6 || r.c === 7) && r.w >= 6 && !r.o) for (let s = Math.ceil(s0 / 23) * 23 + 4; s < s1 - 3; s += 23) { if (cutAt(cuts, s, 6) || hash(Math.round(s), r.n + 77) > 0.3) continue; const q = P(s, hw - 1.1); if (W.inMarket(q[0], q[1])) continue; /* 夜市街上不停車 */ T.parkCars.push({ x: q[0], z: q[1], yaw: Math.atan2(dx, dz) }); }
     if (r.c <= 5 && r.w >= 12) for (let s = Math.ceil(s0 / 29) * 29 + 9; s < s1 - 3; s += 29) { if (cutAt(cuts, s, 8) || hash(Math.round(s), r.n + 31) > 0.18) continue; const sd = r.o ? 1 : (hash(Math.round(s), 3) < 0.5 ? 1 : -1), q = P(s, sd * (hw - 1.3)); if (W.inMarket(q[0], q[1])) continue; T.parkCars.push({ x: q[0], z: q[1], yaw: Math.atan2(dx * sd, dz * sd) }); }
   }
+  if (W.hw && W.hw.signs) for (const g of W.hw.signs) hwSign(g); // 國道的綠色指示牌
   yield 'roads';
   /* 道路接縫：每個轉折點補一個圓 */
   for (const v of W.vtxTile.get(K) || []) { const r = R[v >> 12]; if (r.tu || r.elev) continue; const i = v & 4095; disc(r.c >= 10 ? base : gnd, r.p[2 * i], r.p[2 * i + 1], r.w / 2, roadY(r) - 0.002, r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, r.c === 12 ? 0xd8d4cc : 0xffffff, 8, r.w > 9 ? 14 : 10); }
@@ -612,6 +607,106 @@ function* buildTileGen(tx, tz, hold) {
 
   /* ===== 街道家具 ===== */
   /* 一個小吃攤：不鏽鋼推車、遮雨棚、招牌、燈泡、鍋子、托盤、板凳。人站在攤子靠馬路那一側點餐 */
+  /* ===== 國道：高架橋面、引道（擋土牆）、紐澤西護欄、車道線、橋墩、路燈、綠色指示牌 ===== */
+  // 斜接的法線（往右、已乘上斜接倍數）：路的頭尾接著另一條國道時，跟那條的第一段平均，接縫不會裂開
+  function hwNrm(r, ri, i) {
+    const p = r.p, n = p.length / 2, sg = (q, k) => { const x = q[2 * k + 2] - q[2 * k], z = q[2 * k + 3] - q[2 * k + 1], l = Math.hypot(x, z) || 1; return [-z / l, x / l]; };
+    let a, b;
+    if (i > 0 && i < n - 1) { a = sg(p, i - 1); b = sg(p, i); }
+    else {
+      b = sg(p, i === 0 ? 0 : n - 2); a = b; const x = p[2 * i], z = p[2 * i + 1];
+      for (const oi of r.hwN) { const o = R[oi], q = o.p, m = q.length / 2; let c = null;
+        if (i === n - 1 && Math.abs(q[0] - x) < 0.3 && Math.abs(q[1] - z) < 0.3) c = sg(q, 0); else if (i === 0 && Math.abs(q[2 * m - 2] - x) < 0.3 && Math.abs(q[2 * m - 1] - z) < 0.3) c = sg(q, m - 2);
+        if (c && c[0] * b[0] + c[1] * b[1] > 0.9) { a = c; break; } }
+    }
+    const mx = a[0] + b[0], mz = a[1] + b[1], ml = Math.hypot(mx, mz) || 1, c = Math.max(0.6, (mx * b[0] + mz * b[1]) / ml); return [mx / ml / c, mz / ml / c];
+  }
+  // 任意四邊形，正面朝 (ox,oy,oz) 那一側；pr：gnd 是圖集格子、vc 是粗糙度
+  function qOut(b, A, B, C, D, ox, oy, oz, pr, col, uS, tx, tz) {
+    let ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = D[0] - A[0], vy = D[1] - A[1], vz = D[2] - A[2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    if (nx * ox + ny * oy + nz * oz < 0) { const t = B; B = D; D = t; nx = -nx; ny = -ny; nz = -nz; }
+    const l = Math.hypot(nx, ny, nz) || 1, N = [nx / l, ny / l, nz / l], uv = q => [(q[0] * (tx || 0) + q[2] * (tz || 0)) / (uS || 4), q[1] / (uS || 4)];
+    b.pbr(pr, 0, 0); b.quadUV(A, B, C, D, N, N, N, N, rgb(col), uv(A), uv(B), uv(C), uv(D));
+  }
+  // (x,z) 在接著的另一條國道路面上（分流、匯流的重疊處）：那裡不立護欄
+  function hwInOther(r, ri, x, z, h) {
+    const a = W.segGrid.get(key(Math.floor(x / W.CELL), Math.floor(z / W.CELL))); if (!a) return false;
+    for (const v of a) { const oi = v >> 12; if (oi === ri || !r.hwN.has(oi)) continue; const o = R[oi], k = v & 4095, q = G2.near(x, z, o.p[2 * k], o.p[2 * k + 1], o.p[2 * k + 2], o.p[2 * k + 3]); if (q[3] > (o.w / 2 - 0.05) ** 2) continue; if (Math.abs(o.h[k] + (o.h[k + 1] - o.h[k]) * q[2] - h) < 1) return true; }
+    return false;
+  }
+  function hwSeg(r, ri, i) {
+    const p = r.p, ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) return;
+    const h0 = r.h[i], h1 = r.h[i + 1], hw = r.w / 2, dx = (bx - ax) / L, dz = (bz - az) / L, s0 = r.len[i], s1 = r.len[i + 1];
+    const yo = r.k ? 0.03 : 0.012 * (ri % 3), nA = hwNrm(r, ri, i), nB = hwNrm(r, ri, i + 1); // 匝道路面比主線高一點點：分流處重疊的地方不會閃
+    const at = (t, o, y) => [ax + (bx - ax) * t + (nA[0] + (nB[0] - nA[0]) * t) * o, y, az + (bz - az) * t + (nA[1] + (nB[1] - nA[1]) * t) * o];
+    const flat = h0 < 0.12 && h1 < 0.12, t0 = flat ? 0.075 + yo : h0 + 0.08 + yo, t1 = flat ? 0.075 + yo : h1 + 0.08 + yo, ty = t => t0 + (t1 - t0) * t;
+    quad3(gnd, at(0, -hw, t0), at(1, -hw, t1), at(1, hw, t1), at(0, hw, t0), S.asphalt, r.k ? 0xf2f2f2 : 0xe6e6e6, 8);
+    if (flat) disc(gnd, ax, az, hw, t0 - 0.002, S.asphalt, 0xf2f2f2, 8, 12);
+    // 車道線：左邊（中央分隔那邊）黃實線、右邊白實線、車道之間白虛線（4 m 線、6 m 空）
+    const ln = Math.max(1, Math.round((r.w - 1) / 3.3)), lw = (r.w - 1) / ln, mk = (o0, o1, a, b2, col) => { const A0 = (a - s0) / L, B0 = (b2 - s0) / L; quad3(gnd, at(A0, o0, ty(A0) + 0.012), at(B0, o0, ty(B0) + 0.012), at(B0, o1, ty(B0) + 0.012), at(A0, o1, ty(A0) + 0.012), S.white, col, 1); };
+    mk(-hw + 0.45, -hw + 0.6, s0, s1, r.k ? 0xdddddd : 0xd8b227); mk(hw - 0.6, hw - 0.45, s0, s1, 0xdddddd);
+    for (let k = 1; k < ln; k++) { const o = -hw + 0.5 + k * lw; for (let s = Math.floor(s0 / 10) * 10; s < s1; s += 10) { const a = Math.max(s0, s), b2 = Math.min(s1, s + 4); if (b2 > a + 0.05) mk(o - 0.075, o + 0.075, a, b2, 0xdddddd); } }
+    if (flat) return;
+    // 兩側：低的地方是實心擋土牆一路到地面（底下鑽不過去），高的地方是 1.1 m 厚的橋面板，下面有橋墩
+    const OPEN = 4.6, b0 = h0 < OPEN ? 0 : h0 - 1.1, b1 = h1 < OPEN ? 0 : h1 - 1.1, solid = h0 < OPEN || h1 < OPEN;
+    for (const sd of [-1, 1]) { const o = sd * hw, n = [nA[0] * sd, 0, nA[1] * sd]; qOut(solid ? gnd : vc, at(0, o, b0), at(1, o, b1), at(1, o, t1), at(0, o, t0), n[0], 0, n[2], solid ? S.concrete : 0.9, solid ? 0xc9c4b8 : 0xb3afa6, 4, dx, dz); }
+    if (!solid || h0 >= OPEN || h1 >= OPEN) {
+      if (h0 >= OPEN && h1 >= OPEN) { // 橋面板下面：箱型梁
+        const gw = hw * 0.62, gd = 0.9; qOut(vc, at(0, -hw, b0), at(1, -hw, b1), at(1, -gw, b1), at(0, -gw, b0), 0, -1, 0, 0.9, 0x9f9b92); qOut(vc, at(0, gw, b0), at(1, gw, b1), at(1, hw, b1), at(0, hw, b0), 0, -1, 0, 0.9, 0x9f9b92);
+        qOut(vc, at(0, -gw, b0 - gd), at(1, -gw, b1 - gd), at(1, gw, b1 - gd), at(0, gw, b0 - gd), 0, -1, 0, 0.9, 0x96928a);
+        for (const sd of [-1, 1]) qOut(vc, at(0, sd * gw, b0 - gd), at(1, sd * gw, b1 - gd), at(1, sd * gw * 0.9, b1), at(0, sd * gw * 0.9, b0), nA[0] * sd, 0, nA[1] * sd, 0.9, 0xa7a39a);
+      }
+      else { const k = h1 >= OPEN ? 1 : 0, bb = k ? b1 : b0, ox = k ? dx : -dx, oz = k ? dz : -dz; qOut(gnd, at(k, -hw, 0), at(k, hw, 0), at(k, hw, bb), at(k, -hw, bb), ox, 0, oz, S.concrete, 0xc9c4b8, 4, -dz, dx); } // 擋土牆的盡頭（後面是空的橋下）
+    }
+    // 紐澤西護欄：每 4 m 檢查一次，分流、匯流重疊的地方不立
+    if (Math.max(h0, h1) >= 0.6) for (const sd of [-1, 1]) {
+      const n4 = Math.max(1, Math.round(L / 4)), ok = []; for (let k = 0; k < n4; k++) { const t = (k + 0.5) / n4, q = at(t, sd * (hw - 0.3), 0); ok.push(!hwInOther(r, ri, q[0], q[2], h0 + (h1 - h0) * t)); }
+      for (let k = 0; k < n4;) { if (!ok[k]) { k++; continue; } let e = k; while (e < n4 && ok[e]) e++; const A0 = k / n4, B0 = e / n4, o = sd * hw, nx = nA[0] * sd, nz = nA[1] * sd, prof = [[0.55, 0], [0.3, 0.25], [0.17, 1.05], [0, 1.05]];
+        for (let m = 0; m < 3; m++) { const pa = prof[m], pb = prof[m + 1]; qOut(vc, at(A0, o - sd * pa[0], ty(A0) + pa[1]), at(B0, o - sd * pa[0], ty(B0) + pa[1]), at(B0, o - sd * pb[0], ty(B0) + pb[1]), at(A0, o - sd * pb[0], ty(A0) + pb[1]), -nx, m === 2 ? 4 : 0.6, -nz, 0.92, m === 2 ? 0xd2cfc8 : 0xc6c2ba); }
+        qOut(vc, at(A0, o, ty(A0) - 0.05), at(B0, o, ty(B0) - 0.05), at(B0, o, ty(B0) + 1.05), at(A0, o, ty(A0) + 1.05), nx, 0, nz, 0.92, 0xbdb9b0);
+        k = e; }
+    }
+    // 橋墩：每 30 m 一座（高的地方），避開底下的道路、河、建築
+    for (let s = Math.ceil(s0 / 30) * 30; s < s1; s += 30) {
+      const t = (s - s0) / L, h = h0 + (h1 - h0) * t; if (h < OPEN + 0.4) continue; let pt = null;
+      for (const sh of [0, 7, -7, 13, -13]) { const tt = t + sh / L; if (tt < 0 || tt > 1) continue; const q = at(tt, 0, 0); if (W.onRoad(q[0], q[2]) || W.wetAt(q[0], q[2]) || W.hitsSolid(q[0], q[2], 1.3) || W.onRail && W.onRail(q[0], q[2])) continue; pt = [q[0], q[2], h0 + (h1 - h0) * tt]; break; }
+      if (!pt) continue; const ry = Math.atan2(dx, dz), top = pt[2] - 1.1 - (h0 >= OPEN && h1 >= OPEN ? 0.9 : 0), wide = r.w >= 9;
+      vc.box(pt[0], (top - 1.0) / 2, pt[1], wide ? 2.4 : 1.7, top - 1.0, 1.5, { color: 0xa6a299, ry }); // 柱身
+      vc.box(pt[0], top - 0.5, pt[1], wide ? Math.min(r.w * 0.66, 9) : 2.6, 1.0, 1.7, { color: 0x9e9a91, ry }); // 帽梁
+      det.box(pt[0], 0.15, pt[1], wide ? 3.0 : 2.2, 0.3, 2.0, { color: 0x8f8b83, ry });
+      W.addCollider(pt[0] - (wide ? 1.2 : 0.85), pt[1] - (wide ? 1.2 : 0.85), pt[0] + (wide ? 1.2 : 0.85), pt[1] + (wide ? 1.2 : 0.85), top, false, T);
+    }
+    // 路燈：主線每 50 m 一盞立在左邊（中央分隔）護欄上、燈臂伸到車道上；匝道立在右邊
+    for (let s = Math.ceil((s0 - 25) / 50) * 50 + 25; s < s1; s += 50) {
+      if (s < s0) continue; const t = (s - s0) / L, sd = r.k ? 1 : -1, b = at(t, sd * (hw - 0.17), ty(t) + 1.05), arm = Math.min(4.6, hw - 0.6), ex = -nA[0] * sd, ez = -nA[1] * sd, y2 = ty(t) + 11;
+      vc.tube(b, [b[0], y2, b[2]], 0.13, 0.08, 6, { color: 0x8a8d92, round: false }); vc.tube([b[0], y2 - 0.3, b[2]], [b[0] + ex * arm, y2 + 0.15, b[2] + ez * arm], 0.07, 0.05, 5, { color: 0x8a8d92, round: false });
+      const hx = b[0] + ex * (arm + 0.35), hz = b[2] + ez * (arm + 0.35); vc.box(hx, y2 + 0.12, hz, 1.0, 0.16, 0.42, { color: 0x6a6d72, ry: Math.atan2(ex, ez) + H2 }); GLOWB(hx, y2 + 0.02, hz, 0.8, 0.06, 0.32, 0xfff1c4, Math.atan2(ex, ez) + H2);
+      POOL(hx, hz, 10, ty(t) + 0.06, 0xffd9a0);
+    }
+  }
+  // 綠色指示牌：門架（出口預告）、分流處的出口牌、路邊的方向／路線確認牌
+  function hwSign(g) {
+    const r = R[g.ri], Lt = r.len; let i = 0; while (i < Lt.length - 2 && Lt[i + 1] < g.s) i++;
+    const p = r.p, t = (g.s - Lt[i]) / ((Lt[i + 1] - Lt[i]) || 1), x = p[2 * i] + (p[2 * i + 2] - p[2 * i]) * t, z = p[2 * i + 1] + (p[2 * i + 3] - p[2 * i + 1]) * t; if (!inT(x, z)) return;
+    const L = Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]) || 1, dx = (p[2 * i + 2] - p[2 * i]) / L, dz = (p[2 * i + 3] - p[2 * i + 1]) / L, rx = -dz, rz = dx, hw = r.w / 2;
+    const y = r.h[i] + (r.h[i + 1] - r.h[i]) * t + 0.08 + (r.k ? 0.03 : 0), c1 = signCell(g.t1, false, 'road'), c2 = signCell(g.t2, false, 'road'); if (c1) T.signs.push(c1); if (c2) T.signs.push(c2);
+    const panel = (cx, cz, cy, w) => { // 兩行字的綠色牌子，面向來車；後面是綠色的背板
+      if (c1) signQuad(cx, cy + w / 8, cz, -dx, -dz, w, w / 4, c1); if (c2) signQuad(cx, cy - w / 8, cz, -dx, -dz, w, w / 4, c2);
+      vc.box(cx + dx * 0.08, cy, cz + dz * 0.08, w + 0.12, w / 2 + 0.12, 0.12, { color: 0x0b6b3f, ry: Math.atan2(dx, dz) });
+    };
+    if (g.kind === 'gantry') {
+      const pw = Math.min(6.4, r.w - 1.2), off = Math.max(0, hw - 0.6 - pw / 2 - 0.4);
+      for (const sd of [-1, 1]) { const px = x + rx * sd * (hw - 0.17), pz = z + rz * sd * (hw - 0.17); vc.tube([px, y + 1.05, pz], [px, y + 9.6, pz], 0.22, 0.2, 8, { color: 0x9aa0a6, round: false }); }
+      for (const yy of [y + 9.3, y + 8.7]) vc.tube([x - rx * (hw - 0.17), yy, z - rz * (hw - 0.17)], [x + rx * (hw - 0.17), yy, z + rz * (hw - 0.17)], 0.1, 0.1, 6, { color: 0x9aa0a6, round: false });
+      panel(x + rx * off, z + rz * off, y + 7.2, pw);
+    } else if (g.kind === 'gore') {
+      const px = x + rx * (hw - 0.17), pz = z + rz * (hw - 0.17); vc.tube([px, y + 1.05, pz], [px, y + 4.4, pz], 0.09, 0.08, 6, { color: 0x9aa0a6, round: false }); panel(px - dx * 0.12, pz - dz * 0.12, y + 3.6, 2.4);
+    } else {
+      const side = !r.h[i] && !r.h[i + 1] ? hw + 1.2 : hw - 0.17, qx = x + rx * side, qz = z + rz * side, by = side > hw ? 0.05 : y + 1.05;
+      for (const o of [-1.2, 1.2]) vc.tube([qx + dx * 0.1 + rx * o, by, qz + dz * 0.1 + rz * o], [qx + dx * 0.1 + rx * o, y + 4.6, qz + dz * 0.1 + rz * o], 0.07, 0.07, 5, { color: 0x9aa0a6, round: false });
+      panel(qx, qz, y + 3.7, 3.2);
+    }
+  }
   function stall(x, z, yaw, rdx, rdz, side, name, kind, night) {
     // 攤子背對建築、面向馬路（夜市的攤子面向街心）
     const ox = rdz * side, oz = -rdx * side;           // 從攤子往馬路的方向
@@ -640,13 +735,16 @@ function* buildTileGen(tx, tz, hold) {
     T.shops.push({ id: night ? 'nstall' : 'stall', name: name, x: st[0], z: st[1], r: 1.6, small: true, noMarker: true, stall: kind, night: !!night, icon: '食', color: '#ff7a3d', tile: T });
   }
   function tree(x, z, s) {
+    if (underDeck(x, z)) return;
     const g = [0x3f7d35, 0x4a8a3c, 0x55963f, 0x47863a, 0x3a7440][Math.floor(hash(Math.round(x * 7), Math.round(z * 3)) * 5)];
     vc.cyl(x, 0.1 + 1.5 * s, z, 0.2 * s, 0.13 * s, 3 * s, 6, { color: 0x5b4030, caps: false });
     vc.ell(x, 0.1 + 4.3 * s, z, 1.55 * s, 1.25 * s, 1.55 * s, { color: g, color2: G.models.shade(g, 0.9), w: 7, h: 5 });
     for (let k = 0; k < 3; k++) { const a = k * 2.1 + x, rr = 0.95 * s; vc.ell(x + Math.cos(a) * rr, 0.1 + (3.8 + k * 0.4) * s, z + Math.sin(a) * rr, 0.95 * s, 0.8 * s, 0.95 * s, { color: G.models.shade(g, 0.85 + k * 0.12), w: 6, h: 4 }); }
     thin(x, z, 0.22 * s, 3);
   }
+  function underDeck(x, z) { const d = W.hwAt && W.hwAt(x, z, undefined, 2); return !!d && d.h > 0.3; } // 國道橋面底下
   function lamp(x, z, ax, az, arm) {
+    if (underDeck(x, z)) return;
     vc.tube([x, 0.1, z], [x, 7.6, z], 0.1, 0.065, 6, { color: 0x5a5d62, round: false });
     vc.tube([x, 7.5, z], [x + ax * arm, 7.9, z + az * arm], 0.05, 0.04, 5, { color: 0x5a5d62, round: false });
     const hx = x + ax * (arm + 0.3), hz = z + az * (arm + 0.3);
@@ -654,6 +752,7 @@ function* buildTileGen(tx, tz, hold) {
     POOL(hx, hz, 8, 0.15, 0xffd9a0); thin(x, z, 0.14, 7);
   }
   function upole(x, z, dx, dz) {
+    if (underDeck(x, z)) return;
     det.tube([x, 0.05, z], [x, 9.2, z], 0.15, 0.1, 6, { color: 0x8a8a84, round: false });
     for (const y of [8.6, 7.8]) det.box(x, y, z, 1.9, 0.1, 0.1, { color: 0x5a5a56, ry: Math.atan2(dx, dz) + H2 });
     if (hash(Math.round(x), Math.round(z)) < 0.3) det.cyl(x - dz * 0.4, 6.6, z + dx * 0.4, 0.3, 0.3, 0.9, 8, { color: 0x7a7f86 });

@@ -672,6 +672,61 @@ window.SelfTest = function () {
     } else ok('排水溝很淺走在溝底，靠著矮牆按跳爬上岸', false, '找不到測試用的排水溝');
     fresh(); T.tp(ST.x, ST.z, ST.yaw);
   }
+  // 22. 高架道路、國道：橋面高度、開上匝道、護欄擋住、橋下照常通行、國道車流、翻過護欄摔下去、導航走國道
+  if (W.hw && W.hw.mw) { const HW = W.hw, R = W.roads, NT = E.N_TRAFFIC, NC = E.N_CIV, K3 = Input.keys;
+    const dTo = (ri, x, z) => { const q = R[ri].p; let b = 1e9; for (let i = 0; i + 3 < q.length; i += 2) { const dx = q[i + 2] - q[i], dz = q[i + 3] - q[i + 1], L = dx * dx + dz * dz || 1, t = U.clamp(((x - q[i]) * dx + (z - q[i + 1]) * dz) / L, 0, 1); b = Math.min(b, Math.hypot(q[i] + dx * t - x, q[i + 1] + dz * t - z)); } return b; };
+    const follow = (v, wps, maxT, vmax) => { let i = 0, t = 0, drop = 0, py = v.y; while (i < wps.length && t < maxT && p.veh === v) { const w = wps[i], dx = w[0] - v.x, dz = w[1] - v.z; if (Math.hypot(dx, dz) < 7) { i++; continue; } const df = U.angDiff(v.yaw, Math.atan2(dx, dz)), st = U.clamp(-df * 2.5, -1, 1); K3.KeyW = v.speed < vmax; K3.KeyS = v.speed > vmax + 3; K3.KeyD = st > 0.12; K3.KeyA = st < -0.12; G.tick(1 / 60); Input.endFrame(); t += 1 / 60; drop = Math.max(drop, py - v.y); py = v.y; } K3.KeyW = K3.KeyS = K3.KeyA = K3.KeyD = false; return { reached: i >= wps.length, drop }; };
+    try {
+    const gant = HW.signs.filter(g => g.kind === 'gantry').length, mwE = W.edges.filter(e => e.mw).length;
+    let sigMw = 0; for (const q of W.junctions) if (q && q.sig && (q.e || []).length && q.e.every(id => W.edges[id].mw)) sigMw++;
+    ok('國道整個做成高架：跨越處都夠高、有綠色指示牌和門架、國道上的分流匯流點沒有紅綠燈', HW.conflicts === 0 && HW.xs > 50 && HW.signs.length > 30 && gant >= 4 && mwE > 80 && sigMw === 0, '跨越 ' + HW.xs + ' 處、指示牌 ' + HW.signs.length + '（門架 ' + gant + '）、國道路段 ' + mwE + '、國道上的紅綠燈 ' + sigMw);
+    /* 從地面爬上主線的入口匝道（離車站 5 km 內） */
+    let ramp = -1, main = -1; for (const ri of HW.mw) { const r = R[ri], n = r.h.length; if (!r.k || r.o !== 1 || r.h[0] > 0.05 || r.h[n - 1] < 6.5 || n < 8 || U.dist(r.p[0], r.p[1], ST.x, ST.z) > 5000) continue; for (const o of r.hwN) { const m = R[o]; if (!m.k && Math.hypot(m.p[0] - r.p[2 * n - 2], m.p[1] - r.p[2 * n - 1]) < 1 && m.p.length >= 12) { ramp = ri; main = o; break; } } if (ramp >= 0) break; }
+    if (ramp >= 0) {
+      const r = R[ramp], m = R[main], n = r.h.length, wps = []; for (let i = 2; i < n; i++) wps.push([r.p[2 * i], r.p[2 * i + 1]]); for (let i = 2; i < Math.min(m.p.length / 2, 9); i++) wps.push([m.p[2 * i], m.p[2 * i + 1]]);
+      fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; G.god = true; const yaw = Math.atan2(r.p[4] - r.p[2], r.p[5] - r.p[3]); T.tp(r.p[2], r.p[3]); clearAround(r.p[2], r.p[3], 400);
+      const car = E.spawnVehicle('sedan', r.p[2], r.p[3], yaw, { fuel: 1 }); T.place(car, r.p[2], r.p[3], yaw); p.x = car.x + Math.cos(yaw) * 2.4; p.z = car.z - Math.sin(yaw) * 2.4; T.tap('KeyF');
+      const y0 = car.y, fr = follow(car, wps, 60, 14), mh = m.h[Math.min(m.h.length - 1, 8)];
+      ok('開車從平面道路開上匝道、一路爬到國道主線的橋面上', p.veh === car && fr.reached && y0 < 0.3 && Math.abs(car.y - mh) < 0.4 && car.hwRi >= 0 && R[car.hwRi].c <= 2 && fr.drop < 0.15, '起點 ' + y0.toFixed(2) + ' m → ' + car.y.toFixed(2) + ' m（' + (R[car.hwRi] && !R[car.hwRi].k ? '主線' : '匝道') + '），每格最多往下 ' + fr.drop.toFixed(2) + ' m');
+      /* 護欄：主線中間斜斜撞過去、一直踩油門 */
+      const i0 = 3, cx = m.p[2 * i0], cz = m.p[2 * i0 + 1], dy0 = Math.atan2(m.p[2 * i0 + 2] - cx, m.p[2 * i0 + 3] - cz); let worst = -99, minY = 99, rode = true;
+      for (const side of [0.8, -0.8]) { T.place(car, cx, cz, dy0 + side); car.y = m.h[i0]; car.hwRi = main; car.speed = 28; car.hp = 100; for (let t = 0; t < 240; t++) { K3.KeyW = true; K3.KeyD = side > 0; K3.KeyA = side < 0; G.tick(1 / 60); Input.endFrame(); const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw); for (const o of [1.26, -1.26]) worst = Math.max(worst, dTo(main, car.x + fx * o, car.z + fz * o) - m.w / 2); minY = Math.min(minY, car.y); } K3.KeyW = K3.KeyD = K3.KeyA = false; if (car.hwRi < 0 || p.veh !== car) rode = false; }
+      ok('時速 100 斜撞國道護欄、一直踩油門也衝不出去，車還在橋面上', rode && worst < -0.3 && minY > m.h[i0] - 0.2, '車身離橋面邊緣最近 ' + (-worst).toFixed(2) + ' m、最低 ' + minY.toFixed(2) + ' m');
+      /* 在橋面上下車、走到護欄邊、翻過去摔下來 */
+      T.place(car, cx, cz, dy0); car.y = m.h[i0]; car.hwRi = main; car.speed = 0; G.sim(0.3); T.tap('KeyF'); G.sim(0.5); const outY = p.y, onDeck = !p.veh && Math.abs(p.y - m.h[i0]) < 0.3 && p.hwRi >= 0; E.removeVeh(car); p.x = cx; p.z = cz; G.sim(0.1); /* 車移走、站回橋面中間再走向護欄 */
+      G.god = false; p.hp = 100; const sideOK = sg => { const a = dy0 + sg * Math.PI / 2; return !W.hwAt(cx + Math.sin(a) * (m.w / 2 + 2.5), cz + Math.cos(a) * (m.w / 2 + 2.5), m.h[i0] + 0.5); }, ny = dy0 + (sideOK(1) ? 1 : -1) * Math.PI / 2; /* 翻向外側（不是另一個方向的橋面那邊） */ p.yaw = G.cam.yaw = ny; let wd = -99, wy = 99; for (let t = 0; t < 360; t++) { K3.KeyW = true; G.tick(1 / 60); Input.endFrame(); wd = Math.max(wd, dTo(main, p.x, p.z) - m.w / 2); wy = Math.min(wy, p.y); } K3.KeyW = false;
+      const hp0 = p.hp; T.tap('Space'); G.sim(3); const fell = p.y < 0.5 && dTo(main, p.x, p.z) > m.w / 2 && p.hp < hp0 - 15 && !p.dead;
+      ok('在橋面上下車、走路被護欄擋住；翻過護欄會掉到地面摔傷', onDeck && wd < -0.2 && wy > m.h[i0] - 0.2 && fell, '下車高度 ' + outY.toFixed(2) + ' m、走到離邊緣 ' + (-wd).toFixed(2) + ' m、翻過去落地 ' + p.y.toFixed(2) + ' m、血 ' + Math.round(hp0) + '→' + Math.round(p.hp));
+      G.god = true; if (p.veh) G.exitVehicle(true);
+    } else ok('開車從平面道路開上國道', false, '找不到入口匝道');
+    /* 橋下的平面道路照常通行：沿著街道從國道底下開過去 */
+    let ux = null; 
+    for (const ri of HW.mw) { const r = R[ri]; if (r.k) continue; for (let i = 0; i < r.h.length && !ux; i++) { if (r.h[i] < 5 || U.dist(r.p[2 * i], r.p[2 * i + 1], ST.x, ST.z) > 5000) continue; const ne = W.nearestEdge(r.p[2 * i], r.p[2 * i + 1], 3, e => !e.mw && e.c <= 6 && !e.o && e.len > 80); if (ne && ne.s > 30 && ne.s < ne.e.len - 30) ux = { e: ne.e, s: ne.s, h: r.h[i] }; } if (ux) break; }
+    if (ux) {
+      fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; G.god = true; const off = Math.max(1.4, Math.min(ux.e.w / 4, 3.4)), qa = W.edgePt(ux.e, ux.s - 25, off), qb = W.edgePt(ux.e, ux.s + 25, off), qm = W.edgePt(ux.e, ux.s, off), qc = W.edgePt(ux.e, ux.s, 0), yaw = Math.atan2(qa.dx, qa.dz);
+      T.tp(qa.x, qa.z); clearAround(qa.x, qa.z, 120); const car = E.spawnVehicle('sedan', qa.x, qa.z, yaw, { fuel: 1 }); T.place(car, qa.x, qa.z, yaw); p.x = car.x + Math.cos(yaw) * 2.4; p.z = car.z - Math.sin(yaw) * 2.4; T.tap('KeyF');
+      let maxY = 0; const fr = follow(car, [[qm.x, qm.z], [qb.x, qb.z]], 25, 9); maxY = Math.max(maxY, car.y);
+      const gyU = W.groundY(qc.x, qc.z), gyU0 = W.groundY(qc.x, qc.z, 0), gyD = W.groundY(qc.x, qc.z, ux.h);
+      ok('國道底下的平面道路照常通行（橋面不會擋到橋下的車）', p.veh === car && fr.reached && car.y < 1 && fr.drop < 0.5 && gyU < 1 && gyU0 < 1 && Math.abs(gyD - ux.h) < 0.6, W.name(W.roads[ux.e.ri].n) + '：橋面 ' + ux.h.toFixed(1) + ' m、橋下地面 ' + gyU.toFixed(2) + ' m、開過去車高 ' + car.y.toFixed(2) + ' m');
+      G.exitVehicle(true); E.removeVeh(car);
+    } else ok('國道底下的平面道路照常通行', false, '找不到從國道底下穿過的街道');
+    /* 國道車流：比平面道路快、分車道、機車不上國道；用路段的橋面高度 */
+    if (ramp >= 0) {
+      fresh(); E.N_TRAFFIC = NT; E.N_CIV = NC; G.god = true; const m = R[main]; T.tp(m.p[6] + 12, m.p[7] + 12); E.repopulate(); G.sim(12); const sp = [], spB = []; let sc = 0, badY = 0;
+      for (let k = 0; k < 6; k++) { G.sim(3); for (const v of G.vehicles) { if (!v.ai || !v.ai.e || !v.ai.e.mw) continue; if (v.type === 'scooter') sc++; if (!v.spec.big && Math.abs(v.y - W.edgeY(v.ai.e, v.ai.s)) > 0.3) badY++; if (v.ai.e.mw === 1) (v.spec.big ? spB : sp).push(v.speed * 3.6); } }
+      sp.sort((a, b) => a - b); spB.sort((a, b) => a - b); const med = sp[sp.length >> 1] || 0, medB = spB[spB.length >> 1] || 0;
+      ok('國道上有車流：小車 90～110 公里、大車慢一點，機車不上國道，車子都在橋面上', sp.length > 20 && med > 85 && med < 120 && (!spB.length || medB < med) && sc === 0 && badY === 0, '小車中位數 ' + Math.round(med) + ' 公里（' + sp.length + ' 筆）、大車 ' + Math.round(medB) + ' 公里、國道上的機車 ' + sc);
+      /* 導航：開車走國道、走路不走國道主線 */
+      const a = { x: R[ramp].p[0], z: R[ramp].p[1] }; let far = null, fd = 0; for (const ri of HW.mw) { const r2 = R[ri]; if (r2.k) continue; for (const ri2 of r2.hwN) { const k2 = R[ri2]; if (!k2.k || k2.h[k2.h.length - 1] > 0.05) continue; const ex = k2.p[k2.p.length - 2], ez = k2.p[k2.p.length - 1], d = U.dist(ex, ez, a.x, a.z); if (d > fd && d < 9000) { fd = d; far = { x: ex, z: ez }; } } }
+      const rd = far && G.nav.find(a.x, a.z, far.x, far.z, true), rw = far && G.nav.find(a.x, a.z, far.x, far.z, false);
+      const mwD = rd ? new Set(rd.steps.map(s => s.ri).filter(ri => R[ri].c <= 2 && !R[ri].k)).size : 0, mwW = rw ? rw.steps.filter(s => R[s.ri].c <= 2 && !R[s.ri].k).length : -1;
+      ok('導航：開車會走國道，走路不走國道', mwD >= 2 && mwW === 0, '直線 ' + Math.round(fd) + ' m：開車路線經過國道主線 ' + mwD + ' 段、走路 ' + mwW + ' 段');
+    }
+    /* 效能：國道那幾格產生區塊時，國道那一步不會卡太久 */
+    { W.prof = { on: true }; const t0 = performance.now(); W.ensure(1300, -4000); const tt = performance.now() - t0, P = W.prof.max || {}; W.prof = {}; const mx = Math.max(P.roads || 0, P.hw || 0);
+      ok('效能：國道交流道附近產生區塊時，橋面、護欄那一步不會卡太久', !Object.keys(P).length || mx < 60, Object.keys(P).length ? '道路／國道單步最久 ' + mx.toFixed(1) + ' ms（整批 ' + Math.round(tt) + ' ms）' : '（區塊已經建好，略過）'); }
+    } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; K3.KeyW = K3.KeyS = K3.KeyA = K3.KeyD = false; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
+  }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false;
   const fails = out.filter(q => q[0] === '✘').length;

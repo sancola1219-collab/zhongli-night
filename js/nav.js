@@ -28,7 +28,7 @@ let gScore = null, from = null, fromE = null, seen = null, stamp = 0;
 /* 找路：回傳 { pts:[x,z,...], len, steps:[{x,z,ri}] }；drive=true 遵守單行道 */
 NAV.find = function (ax, az, bx, bz, drive) {
   const filt = e => e.c <= 9;
-  const s = W.nearestEdge(ax, az, 160, filt), t = W.nearestEdge(bx, bz, 220, filt);
+  const pp = G.player.veh || G.player, s = W.nearestEdge(ax, az, 160, filt, Math.abs(ax - pp.x) + Math.abs(az - pp.z) < 6 && pp.y > 1.5 ? pp.y : undefined), t = W.nearestEdge(bx, bz, 220, filt); // 起點在國道橋面上：從國道出發
   if (!s || !t) return null;
   const N = J.length;
   if (!gScore || gScore.length !== N) { gScore = new Float64Array(N); from = new Int32Array(N); fromE = new Int32Array(N); seen = new Uint32Array(N); }
@@ -54,7 +54,7 @@ NAV.find = function (ax, az, bx, bz, drive) {
       const e = EDG[id]; if (!filt(e)) continue;
       const fwd = e.a === q, o = fwd ? e.b : e.a; if (!okDir(e, fwd, drive)) continue;
       if (o === q) continue;
-      open(o, gScore[q] + e.len * (e.c >= 8 ? 1.35 : e.c >= 6 ? 1.1 : 1), q, id); // 小巷子稍微不鼓勵
+      open(o, gScore[q] + e.len * (e.mw ? (drive ? (e.mw === 1 ? 0.55 : 0.85) : 4) : e.c >= 8 ? 1.35 : e.c >= 6 ? 1.1 : 1), q, id); // 小巷子稍微不鼓勵；開車走國道比較快，走路不走國道
     }
   }
   if (best < 0) return drive ? NAV.find(ax, az, bx, bz, false) : null;
@@ -126,7 +126,7 @@ function lookAhead(pts, pr, ahead) {
   }
   return { x, z };
 }
-function roadNameAt(x, z) { const n = W.nearestEdge(x, z, 25); return n ? W.name(R[n.e.ri].n) : ''; }
+function roadNameAt(x, z) { const pp = G.player.veh || G.player, n = W.nearestEdge(x, z, 25, null, pp.y > 1.5 ? pp.y : undefined); return n ? W.name(R[n.e.ri].n) : ''; } // 在國道橋面上：顯示國道的名字
 
 /* 3D 箭頭：平放的粗箭頭，黃色發光，跟著玩家 */
 function makeArrow() {

@@ -46,12 +46,82 @@ const { pip, near } = G2;
 const R = M.roads, J = [];
 for (let i = 0; i < M.junctions; i++) J.push({ x: 0, z: 0, ends: [], deg: 0, r: 0, sig: false, maxc: 99 });
 const segGrid = new Map(), segTile = new Map(), vtxTile = new Map();
+/* ---------- 國道網路（國道、快速道路、交流道）：整個是一層高架，可以開上去 ----------
+   主線離地 7 m；國道互相跨越的地方，上面那條比下面高 6.4 m（內壢交流道有三層）；匝道接平面道路的路口是 0 m，
+   往外最多 7.5% 的坡度爬上去。跨過平面道路、鐵路、河的地方至少 6.2 m（步道、小溝 4 m）。
+   長的線段先加密成 20 m 以內一點，橋面高度才能順著坡度變化。每個頂點的高度放在 r.h。 */
+const HW = W.hw = { BASE: 7, CLR: 6.4, GC: 6.2, SL: 0.045, SU: 0.075, conflicts: 0 };
+{
+  const mw = []; R.forEach((r, ri) => { if (r.c <= 2) { r.elev = 1; r.tu = 0; mw.push(ri); } });
+  for (const ri of mw) { // 加密
+    const r = R[ri], p = r.p, n = p.length / 2, np = [p[0], p[1]], map = [0];
+    for (let i = 1; i < n; i++) { const ax = p[2 * i - 2], az = p[2 * i - 1], bx = p[2 * i], bz = p[2 * i + 1], k = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 20)); for (let s = 1; s <= k; s++) np.push(ax + (bx - ax) * s / k, az + (bz - az) * s / k); map.push(np.length / 2 - 1); }
+    r.p = np; for (let k = 0; k < r.j.length; k += 2) r.j[k] = map[r.j[k]];
+  }
+  // 節點：每個頂點一個；路口共用的頂點是同一個節點
+  const gndJ = new Set(); R.forEach(r => { if (r.c > 2 && r.c <= 9) for (let k = 1; k < r.j.length; k += 2) gndJ.add(r.j[k]); });
+  const NX = [], NZ = [], ADJ = [], LB = [], UB = [], jNode = new Map();
+  const mk = (x, z) => { NX.push(x); NZ.push(z); ADJ.push([]); LB.push(-1e9); UB.push(1e9); return NX.length - 1; };
+  for (const ri of mw) {
+    const r = R[ri], p = r.p, n = p.length / 2, jv = new Map(); for (let k = 0; k < r.j.length; k += 2) jv.set(r.j[k], r.j[k + 1]);
+    r.hn = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const jq = jv.get(i); let id = jq === undefined ? undefined : jNode.get(jq);
+      if (id === undefined) { id = mk(p[2 * i], p[2 * i + 1]); if (jq !== undefined) { jNode.set(jq, id); if (gndJ.has(jq)) UB[id] = 0; } }
+      r.hn[i] = id; if (!r.k) LB[id] = Math.max(LB[id], HW.BASE);
+      if (i) { const a = r.hn[i - 1], L = Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]); ADJ[a].push(id, L); ADJ[id].push(a, L); }
+    }
+  }
+  const N = NX.length;
+  const spread = (V, sl, up) => { // 從固定點往外傳：up=true 是下限（往外每公尺降 sl），false 是上限（往外每公尺升 sl）
+    const hp = []; const pushH = (v, i) => { hp.push([v, i]); let c = hp.length - 1; while (c > 0) { const q = (c - 1) >> 1; if (up ? hp[q][0] >= hp[c][0] : hp[q][0] <= hp[c][0]) break; [hp[q], hp[c]] = [hp[c], hp[q]]; c = q; } };
+    const popH = () => { const top = hp[0], last = hp.pop(); if (hp.length) { hp[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, rr = l + 1; let m = c; if (l < hp.length && (up ? hp[l][0] > hp[m][0] : hp[l][0] < hp[m][0])) m = l; if (rr < hp.length && (up ? hp[rr][0] > hp[m][0] : hp[rr][0] < hp[m][0])) m = rr; if (m === c) break; [hp[m], hp[c]] = [hp[c], hp[m]]; c = m; } } return top; };
+    for (let i = 0; i < N; i++) if (up ? V[i] > -1e8 : V[i] < 1e8) pushH(V[i], i);
+    while (hp.length) { const [v, i] = popH(); if (v !== V[i]) continue; const A = ADJ[i]; for (let k = 0; k < A.length; k += 2) { const o = A[k], c = up ? v - sl * A[k + 1] : v + sl * A[k + 1]; if (up ? c > V[o] + 1e-6 : c < V[o] - 1e-6) { V[o] = c; pushH(c, o); } } }
+  };
+  // 交叉：國道和國道、平面道路、鐵路、河（不共用節點的真正交叉）
+  const XC = 64, xg = new Map(); for (const ri of mw) { const p = R[ri].p; for (let i = 0; i + 3 < p.length; i += 2) { const i0 = Math.floor(Math.min(p[i], p[i + 2]) / XC), i1 = Math.floor(Math.max(p[i], p[i + 2]) / XC), j0 = Math.floor(Math.min(p[i + 1], p[i + 3]) / XC), j1 = Math.floor(Math.max(p[i + 1], p[i + 3]) / XC); for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) push(xg, key(a, b), ri * 4096 + i / 2); } }
+  const cross = (q, cb) => { // q 這條線和國道的交叉（大部分的路離國道很遠：先用格子快速跳過）
+    for (let k = 0; k + 3 < q.length; k += 2) {
+      const a0 = Math.floor(Math.min(q[k], q[k + 2]) / XC), a1 = Math.floor(Math.max(q[k], q[k + 2]) / XC), b0 = Math.floor(Math.min(q[k + 1], q[k + 3]) / XC), b1 = Math.floor(Math.max(q[k + 1], q[k + 3]) / XC);
+      let seen = null;
+      for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { const L = xg.get(key(a, b)); if (!L) continue; if (a1 > a0 || b1 > b0) seen = seen || new Set();
+        for (const v of L) { if (seen) { if (seen.has(v)) continue; seen.add(v); } const r = R[v >> 12], i = v & 4095, p = r.p; const t = G2.segX(p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3], q[k], q[k + 1], q[k + 2], q[k + 3]); if (t < 0) continue;
+          const x = p[2 * i] + (p[2 * i + 2] - p[2 * i]) * t, z = p[2 * i + 1] + (p[2 * i + 3] - p[2 * i + 1]) * t; let sh = false; for (let m = 0; m < q.length && !sh; m += 2) if (Math.abs(q[m] - x) < 1 && Math.abs(q[m + 1] - z) < 1) sh = true; if (!sh) cb(v >> 12, i, t); } }
+    }
+  };
+  const XS = []; // [上面那條 ri, i, t, 下面那條 ri（-1 是地面）, i, t, 至少高多少]
+  const score = r => (r.l || 0) + (r.b ? 0.5 : 0) + (r.k ? 0 : 0.1);
+  R.forEach((o, oi) => {
+    if (o.c <= 2) { const q = o.p; for (let k = 0; k + 3 < q.length; k += 2) cross([q[k], q[k + 1], q[k + 2], q[k + 3]], (ri, i, t) => { if (ri <= oi) return; const r = R[ri], s = G2.segX(q[k], q[k + 1], q[k + 2], q[k + 3], r.p[2 * i], r.p[2 * i + 1], r.p[2 * i + 2], r.p[2 * i + 3]); if (s < 0) return; if (score(r) > score(o)) XS.push(ri, i, t, oi, k / 2, s, HW.CLR); else XS.push(oi, k / 2, s, ri, i, t, HW.CLR); }); }
+    else if (!o.tu || (() => { let L = 0; for (let i = 2; i < o.p.length; i += 2) L += Math.hypot(o.p[i] - o.p[i - 2], o.p[i + 1] - o.p[i - 1]); return L < 400; })()) cross(o.p, (ri, i, t) => XS.push(ri, i, t, -1, 0, 0, o.c <= 9 ? HW.GC : 4));
+  });
+  for (const rl of M.rails || []) if (!rl.tu) cross(rl.p, (ri, i, t) => XS.push(ri, i, t, -1, 0, 0, HW.GC));
+  for (const w of M.waterL || []) cross(w.p, (ri, i, t) => XS.push(ri, i, t, -1, 0, 0, w.w >= 6 ? HW.GC : 4));
+  for (let k = 0; k < XS.length; k += 7) if (XS[k + 3] < 0) { const r = R[XS[k]], i = XS[k + 1]; for (const id of [r.hn[i], r.hn[i + 1]]) LB[id] = Math.max(LB[id], XS[k + 6]); }
+  const H = new Float64Array(N), hAt = (ri, i, t) => { const r = R[ri]; return H[r.hn[i]] + (H[r.hn[i + 1]] - H[r.hn[i]]) * t; };
+  spread(UB, HW.SU, false);
+  for (let it = 0; it < 5; it++) {
+    spread(LB, HW.SL, true);
+    for (let i = 0; i < N; i++) H[i] = Math.max(0, Math.min(LB[i], UB[i]));
+    let more = false;
+    for (let k = 0; k < XS.length; k += 7) { if (XS[k + 3] < 0) continue; const need = hAt(XS[k + 3], XS[k + 4], XS[k + 5]) + XS[k + 6], r = R[XS[k]], i = XS[k + 1]; if (hAt(XS[k], i, XS[k + 2]) < need - 0.05) for (const id of [r.hn[i], r.hn[i + 1]]) if (LB[id] < need) { LB[id] = need; more = true; } }
+    if (!more) break;
+  }
+  for (let pass = 0; pass < 4; pass++) { const H2 = Float64Array.from(H); for (let i = 0; i < N; i++) { if (UB[i] === 0) continue; const A = ADJ[i]; if (A.length < 2) continue; let s = 0, c = 0; for (let k = 0; k < A.length; k += 2) { s += H2[A[k]]; c++; } H[i] = Math.max((H2[i] + s / c) / 2, Math.min(LB[i], UB[i])); } } // 坡度轉折的凹處修圓一點（只往上修，跨越處的高度不會變低）
+  for (let k = 0; k < XS.length; k += 7) { const lo = XS[k + 3] < 0 ? 0 : hAt(XS[k + 3], XS[k + 4], XS[k + 5]); if (hAt(XS[k], XS[k + 1], XS[k + 2]) < lo + XS[k + 6] - 0.6) HW.conflicts++; } // 坡度不夠爬到要的高度（匝道太短）
+  for (const ri of mw) { const r = R[ri]; r.h = new Float32Array(r.hn.length); for (let i = 0; i < r.h.length; i++) r.h[i] = H[r.hn[i]] < 0.12 ? 0 : H[r.hn[i]]; r.hMax = Math.max(...r.h); }
+  HW.mw = mw; HW.xs = XS.length / 7;
+  // 互相接在一起的國道（同一個路口）：在橋面上可以從一條開到另一條
+  const byJ = new Map(); for (const ri of mw) { const r = R[ri]; for (let k = 1; k < r.j.length; k += 2) push(byJ, r.j[k], ri); }
+  for (const ri of mw) { const r = R[ri]; r.hwN = new Set(); for (let k = 1; k < r.j.length; k += 2) for (const o of byJ.get(r.j[k])) if (o !== ri) r.hwN.add(o); }
+}
 R.forEach((r, ri) => {
-  // 只有國道、快速道路的高架橋畫成高架（不能開上去）；一般道路的橋（過溪、跨鐵路的陸橋）和短的地下道都當成平面道路，
-  // 不然整個城市會被河和鐵路切成好幾塊，車子、導航都過不去
+  // 一般道路的橋（過溪、跨鐵路的陸橋）和短的地下道都當成平面道路，不然整個城市會被河和鐵路切成好幾塊，車子、導航都過不去。
+  // 國道網路（r.elev）是上面那一段算好高度的高架層
   if (r.c >= 3 && r.tu) { let L = 0; const p = r.p; for (let i = 2; i < p.length; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); if (L < 400) { r.tu = 0; r.under = 1; } }
-  r.elev = r.c <= 2 && !!(r.b || (r.l || 0) >= 1);
-  r.drive = r.c <= 9 ? !r.tu && !r.elev : false;
+  r.elev = r.c <= 2 ? 1 : 0;
+  r.drive = r.c <= 9 && !r.tu;
   const p = r.p, n = p.length / 2; r.len = [0];
   for (let i = 1; i < n; i++) r.len.push(r.len[i - 1] + Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]));
   for (let i = 0; i < n - 1; i++) {
@@ -62,12 +132,12 @@ R.forEach((r, ri) => {
   }
   for (let i = 0; i < n; i++) push(vtxTile, key(Math.floor(p[2 * i] / TILE), Math.floor(p[2 * i + 1] / TILE)), ri * 4096 + i);
   const j = r.j;
-  for (let k = 0; k < j.length; k += 2) { const vi = j[k], q = J[j[k + 1]]; q.x = p[2 * vi]; q.z = p[2 * vi + 1]; q.ends.push(ri, vi); q.deg += (vi === 0 || vi === n - 1) ? 1 : 2; if (!r.elev && !r.tu) { q.r = Math.max(q.r, r.w / 2); q.maxc = Math.min(q.maxc, r.c); } }
+  for (let k = 0; k < j.length; k += 2) { const vi = j[k], q = J[j[k + 1]]; q.x = p[2 * vi]; q.z = p[2 * vi + 1]; q.ends.push(ri, vi); q.deg += (vi === 0 || vi === n - 1) ? 1 : 2; if (!r.elev && !r.tu) { q.r = Math.max(q.r, r.w / 2); q.maxc = Math.min(q.maxc, r.c); q.gnd = 1; } }
 });
 for (let i = 0; i < M.signals.length; i += 2) { // 紅綠燈：對到最近的路口
   const x = M.signals[i], z = M.signals[i + 1]; let best = null, bd = 64;
   const a = segGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
-  for (const v of a) { const r = R[v >> 12]; for (let k = 0; k < r.j.length; k += 2) { const q = J[r.j[k + 1]], d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd && q.deg >= 3) { bd = d; best = q; } } }
+  for (const v of a) { const r = R[v >> 12]; for (let k = 0; k < r.j.length; k += 2) { const q = J[r.j[k + 1]], d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd && q.deg >= 3 && q.gnd) { bd = d; best = q; } } }
   if (best) best.sig = true;
 }
 // 每個路口都裝紅綠燈：三條以上可以開車的路（巷子以上，不算停車場通道、車道出入口）交會的地方
@@ -76,7 +146,7 @@ for (const q of J) {
   let arms = 0;
   for (let k = 0; k < q.ends.length; k += 2) { const r = R[q.ends[k]], vi = q.ends[k + 1]; if (!r.drive || r.c > 8) continue; arms += (vi === 0 || vi === r.p.length / 2 - 1) ? 1 : 2; }
   q.arms = arms;
-  if (arms >= 3 && !q.sig) { q.sig = true; sigAll++; }
+  if (arms >= 3 && !q.sig && q.gnd) { q.sig = true; sigAll++; } /* 國道上的分流、匯流點（沒有平面道路）不裝紅綠燈 */
 }
 W.sigAdded = sigAll;
 W.roads = R; W.junctions = J; W.segGrid = segGrid; W.segTile = segTile; W.vtxTile = vtxTile; W.key = key;
@@ -87,18 +157,21 @@ R.forEach((r, ri) => {
   const j = r.j;
   for (let k = 0; k + 2 < j.length; k += 2) {
     const i0 = j[k], i1 = j[k + 2], a = j[k + 1], b = j[k + 3]; if (i1 <= i0) continue;
-    const e = { id: E.length, ri, i0, i1, a, b, len: r.len[i1] - r.len[i0], c: r.c, w: r.w, o: r.o };
+    const e = { id: E.length, ri, i0, i1, a, b, len: r.len[i1] - r.len[i0], c: r.c, w: r.w, o: r.o, mw: r.c <= 2 ? (r.k ? 2 : 1) : 0 }; /* mw：1 國道主線、2 交流道匝道 */
     E.push(e); (J[a].e = J[a].e || []).push(e.id); (J[b].e = J[b].e || []).push(e.id);
   }
 });
 /* 沿著一段路取點：s 從 a 端算起的距離，side 是往右的偏移 */
 W.edgePt = function (e, s, side) {
   const r = R[e.ri], p = r.p, L = r.len, target = L[e.i0] + Math.max(0, Math.min(e.len, s));
-  let i = e.i0; while (i < e.i1 - 1 && L[i + 1] < target) i++;
+  let i = e.i0; if (e.i1 - e.i0 > 12) { let lo = e.i0, hi = e.i1 - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (L[m] < target) lo = m; else hi = m - 1; } i = lo; } else while (i < e.i1 - 1 && L[i + 1] < target) i++; /* 國道的路段很長：用二分搜尋 */
   const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3], sl = L[i + 1] - L[i] || 1, t = (target - L[i]) / sl;
   const dx = (bx - ax) / sl, dz = (bz - az) / sl;
   return { x: ax + (bx - ax) * t - dz * (side || 0), z: az + (bz - az) * t + dx * (side || 0), dx, dz };
 };
+/* 國道路段上某一點的橋面高度（一般道路是 0）：s 從路段 a 端算起 */
+W.roadH = function (ri, s) { const r = R[ri], h = r.h; if (!h) return 0; const L = r.len; if (s <= 0) return h[0]; if (s >= L[L.length - 1]) return h[h.length - 1]; let lo = 0, hi = L.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (L[m] <= s) lo = m; else hi = m - 1; } return h[lo] + (h[lo + 1] - h[lo]) * (s - L[lo]) / ((L[lo + 1] - L[lo]) || 1); };
+W.edgeY = function (e, s) { return e.mw ? W.roadH(e.ri, R[e.ri].len[e.i0] + Math.max(0, Math.min(e.len, s))) : 0; };
 /* 夜市：攤子擺滿整條街，是行人徒步區。路段有三成以上在夜市範圍裡就標 market，一般車流、警車不開進去 */
 {
   const NM = M.land.filter(l => l.t === 2 && /夜市/.test(NAMES[l.n] || '')).map(l => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < l.p.length; i += 2) { x0 = Math.min(x0, l.p[i]); x1 = Math.max(x1, l.p[i]); z0 = Math.min(z0, l.p[i + 1]); z1 = Math.max(z1, l.p[i + 1]); } return { p: l.p, bb: [x0, z0, x1, z1] }; });
@@ -330,8 +403,77 @@ W.rayHit = function (ox, oy, oz, dx, dy, dz, maxT, skipThin) {
 /* ---------- 路面與人行道 ---------- */
 const raised = new Map(); // 騎樓、店裡的地板（由區塊產生時登記）
 W.addRaised = function (p, y, owner) { const o = W.addPoly(p, 0, owner); o.raised = y; o.p2 = p; return o; };
-W.groundY = function (x, z) {
+/* ---------- 國道橋面（分層）：站在哪一層、護欄、引道側邊 ----------
+   橋面不放進一般的碰撞格子：橋下的路、建築、行人照常；在橋面上的人和車只跟護欄碰撞（W.hwMove），高度用 W.groundY(x, z, y)。 */
+const hwCell = new Set(); for (const [k, a] of segGrid) if (a.some(v => R[v >> 12].h)) hwCell.add(k);
+W.hwCell = hwCell;
+/* (x,z) 腳下的國道橋面：腳的高度 y 往上 0.75 m 以內最高的那一層（y 沒給就是任何一層）；pad：比路寬多算的邊 */
+W.hwAt = function (x, z, y, pad) {
+  const k = key(Math.floor(x / CELL), Math.floor(z / CELL)); if (!hwCell.has(k)) return null;
+  let best = null;
+  for (const v of segGrid.get(k)) {
+    const ri = v >> 12, r = R[ri]; if (!r.h) continue; const i = v & 4095, p = r.p;
+    const q = near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), hw = r.w / 2 + (pad || 0); if (q[3] > hw * hw) continue;
+    const h = r.h[i] + (r.h[i + 1] - r.h[i]) * q[2]; if (y !== undefined && h > y + 0.75) continue;
+    if (!best || h > best.h + 0.05 || (h > best.h - 0.05 && q[3] < best.d * best.d)) best = { h, ri, i, t: q[2], d: Math.sqrt(q[3]), cx: q[0], cz: q[1] }; /* 同一層取最近的那段 */
+  }
+  return best;
+};
+/* 人、車移動之後：o 有 y（腳的高度）和 hwRi（站在哪一條國道上，-1 是地面）；q 是要推的圓心（車子前後兩個圓），rad 半徑。
+   在橋面上：只能留在這條和接在一起的國道上，走到邊邊被護欄擋回來（引道快到地面的地方沒有護欄）。
+   在地面：撞到還不夠高、底下鑽不過去的引道側邊（實心的擋土牆）會被推開；從引道口走上去就算到了橋面上。回傳碰撞的法線 */
+W.hwMove = function (q, rad, o) {
+  const k = key(Math.floor(q.x / CELL), Math.floor(q.z / CELL)), y = o.y || 0, a = hwCell.has(k) ? segGrid.get(k) : null;
+  if (o.hwRi >= 0 && y > 0.6) {
+    if (!a) { o.hwRi = -1; return null; }
+    const r0 = R[o.hwRi]; let inR = -1, inRat = 9, nb = null, nbEx = 1e9;
+    for (const v of a) {
+      const ri = v >> 12, r = R[ri]; if (!r.h || (ri !== o.hwRi && !r0.hwN.has(ri))) continue;
+      const i = v & 4095, p = r.p, qq = near(q.x, q.z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), h = r.h[i] + (r.h[i + 1] - r.h[i]) * qq[2]; if (Math.abs(h - y) > 1.5) continue;
+      const d = Math.sqrt(qq[3]), lim = Math.max(0.2, r.w / 2 - 0.32 - rad);
+      if (d <= lim) { if (d / lim < inRat) { inRat = d / lim; inR = ri; } } else if (d - lim < nbEx) { nbEx = d - lim; nb = { d, lim, cx: qq[0], cz: qq[1], h, sx: p[2 * i + 2] - p[2 * i], sz: p[2 * i + 3] - p[2 * i + 1] }; }
+    }
+    if (inR >= 0) { o.hwRi = inR; return null; }
+    if (!nb) { o.hwRi = -1; return null; }
+    if (nb.h < 0.6) { if (nb.d > nb.lim + rad + 0.4) o.hwRi = -1; return null; }
+    let dx = q.x - nb.cx, dz = q.z - nb.cz, d = nb.d; if (d < 1e-6) { const l = Math.hypot(nb.sx, nb.sz) || 1; dx = -nb.sz / l; dz = nb.sx / l; d = 1; }
+    q.x = nb.cx + dx / d * nb.lim; q.z = nb.cz + dz / d * nb.lim; return { x: -dx / d, z: -dz / d };
+  }
+  o.hwRi = -1; if (!a) return null;
+  let hit = null;
+  for (const v of a) {
+    const ri = v >> 12, r = R[ri]; if (!r.h) continue;
+    const i = v & 4095, p = r.p, qq = near(q.x, q.z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), h = r.h[i] + (r.h[i + 1] - r.h[i]) * qq[2], dh = h - y, hw = r.w / 2, d = Math.sqrt(qq[3]);
+    if (dh > 0.7 && dh < 4.6 && d < hw + rad) {
+      let nx = q.x - qq[0], nz = q.z - qq[1]; if (d < 1e-6) { const l = Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]) || 1; nx = -(p[2 * i + 3] - p[2 * i + 1]) / l; nz = (p[2 * i + 2] - p[2 * i]) / l; } else { nx /= d; nz /= d; }
+      q.x = qq[0] + nx * (hw + rad + 0.02); q.z = qq[1] + nz * (hw + rad + 0.02); hit = { x: nx, z: nz };
+    } else if (Math.abs(dh) <= 0.75 && d < hw - 0.3 && h > 0.05) o.hwRi = ri;
+  }
+  return hit;
+};
+/* 走路的玩家：在橋面上就不跟地面的東西碰撞（回傳 true）。從橋上掉下去（翻過護欄）落地會受傷：高 4 m 以上才算 */
+W.hwFoot = function (p, rad) {
+  const on = p.hwRi >= 0 && p.y > 0.6; W.hwMove(p, rad, p);
+  const t = G.t || 0, fresh = p.hwT === undefined || t - p.hwT > 1.5 || Math.hypot(p.x - p.hwX, p.z - p.hwZ) > 4; // 傳送、上下車：重新算
+  if (fresh) p.hwTop = p.y;
+  else if (p.vy > -0.5 && p.jumpT === undefined) { const fall = (p.hwTop || 0) - p.y; if (fall > 4 && G.hurtPlayer) { G.hurtPlayer((fall - 3) * 9, null); G.shake = Math.max(G.shake || 0, 0.7); } p.hwTop = p.y; }
+  p.hwT = t; p.hwX = p.x; p.hwZ = p.z;
+  return on && p.hwRi >= 0;
+};
+/* 站在橋面上面向護欄按跳：翻過去。外面是另一條同高的國道就落在那裡，不然就掉下去 */
+W.hwVault = function (p, gy) {
+  if (!(p.hwRi >= 0 && p.y > 0.6)) return null;
+  const here = W.hwAt(p.x, p.z, p.y); if (!here || here.h < 0.6) return null;
+  const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw); let dE = -1;
+  for (let d = 0.3; d <= 1.15; d += 0.1) { const a = W.hwAt(p.x + fx * d, p.z + fz * d, p.y, -0.35); if (!a || Math.abs(a.h - gy) > 1.2) { dE = d; break; } }
+  if (dE < 0) return null;
+  const ex = p.x + fx * (dE + 1.0), ez = p.z + fz * (dE + 1.0), land = W.hwAt(ex, ez, p.y + 0.3, -0.4), on = !!land && Math.abs(land.h - gy) < 1.2;
+  p.hwRi = on ? land.ri : -1;
+  return { sx: p.x, sz: p.z, ex, ez, wx: p.x + fx * dE, wz: p.z + fz * dE, y0: p.y, top: gy + 1.05, y1: on ? land.h : gy, t: 0, dur: 0.6, h: 1.05, kind: 1, hw: true };
+};
+W.groundY = function (x, z, y) {
   const k = key(Math.floor(x / CELL), Math.floor(z / CELL));
+  if (y !== undefined && hwCell.has(k)) { const d = W.hwAt(x, z, y, 0.2); if (d && d.h > 0.05) return d.h; } // 國道橋面（給了腳的高度才查）
   if (sGrid.has(k)) { const sa = W.stairAt(x, z); if (sa) return sa.y; } // 親水階梯
   const a = swGrid.get(k);
   if (a) for (const v of a) {
@@ -350,7 +492,7 @@ W.groundY = function (x, z) {
 };
 W.onRoad = function (x, z) {
   const a = segGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!a) return false;
-  for (const v of a) { const r = R[v >> 12]; if (!r.drive) continue; const i = v & 4095, p = r.p; if (near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3])[3] < (r.w / 2) ** 2) return true; }
+  for (const v of a) { const r = R[v >> 12]; if (!r.drive) continue; const i = v & 4095, p = r.p, q = near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]); if (q[3] < (r.w / 2) ** 2 && !(r.h && r.h[i] + (r.h[i + 1] - r.h[i]) * q[2] > 1)) return true; } // 高架的國道底下不算車道
   return false;
 };
 /* 半徑 r 的東西碰到車道：往最近的路邊推出去（回傳新位置）；沒碰到車道回傳 null。路燈、電線桿、號誌桿、樹不能立在馬路中間 */
@@ -360,7 +502,7 @@ W.roadPush = function (x, z, r) {
   for (const v of a) {
     const rd = R[v >> 12]; if (!rd.drive) continue;
     const i = v & 4095, p = rd.p, q = near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), lim = rd.w / 2 + r;
-    if (q[3] >= lim * lim) continue;
+    if (q[3] >= lim * lim || (rd.h && rd.h[i] + (rd.h[i + 1] - rd.h[i]) * q[2] > 1)) continue; // 高架國道底下可以立東西
     const d = Math.sqrt(q[3]), deficit = lim - d; if (deficit <= bd) continue; bd = deficit;
     let nx, nz; if (d > 1e-4) { nx = (x - q[0]) / d; nz = (z - q[1]) / d; } else { const sx = p[2 * i + 2] - p[2 * i], sz = p[2 * i + 3] - p[2 * i + 1], L = Math.hypot(sx, sz) || 1; nx = -sz / L; nz = sx / L; }
     best = [q[0] + nx * (lim + 0.05), q[1] + nz * (lim + 0.05)];
@@ -374,19 +516,44 @@ W.offRoad = function (x, z, r) {
   return null;
 };
 /* 最近的一段車道（給車流、行人用） */
-W.nearestEdge = function (x, z, maxD, filter) {
+W.nearestEdge = function (x, z, maxD, filter, lv) { // lv：沒給＝地面的路（離地 1 m 以上的國道不算）、數字＝那個高度的路、'any'＝全部
   let best = null, bd = (maxD || 60) ** 2;
   const rr = Math.ceil((maxD || 60) / CELL);
   const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
   for (let i = ci - rr; i <= ci + rr; i++) for (let j = cj - rr; j <= cj + rr; j++) {
     const a = segGrid.get(key(i, j)); if (!a) continue;
     for (const v of a) { const ri = v >> 12, r = R[ri]; if (!r.drive) continue; const si = v & 4095, p = r.p; const q = near(x, z, p[2 * si], p[2 * si + 1], p[2 * si + 2], p[2 * si + 3]); if (q[3] >= bd) continue;
+      if (!r.h && typeof lv === 'number' && lv > 1.5) continue; /* 站在高架上：底下的平面道路不算 */
+      if (r.h && lv !== 'any') { const h = r.h[si] + (r.h[si + 1] - r.h[si]) * q[2]; if (lv === undefined ? h > 1 : Math.abs(h - lv) > 2.5) continue; }
       const s = r.len[si] + q[2] * (r.len[si + 1] - r.len[si]); const e = W.edgeAt(ri, s); if (!e || (filter && !filter(e))) continue; bd = q[3]; best = { e, s: s - r.len[e.i0], x: q[0], z: q[1], d: Math.sqrt(q[3]) }; }
   }
   return best;
 };
 const edgeByRoad = new Map(); for (const e of E) push(edgeByRoad, e.ri, e);
 W.edgeAt = function (ri, s) { const a = edgeByRoad.get(ri); if (!a) return null; const r = R[ri]; for (const e of a) if (s >= r.len[e.i0] - 1e-6 && s <= r.len[e.i1] + 1e-6) return e; return null; };
+/* 國道的綠色指示牌：出口預告（門架）、出口（分流的地方）、匝道口的方向牌、主線的路線確認牌。{ ri, s 沿路距離, kind, t1, t2 } */
+{
+  const DEST = { '中壢交流道': ['中壢　Zhongli', '中壢'], '中豐交流道': ['中壢　平鎮', '平鎮'], '內壢交流道': ['內壢　Neili', '內壢'] };
+  const north = (ri, i) => { const p = R[ri].p, k = Math.min(i, p.length / 2 - 2); return (p[2 * k + 2] - p[2 * k]) - (p[2 * k + 3] - p[2 * k + 1]) > 0; }; // 往東北（台北）是北上
+  const route = r => /五股楊梅/.test(NAMES[r.n] || '') ? '國道1號　五楊高架' : '國道1號　中山高';
+  const SG = HW.signs = [];
+  const byJ = new Map(); for (const ri of HW.mw) { const r = R[ri]; for (let k = 0; k < r.j.length; k += 2) push(byJ, r.j[k + 1], [ri, r.j[k]]); }
+  for (const ri of HW.mw) {
+    const L = R[ri]; if (!L.k) continue; const nm = NAMES[L.n] || '', d = DEST[nm];
+    const j0 = L.j[0] === 0 ? L.j[1] : -1, j1 = L.j[L.j.length - 2] === L.p.length / 2 - 1 ? L.j[L.j.length - 1] : -1;
+    // 出口：匝道從主線分出去（主線從這個路口經過或在這裡接下一段）
+    if (d && j0 >= 0) for (const [mi, vi] of byJ.get(j0) || []) {
+      const M = R[mi]; if (M.k || vi === 0) continue; const sAt = M.len[vi];
+      SG.push({ ri: mi, s: Math.max(20, sAt - 6), kind: 'gore', t1: '出口　EXIT', t2: d[1] });
+      for (const back of [1000, 400]) { let ci = mi, cs = sAt - back; for (let hop = 0; hop < 6 && cs < 0; hop++) { const C = R[ci], js = C.j[0] === 0 ? C.j[1] : -1; let pv = null; for (const [o, ov] of byJ.get(js) || []) if (o !== ci && !R[o].k && ov === R[o].p.length / 2 - 1) pv = o; if (pv === null) break; ci = pv; cs += R[pv].len[R[pv].len.length - 1]; } /* 往上游找前一段主線 */
+        if (cs >= 0) SG.push({ ri: ci, s: Math.max(8, Math.min(cs, R[ci].len[R[ci].len.length - 1] - 8)), kind: 'gantry', t1: d[0], t2: '出口　' + (back >= 1000 ? '1 公里' : back + ' 公尺') }); }
+    }
+    // 入口：匝道從平面道路開上去
+    if (j0 >= 0 && J[j0].gnd) { let n2 = ri, up = null; for (let hop = 0; hop < 4 && !up; hop++) { const R2 = R[n2], je = R2.j[R2.j.length - 1]; let nx = -1; for (const [mi, vi] of byJ.get(je) || []) { if (mi === n2) continue; if (!R[mi].k) { up = [mi, vi]; break; } if (vi === 0) nx = mi; } if (nx < 0) break; n2 = nx; }
+      if (up) { const nb = north(up[0], up[1]); SG.push({ ri, s: Math.min(10, L.len[L.len.length - 1] * 0.3), kind: 'post', t1: '國道1號　' + (nb ? '北上' : '南下'), t2: nb ? '桃園　台北' : '楊梅　新竹' }); } }
+  }
+  for (const ri of HW.mw) { const M = R[ri]; if (M.k) continue; const Lt = M.len[M.len.length - 1]; for (let s = 700; s < Lt - 100; s += 1500) { const i = M.len.findIndex(v => v > s) - 1; SG.push({ ri, s, kind: 'post', t1: route(M), t2: north(ri, Math.max(0, i)) ? '北上　台北' : '南下　新竹' }); } }
+}
 
 /* ---------- 河川、圳溝、埤塘（水面在地面以下）與橋 ---------- */
 // 線狀水道（河、溪、圳、排水溝）每一段是一個四邊形，兩岸用斜接接起來；埤塘和 OSM 畫成面的河道是多邊形。
@@ -888,7 +1055,7 @@ function drawMapTile(i, j) {
   const seen = new Set();
   for (const pass of [0, 1]) for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const v of segTile.get(key(a, b)) || []) {
     const r = R[v >> 12]; if (r.tu || (pass === 0) !== (r.c >= 6)) continue; const si = v & 4095, p = r.p;
-    x.strokeStyle = r.elev ? '#6b6150' : RCOL(r.c); x.lineWidth = Math.max(1.2, r.w * (r.c >= 10 ? 0.6 : 1));
+    x.strokeStyle = RCOL(r.c); x.lineWidth = Math.max(1.2, r.w * (r.c >= 10 ? 0.6 : 1));
     x.beginPath(); x.moveTo(p[2 * si] - X0, p[2 * si + 1] - Z0); x.lineTo(p[2 * si + 2] - X0, p[2 * si + 3] - Z0); x.stroke();
   }
   for (const rl of railTile.get(key(i, j)) || []) { if (rl.tu) continue; x.strokeStyle = '#8a7f6a'; x.lineWidth = 3; x.setLineDash([6, 4]); x.beginPath(); x.moveTo(rl.p[0] - X0, rl.p[1] - Z0); for (let k = 2; k < rl.p.length; k += 2) x.lineTo(rl.p[k] - X0, rl.p[k + 1] - Z0); x.stroke(); x.setLineDash([]); }
@@ -915,7 +1082,7 @@ W.bigMap = function () {
   for (const w of M.waterP) { path(w.p); x.closePath(); x.fillStyle = WM; x.fill(); }
   x.strokeStyle = WM; for (const w of M.waterL) { x.lineWidth = Math.max(0.8, w.w * sc); path(w.p); x.stroke(); }
   x.lineCap = 'round'; x.lineJoin = 'round';
-  for (const pass of [11, 9, 7, 5, 3, 1]) for (const r of R) { if (r.tu || r.c > pass || r.c <= pass - 2) continue; x.strokeStyle = r.elev ? '#6b6150' : RCOL(r.c); x.lineWidth = Math.max(r.c <= 5 ? 1.4 : 0.6, r.w * sc); path(r.p); x.stroke(); }
+  for (const pass of [11, 9, 7, 5, 3, 1]) for (const r of R) { if (r.tu || r.c > pass || r.c <= pass - 2) continue; x.strokeStyle = RCOL(r.c); x.lineWidth = Math.max(r.c <= 5 ? 1.4 : 0.6, r.w * sc); path(r.p); x.stroke(); }
   x.strokeStyle = '#a08f6a'; x.lineWidth = 2; for (const rl of M.rails) { if (rl.tu) continue; path(rl.p); x.stroke(); }
   x.strokeStyle = 'rgba(255,225,77,.55)'; x.lineWidth = 2; x.setLineDash([8, 6]); for (const b of M.boundary) { path(b); x.stroke(); } x.setLineDash([]);
   W._big = c; return c;
