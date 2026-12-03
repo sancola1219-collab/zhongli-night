@@ -723,9 +723,12 @@ window.SelfTest = function () {
       const mwD = rd ? new Set(rd.steps.map(s => s.ri).filter(ri => R[ri].c <= 2 && !R[ri].k)).size : 0, mwW = rw ? rw.steps.filter(s => R[s.ri].c <= 2 && !R[s.ri].k).length : -1;
       ok('導航：開車會走國道，走路不走國道', mwD >= 2 && mwW === 0, '直線 ' + Math.round(fd) + ' m：開車路線經過國道主線 ' + mwD + ' 段、走路 ' + mwW + ' 段');
     }
-    /* 效能：國道那幾格產生區塊時，國道那一步不會卡太久 */
-    { W.prof = { on: true }; const t0 = performance.now(); W.ensure(1300, -4000); const tt = performance.now() - t0, P = W.prof.max || {}, S = W.prof.sum || {}; W.prof = {}; const mx = Math.max(P.roads || 0, P.hw || 0), other = Math.max(0, ...Object.keys(P).filter(k => k !== 'roads' && k !== 'hw').map(k => P[k])), share = ((S.roads || 0) + (S.hw || 0)) / Math.max(1, tt); /* 電腦很忙時毫秒數會變大：跟同一批的其他步驟比 */
-      ok('效能：國道交流道附近產生區塊時，國道那一步不比原本最慢的步驟慢，占建區塊時間不到兩成', !Object.keys(P).length || ((mx < 60 || mx <= other) && share < 0.2), Object.keys(P).length ? '道路／國道單步最久 ' + mx.toFixed(1) + ' ms、其他步驟最久 ' + other.toFixed(1) + ' ms、道路加國道占 ' + Math.round(share * 100) + '%（整批 ' + Math.round(tt) + ' ms）' : '（區塊已經建好，略過）'); }
+    /* 效能：國道那幾格產生區塊時，國道那一步不會卡太久。電腦很忙時任何一步都可能被拖慢幾百毫秒，所以取三個交流道附近地點的中位數，跟同一批的其他步驟比 */
+    { const res = []; let tt = 0, fwS = 0;
+      for (const [x, z] of [[1300, -4000], [-1064, -1778], [-2078, -983], [1327, -4137], [662, -3423]]) { if (res.length >= 3) break; W.prof = { on: true }; const t0 = performance.now(); W.ensure(x, z); const d = performance.now() - t0, P = W.prof.max || {}, S = W.prof.sum || {}; W.prof = {}; if (!Object.keys(P).length) continue;
+        res.push([Math.max(P.roads || 0, P.hw || 0), Math.max(0, ...Object.keys(P).filter(k => k !== 'roads' && k !== 'hw').map(k => P[k]))]); tt += d; fwS += (S.roads || 0) + (S.hw || 0); }
+      const med = i => { const a = res.map(q => q[i]).sort((a, b) => a - b); return a[a.length >> 1]; }, mx = res.length ? med(0) : 0, other = res.length ? med(1) : 0, share = fwS / Math.max(1, tt);
+      ok('效能：國道交流道附近產生區塊時，國道那一步不比原本最慢的步驟慢，占建區塊時間不到兩成', !res.length || ((mx < 60 || mx <= other) && share < 0.2), res.length ? res.length + ' 個地點的中位數：道路／國道單步最久 ' + mx.toFixed(1) + ' ms、其他步驟最久 ' + other.toFixed(1) + ' ms；道路加國道占 ' + Math.round(share * 100) + '%（整批 ' + Math.round(tt) + ' ms）' : '（區塊已經建好，略過）'); }
     } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; K3.KeyW = K3.KeyS = K3.KeyA = K3.KeyD = false; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
   }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
