@@ -393,6 +393,35 @@ window.SelfTest = function () {
     } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; Input.keys.KeyW = Input.keys.KeyS = Input.keys.KeyD = Input.keys.KeyA = false; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
   }
 
+  // 21. 3D 草（公園長出草葉、人和車踩過壓下去、慢慢彈回來、颱風大幅擺動、手機降級、效能）
+  if (G.grass) { const GR = G.grass; fresh(); G.clock = 14; G.rain = 0; G.raining = false; if (G.weather) G.weather.set('clear');
+    try {
+    T.tp(A.park.x, A.park.z); clearAround(p.x, p.z, 30); GR.flush(); G.sim(0.3);
+    { const arr = GR.mesh.geometry.attributes.gi.array, n = GR.n, st = Math.max(1, Math.floor(n / 400)); let road = 0, solid = 0, cnt = 0; for (let i = 0; i < n; i += st) { const x = arr[i * 4], z = arr[i * 4 + 1]; cnt++; if (W.onRoad(x, z)) road++; if (W.hitsSolid(x, z, 0.05)) solid++; }
+      ok('3D 草：公園裡長出一根一根的草（只在玩家附近），不會長在馬路、房子、水裡', n > 5000 && road === 0 && solid <= Math.ceil(cnt * 0.01), A.park.name + ' ' + n + ' 根、' + GR.blocks + ' 個區塊、抽查 ' + cnt + ' 根壓到路 ' + road + '、在障礙物裡 ' + solid); }
+    // 人走過去：草被壓倒留下一條路徑，旁邊的草沒事，過一陣子慢慢彈回來
+    GR.clearTrample(); const pts = []; G.cam.yaw = 0.6; for (let i = 0; i < 6; i++) { T.hold('KeyW', 0.25); pts.push([p.x, p.z]); }
+    let tr0 = 0, side = 0; for (const q of pts) { tr0 = Math.max(tr0, GR.trampleAt(q[0], q[1])); side = Math.max(side, GR.trampleAt(q[0] + Math.cos(0.6) * 3, q[1] - Math.sin(0.6) * 3)); }
+    G.sim(20); let tr1 = 0; for (const q of pts) tr1 = Math.max(tr1, GR.trampleAt(q[0], q[1]));
+    ok('人走過去草會往外倒、壓出一條路徑，旁邊的草沒事，過一陣子慢慢彈回來', tr0 > 0.6 && side < 0.05 && tr1 < tr0 * 0.4, '剛走過 ' + tr0.toFixed(2) + '、旁邊 3 m ' + side.toFixed(2) + '、20 秒後 ' + tr1.toFixed(2));
+    // 路人站著、車子開過去也會壓出痕跡（車子是兩條車轍）
+    GR.clearTrample(); const gx = p.x, gz = p.z, man = E.spawnNPC({ type: 'civ', state: 'idle', name: '路人', x: gx + 2, z: gz + 2, temp: true }); man.pause = 99; G.sim(0.3); const tm = GR.trampleAt(man.x, man.z); E.removeNPC(man);
+    const cy = 1.0, car = E.spawnVehicle('sedan', gx - 6, gz - 4, cy); for (let i = 0; i < 60; i++) { car.x += Math.sin(cy) * 0.15; car.z += Math.cos(cy) * 0.15; car.speed = 0; G.tick(1 / 60); Input.endFrame(); }
+    const bx = car.x - Math.sin(cy) * 4, bz = car.z - Math.cos(cy) * 4, rx = Math.cos(cy), rz = -Math.sin(cy), w = car.spec.wid * 0.42, tL = GR.trampleAt(bx + rx * w, bz + rz * w), tR = GR.trampleAt(bx - rx * w, bz - rz * w), tC = GR.trampleAt(bx, bz); E.removeVeh(car);
+    ok('路人站的地方、車子開過的兩條車轍，草都會被壓下去', tm > 0.5 && tL > 0.5 && tR > 0.5 && tC < 0.3, '路人 ' + tm.toFixed(2) + '、車轍 ' + tL.toFixed(2) + '／' + tR.toFixed(2) + '、兩輪中間 ' + tC.toFixed(2));
+    // 風：平常微風，颱風時草大幅擺動（shader 讀 G.wind）
+    let w0 = 0; for (let i = 0; i < 8; i++) { G.sim(0.25); w0 = Math.max(w0, GR.U.uWind.value.z); }
+    G.weather.set('typhoon'); let w1 = 0; for (let i = 0; i < 24; i++) { G.sim(0.25); w1 = Math.max(w1, GR.U.uWind.value.z); } G.weather.set('clear'); G.sim(0.5);
+    ok('草會隨風擺動，颱風時風速大、草大幅倒伏', w0 > 0.5 && w0 < 8 && w1 > 14, '平常 ' + w0.toFixed(1) + ' m/s、颱風 ' + w1.toFixed(1) + ' m/s');
+    // 手機版降級：範圍小、草少
+    const nHi = GR.n, tc0 = G.touch.on; G.touch.on = true; GR.flush(); const nLo = GR.n; G.touch.on = tc0; GR.flush();
+    ok('手機版自動降級（範圍小、草少）', nLo > 500 && nLo < nHi * 0.6, '電腦 ' + nHi + ' 根 → 手機 ' + nLo + ' 根');
+    // 效能：每格更新、產生一個區塊、組合的時間
+    T.tp(A.park.x + 40, A.park.z + 30); GR.prof.genMax = 0; let um = 0; for (let i = 0; i < 120; i++) { const t0 = performance.now(); GR.update(1 / 60); um = Math.max(um, performance.now() - t0); }
+    ok('效能：草每格更新、產生新區塊都很快', GR.prof.upd < 1.5 && GR.prof.genMax < 8 && GR.prof.asm < 4, '每格平均 ' + GR.prof.upd.toFixed(2) + ' ms、最久 ' + um.toFixed(1) + ' ms、一個區塊最久 ' + GR.prof.genMax.toFixed(1) + ' ms、組合 ' + GR.prof.asm.toFixed(1) + ' ms');
+    } finally { if (G.weather) G.weather.set('clear'); GR.clearTrample(); }
+  }
+
   // 12. 角色與存檔（第 9 格）
   fresh(); const keep = { char: p.char, pname: p.pname, look: p.look };
   const ch = G.CHARS[2]; G.newGame(ch, '測試員', 9); TestKit(); const s9 = G.readSlot(9);

@@ -151,6 +151,7 @@
       const edges = [[x0, z0, x1, z0, kindAt(i, j - 1)], [x1, z0, x1, z1, kindAt(i + 1, j)], [x1, z1, x0, z1, kindAt(i, j + 1)], [x0, z1, x0, z0, kindAt(i - 1, j)]].filter(e => e[4] !== kind);
       if (kind === 'grass' || kind === 'shade') { // 草地：樹、灌木、花
         quadFlat(base, flat, 0.035, S.grass, kind === 'shade' ? 0xd0dcbc : 0xdce8cc, 6);
+        if (W.grassLot) W.grassLot(T, x0, z0, kind); /* 3D 草：登記這格草坪（grass.js） */
         if (kind === 'shade') { const q = [x + (rnd(1) - 0.5) * 2, z + (rnd(2) - 0.5) * 2]; if (free(q[0], q[1], 1.3)) tree2(q[0], q[1], 1.0 + rnd(3) * 0.4); }
         else if (rnd(4) < 0.45) { const q = at(5); if (free(q[0], q[1], 1.1)) tree2(q[0], q[1], 0.7 + rnd(6) * 0.45); }
         for (let k = 0; k < 2; k++) if (rnd(10 + k) < 0.55) { const q = at(12 + k); if (free(q[0], q[1], 0.6)) { bush(q[0], q[1], 0.8 + rnd(14 + k) * 0.6, seed + k); thin(q[0], q[1], 0.45, 0.8); } }
