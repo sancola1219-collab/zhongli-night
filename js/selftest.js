@@ -471,6 +471,31 @@ window.SelfTest = function () {
     v = drive(30); const y0 = v.yaw; let t90 = 9; for (let t = 0; t < 2.5; t += 1 / 30) { stick(0.95, -0.35); G.sim(1 / 30); if (t90 === 9 && Math.abs(ang(v.yaw, y0)) > Math.PI / 2) t90 = t; }
     stick(0, 0); Input.axis = null; KK.KeyW = KK.KeyS = KK.KeyA = KK.KeyD = false; G.exitVehicle(true); E.removeVeh(v);
     ok('手機搖桿開車：推多少轉多少、高速換車道不會打滑飄移，路口推到底轉得過去', inCar && slip * 57.3 < 2 && herr < 5 && off > 2 && off < 9 && t90 < 2.2, '時速 78 換車道：橫移 ' + off.toFixed(1) + ' m、車頭偏 ' + herr.toFixed(1) + '°、側滑最大 ' + (slip * 57.3).toFixed(1) + '°；時速 30 轉 90° 要 ' + t90.toFixed(1) + ' 秒'); }
+  // 19. 闖關任務（車站前的任務仲介阿德，十關：護送、搜尋、載人、打倒…）
+  { fresh(); const QL = MS.quests || [], QG = MS.questGiver; const d0 = { ...MS.done }; for (const d of QL) delete MS.done[d.id]; let info = '', ok1 = false;
+    if (QG && QL.length === 10) { T.tp(QG.x + 1.4, QG.z, 0); G.sim(0.2); const pr = UI._c._p || ''; T.tap('KeyE'); const m = UI.M, items = m ? m.items.map(it => it.label) : []; const note = m ? String(m.o.note) : ''; UI.closeAll();
+      ok1 = /阿德/.test(pr) && items.length === 1 && /第 1 關/.test(items[0]) && (note.match(/🔒/g) || []).length === 9; info = items.join('、'); }
+    ok('闖關任務：車站前找任務仲介阿德，看板列出十關，一開始只能挑第 1 關', ok1, info);
+    const run = (k) => { UI.closeAll(); if (MS.active) MS.fail('reset', true); T.reset(); MS.start(QL[k]); if (QL[k].start) QL[k].start(MS.ctx); return MS.ctx; }, stepTo = () => { const s = MS.active.steps[MS.idx]; T.tp(s.x, s.z, 0); G.sim(0.4); };
+    // 第 1 關：找到阿嬤、陪她走回家
+    let c = run(0), m0 = p.money; stepTo(); T.tp(c.ama.x + 1.6, c.ama.z, 0); G.sim(0.4); const met = MS.idx === 2 && c.ama.state === 'follow'; const dd = c.dest;
+    T.tp(dd.x + 1.2, dd.z, 0); G.sim(2.0); ok('第 1 關（幫助）：找到迷路的阿嬤，她會跟著你走，陪她走到家門口就過關', met && !!MS.done.q1 && p.money - m0 === 600 && MS.avail(QL[1]), '過關 ' + !!MS.done.q1 + '、獎金 $' + (p.money - m0));
+    // 第 2 關：搜尋（遠處看不到、提示會變），找到再還給失主
+    c = run(1); stepTo(); T.tp(c.owner.x + 1.6, c.owner.z, 0); G.sim(0.4); const pk = c.find, ring = !!(c.rings && c.rings.length); T.tp(pk.x + 40, pk.z, 0); G.sim(0.3); const far = String(UI._c.objective || ''), hidFar = !pk.g.visible;
+    T.tp(pk.x + 5, pk.z, 0); G.sim(0.3); const near = String(UI._c.objective || ''), seen = pk.g.visible; T.tp(pk.x, pk.z, 0); G.sim(0.3); const got = pk.taken; T.tp(c.owner.x + 1.6, c.owner.z, 0); G.sim(0.5);
+    ok('第 2 關（找東西）：只給紫色範圍，遠處看不到東西、越近提示越明確，找到皮夾還給失主', ring && hidFar && seen && /還很遠|有點近/.test(far) && /很近|就在附近/.test(near) && got && !!MS.done.q2, far.replace(/.*（/, '（') + ' → ' + near.replace(/.*（/, '（'));
+    // 第 4 關：載人送醫
+    c = run(3); stepTo(); const sk = c.sick, lying = sk.state === 'down', v = E.spawnVehicle('sedan', sk.x + 3, sk.z, 0, { fuel: 1 }); v.ai = null; c.vehs.push(v); T.tp(v.x + 2.2, v.z, 0); G.sim(0.1); T.tap('KeyF'); G.sim(0.1);
+    v.x = sk.x + 2.5; v.z = sk.z; v.speed = 0; G.sim(0.4); const boarded = !!c.aboard && sk.removed; const hs = MS.active && MS.active.steps[MS.idx]; const timed = MS.timer > 20; if (hs) { v.x = hs.x; v.z = hs.z; v.speed = 0; G.sim(0.5); }
+    const thanks = G.npcs.some(n => !n.removed && n.name === '中暑的大叔' && U.dist(n.x, n.z, p.x, p.z) < 8); if (p.veh) G.exitVehicle(true);
+    ok('第 4 關（幫助）：開車停到昏倒的大叔旁邊他會上車，限時內送到天晟醫院就過關', lying && boarded && timed && !!MS.done.q4 && thanks, '倒在地上 ' + lying + '、上車 ' + boarded + '、限時 ' + timed);
+    // 護送的人死了：任務失敗
+    c = run(0); stepTo(); T.tp(c.ama.x + 1.6, c.ama.z, 0); G.sim(0.4); E.hurtNPC(c.ama, 9999, null); G.sim(0.3); const failed = !MS.active;
+    ok('護送的人死了，關卡就失敗（回去找阿德可以重來）', failed, failed ? '失敗了' : '還在進行');
+    // 第 10 關：敵人散開站，不會生在玩家身上；鱷魚王 700 血
+    c = run(9); G.god = true; stepTo(); const minD = Math.min(...c.targets.map(n => U.dist(n.x, n.z, p.x, p.z))), king = c.king; for (const n of c.targets) n.state = 'idle';
+    ok('第 10 關（打倒）：鱷魚王和 7 個拿長槍的手下散開在鐵皮倉庫區，阿德先給步槍和防彈衣', c.targets.length === 8 && minD > 2.5 && king.hp === 700 && p.armor === 100 && p.weapons.rifle, '最近的敵人 ' + minD.toFixed(1) + ' m');
+    if (MS.active) MS.fail('reset', true); G.god = false; for (const d of QL) delete MS.done[d.id]; Object.assign(MS.done, d0); }
   { fresh(); G.clock = 15; const sh = W.rooms.filter(r => r.type === 'clothes').sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; // 服飾店：擺設、試穿、購買、存進外觀
     if (sh && G.boutique) { T.tp(sh.x, sh.z, 0); W.ensure(p.x, p.z); G.sim(0.3); if (!sh.fm) sh.furnish(); const v = sh.fm ? sh.fm.reduce((s, m) => s + m.geometry.attributes.position.count, 0) : 0;
       const look0 = p.look, slot = G.slot; G.slot = 0; p.money = 5000; G.roomMenu(sh); const opened = G.boutique.on; G.boutique.tab = 'b'; G.boutique.render();

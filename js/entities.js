@@ -1389,13 +1389,14 @@ E.searchRadius = function () { return 55 + G.player.wanted * 22; };
 E.evadeNeed = function () { return 18 + 6 * G.player.wanted; };
 
 /* ================= 掉落物 ================= */
-const HALO = { money: 0x4dff88, health: 0xff5a5a, armor: 0x5ab0ff, weapon: 0xffd24d };
+const HALO = { money: 0x4dff88, health: 0xff5a5a, armor: 0x5ab0ff, weapon: 0xffd24d, quest: 0xc77dff }; // quest：闖關任務要找的東西（quests.js）
 E.spawnPickup = function (kind, x, z, o) {
   const pk = Object.assign({ kind, x, z, t: U.rand(6), hidden: 0, taken: false }, o || {});
   let geo;
   if (kind === 'money') geo = cGeo('pk_money', b => { b.box(0, 0, 0, 0.5, 0.22, 0.28, { color: 0x3fae5a, bottom: true }); b.box(0, 0, 0, 0.14, 0.23, 0.29, { color: 0xf0f0d0, bottom: true }); });
   else if (kind === 'health') geo = cGeo('pk_health', b => { b.box(0, 0, 0, 0.5, 0.5, 0.2, { color: 0xffffff, bottom: true }); b.box(0, 0, 0, 0.34, 0.12, 0.22, { color: 0xd22a2a, bottom: true }); b.box(0, 0, 0, 0.12, 0.34, 0.22, { color: 0xd22a2a, bottom: true }); });
   else if (kind === 'armor') geo = cGeo('pk_armor', b => { b.box(0, 0, 0, 0.5, 0.6, 0.24, { color: 0x2a5fa8, bottom: true }); b.box(0, 0.1, 0, 0.3, 0.2, 0.26, { color: 0x1b3f78, bottom: true }); });
+  else if (pk.geo) geo = pk.geo; // 任務物品：自己帶模型
   else geo = MD.weaponGeo(pk.id);
   const g = new THREE.Group(), m = new THREE.Mesh(geo, G.mat.vc);
   if (kind === 'weapon') { m.scale.setScalar(1.5); m.position.set(0, 0.95, 0); }
@@ -1417,6 +1418,7 @@ function updatePickups(dt) {
     if (pk.kind === 'money') { if (pk.amount > 0) { p.money += pk.amount; UI.sub('+$' + pk.amount, 1.5); } Sfx.cash(); }
     else if (pk.kind === 'health') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 50); UI.sub('生命恢復', 1.5); Sfx.pickup(); }
     else if (pk.kind === 'armor') { if (p.armor >= 100) continue; p.armor = 100; UI.sub('穿上防彈衣', 1.5); Sfx.pickup(); }
+    else if (pk.kind === 'quest') { UI.sub('找到了：' + (pk.label || '東西'), 2.2); Sfx.pickup(); }
     else {
       const first = !p.weapons[pk.id]; p.weapons[pk.id] = true;
       if (pk.ammo && p.ammo[pk.id] !== undefined) p.ammo[pk.id] += pk.ammo;
