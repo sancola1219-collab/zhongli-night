@@ -753,10 +753,11 @@ function staticCollide(v) {
 E.physDrive = function (v, thr, st, hb, dt) {
   const s = v.spec, big = !!s.big; // 大車：方向盤回得慢、加速慢、煞車距離長、倒車慢，而且是以後軸為中心轉（車頭甩出去）
   if (v.fuel <= 0 && thr > 0) thr = 0;
-  v.steer = U.lerp(v.steer, st, Math.min(1, (big ? 3.2 : 8) * dt));
+  const asst = !!(v.inp && v.inp.assist); // 玩家用手機搖桿開：抓地輔助
+  v.steer = U.lerp(v.steer, st, Math.min(1, (big ? 3.2 : asst ? 6 : 8) * dt));
   const max = s.max * (v.hp < s.hp * 0.3 ? 0.6 : 1);
-  if (thr > 0) { v.speed += (v.speed < 0 ? (big ? 12 : 28) : s.acc * Math.max(0, 1 - v.speed / max)) * dt; v.fuel = Math.max(0, v.fuel - dt * 0.0016 * (0.4 + Math.abs(v.speed) / s.max)); }
-  else if (thr < 0) { if (v.speed > 0.5) v.speed -= (s.brk || 26) * dt; else { v.speed -= s.acc * 0.5 * dt; const rv = big ? -4.5 : -9; if (v.speed < rv) v.speed = rv; } }
+  if (thr > 0) { v.speed += (v.speed < 0 ? (big ? 12 : 28) : s.acc * Math.max(0, 1 - v.speed / max)) * dt * Math.min(1, thr); v.fuel = Math.max(0, v.fuel - dt * 0.0016 * (0.4 + Math.abs(v.speed) / s.max)); }
+  else if (thr < 0) { if (v.speed > 0.5) v.speed -= (s.brk || 26) * dt * Math.max(0.35, Math.min(1, -thr)); else { v.speed -= s.acc * 0.5 * dt; const rv = big ? -4.5 : -9; if (v.speed < rv) v.speed = rv; } }
   else v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (big ? 0.9 + Math.abs(v.speed) * 0.07 : 2 + Math.abs(v.speed) * 0.25) * dt);
   if (hb) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), (big ? 8 : 16) * dt);
   const tr = s.turn / (1 + Math.abs(v.speed) / 22) * (hb ? 1.5 : 1);
@@ -764,7 +765,7 @@ E.physDrive = function (v, thr, st, hb, dt) {
   v.yaw -= v.steer * tr * U.clamp(v.speed / 5, -1, 1) * dt;
   if (piv) { v.x = prx - Math.sin(v.yaw) * s.ra; v.z = prz - Math.cos(v.yaw) * s.ra; }
   const wet = (G.rain || 0) > 0.3 ? 0.6 : 1;
-  v.vdir = U.angLerp(v.vdir, v.yaw, (hb ? (big ? 2.6 : 1.8) : v.type === 'scooter' ? 12 : big ? 10 : 7) * wet * dt);
+  v.vdir = U.angLerp(v.vdir, v.yaw, (hb ? (big ? 2.6 : 1.8) : v.type === 'scooter' ? 12 : big ? 10 : 7) * (asst && !hb ? 2.4 : 1) * (asst ? Math.max(wet, 0.85) : wet) * dt);
   v.x += Math.sin(v.vdir) * v.speed * dt; v.z += Math.cos(v.vdir) * v.speed * dt;
   staticCollide(v);
   if (piv) { v.rx = v.x + Math.sin(v.yaw) * s.ra; v.rz = v.z + Math.cos(v.yaw) * s.ra; v.fx = undefined; }

@@ -21,8 +21,9 @@ function setMove(x, y) { // x,y：-1..1（y 往上是負）
   // 只設「按住」，不設「剛按下」（W/S/A/D 只看按住；Q 之類的單發鍵不會被搖桿誤觸）
   Input.keys.KeyW = y < -0.32; Input.keys.KeyS = y > 0.32; Input.keys.KeyA = x < -0.32; Input.keys.KeyD = x > 0.32;
   Input.keys.ShiftLeft = m > 0.93 && !G.player.veh; // 推到底：奔跑
+  Input.axis = { x, y, on: true }; // 類比數值：開車時推多少轉多少
 }
-function clearMove() { for (const k of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft']) Input.keys[k] = false; }
+function clearMove() { for (const k of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft']) Input.keys[k] = false; Input.axis = null; }
 
 TC.init = function () {
   document.body.classList.add('touch');

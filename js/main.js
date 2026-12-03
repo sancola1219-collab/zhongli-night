@@ -551,7 +551,13 @@ function updateDriving(dt, busy) {
   const v = P.veh, i = v.inp;
   if (busy) { i.thr = 0; i.st = 0; i.hb = true; }
   else {
-    i.thr = (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0); i.st = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0); i.hb = K('Space');
+    const ax = Input.axis;
+    if (ax && ax.on) { // 手機搖桿：類比方向盤、油門（推多少轉多少），中間一小段不反應；越快方向盤打得越少
+      const dz = 0.12, sx = Math.abs(ax.x) < dz ? 0 : Math.sign(ax.x) * Math.pow((Math.abs(ax.x) - dz) / (1 - dz), 1.6), spd = Math.abs(v.speed);
+      i.st = U.clamp(sx, -1, 1) / (1 + Math.max(0, spd - 6) / 20);
+      i.thr = ax.y < -0.2 ? Math.min(1, (-ax.y - 0.2) / 0.55) : ax.y > 0.25 ? -Math.min(1, (ax.y - 0.25) / 0.5) : 0; i.assist = true;
+    } else { i.thr = (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0); i.st = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0); i.assist = false; }
+    i.hb = K('Space');
     if (Input.hit('KeyH')) { if (v.spec.big && Sfx.airHorn) Sfx.airHorn(1); else Sfx.horn(1); E.notice('horn', v.x + Math.sin(v.yaw) * 7, v.z + Math.cos(v.yaw) * 7, 10); E.panic(v.x + Math.sin(v.yaw) * 6, v.z + Math.cos(v.yaw) * 6, 6, null, 'gun'); }
   }
   let prompt = '[F] 下車';
