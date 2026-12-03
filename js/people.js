@@ -166,9 +166,13 @@ function sync(h, inst, dt) {
   if (wL > 0.01) {
     for (const s of ['L', 'R']) { const i = s === 'L' ? 12 : 13; Q3.setFromEuler(EU.set(p[i], 0, p[i + 4], 'XYZ')); const qt = Q3.clone(); aim(inst, 'leg' + s, Q1.copy(qt).multiply(R['leg' + s]), wL); aim(inst, 'shin' + s, Q1.copy(qt).multiply(Q2.setFromEuler(EU.set(p[i + 2], 0, 0))).multiply(R['shin' + s]), wL); }
   }
-  if (wU < 0.5 && Math.abs(o.look || 0) > 0.08) { // 沒在出招時：轉頭看人
+  if (wU < 0.5 && amp > 0 && Math.abs(o.acc || 0) > 0.03 && inst.bones.spine) { // 起跑：上身往前彎；急停：上身往後頓（疊在走路、跑步的動作上）
+    const b = inst.bones.spine; b.parent.updateWorldMatrix(true, false); b.getWorldQuaternion(Q1); inst.root.getWorldQuaternion(Q2);
+    Q3.copy(Q2).invert().multiply(Q1); QA.setFromAxisAngle(V1.set(1, 0, 0), o.acc > 0 ? 0.2 * o.acc : 0.12 * o.acc).multiply(Q3); aim(inst, 'spine', QA, 1 - wU);
+  }
+  if (wU < 0.5 && (Math.abs(o.look || 0) > 0.08 || Math.abs(o.lookP || 0) > 0.03)) { // 沒在出招時：轉頭看人（玩家：頭跟著鏡頭左右看、抬頭低頭）
     const b = inst.bones.head; b.parent.updateWorldMatrix(true, false); b.getWorldQuaternion(Q1); inst.root.getWorldQuaternion(Q2);
-    Q3.copy(Q2).invert().multiply(Q1); QA.setFromAxisAngle(V1.set(0, 1, 0), U.clamp(o.look, -1.2, 1.2) * 0.7).multiply(Q3); aim(inst, 'head', QA, 1 - wU);
+    Q3.copy(Q2).invert().multiply(Q1); QA.setFromAxisAngle(V1.set(0, 1, 0), U.clamp(o.look || 0, -1.2, 1.2) * 0.7).multiply(Q2.setFromAxisAngle(V1.set(1, 0, 0), o.lookP || 0)).multiply(Q3); aim(inst, 'head', QA, 1 - wU);
   }
   // 手上拿的東西、安全帽：跟著真人骨架的前臂與頭
   if (h.held || (h.helmet && h.helmet.visible)) inst.inner.updateMatrixWorld(true);

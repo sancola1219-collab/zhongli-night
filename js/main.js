@@ -513,9 +513,16 @@ function updateFoot(dt, busy) {
   if (m > 0) {
     const run = K('ShiftLeft') || K('ShiftRight'); if (run && P.crouch) P.crouch = false; // 蹲著按跑步：站起來跑
     dx /= m; dz /= m; sp = run ? (P.energy < 15 || P.food <= 0 ? 6 : 7.6) * (P.runMul || 1) : P.crouch ? 1.9 : 4.3; // 太累、太餓跑不快；蹲著走很慢
-    P.x += dx * sp * dt; P.z += dz * sp * dt; P.yaw = U.angLerp(P.yaw, Math.atan2(dx, dz), 14 * dt);
+    P.yaw = U.angLerp(P.yaw, Math.atan2(dx, dz), 11 * dt);
   }
-  P.speed = sp;
+  { // 起步、停下、轉彎有加減速（跑步加速比較猛、煞停最快），不再一按就全速、一放開就定住
+    const tvx = m > 0 ? dx * sp : 0, tvz = m > 0 ? dz * sp : 0, acc = m > 0 ? (sp > 5 ? 15 : 12) : 18;
+    P.vx = P.vx || 0; P.vz = P.vz || 0; if (P.lmx !== undefined && Math.hypot(ox - P.lmx, oz - P.lmz) > 2.5) P.vx = P.vz = 0; // 剛傳送（計程車、重生）：不要帶著原本的速度滑出去
+    const ex = tvx - P.vx, ez = tvz - P.vz, el = Math.hypot(ex, ez), st = Math.min(el, acc * dt);
+    if (el > 1e-6) { P.vx += ex / el * st; P.vz += ez / el * st; }
+    P.x += P.vx * dt; P.z += P.vz * dt; P.lmx = P.x; P.lmz = P.z;
+  }
+  P.speed = Math.hypot(P.vx, P.vz);
   if (P.roof) { // 頂樓：只能在女兒牆裡面走，樓梯間也擋人
     const b = P.roof.b; if (!roofIn(b, P.x, P.z, 0.45)) { if (roofIn(b, P.x, oz, 0.45)) P.z = oz; else if (roofIn(b, ox, P.z, 0.45)) P.x = ox; else { P.x = ox; P.z = oz; } }
     const ddx = P.x - P.roof.dx, ddz = P.z - P.roof.dz; if (Math.abs(ddx) < 1.6 && Math.abs(ddz) < 1.6) { if (Math.abs(ddx) > Math.abs(ddz)) P.x = P.roof.dx + Math.sign(ddx) * 1.6; else P.z = P.roof.dz + Math.sign(ddz) * 1.6; }
@@ -529,6 +536,7 @@ function updateFoot(dt, busy) {
       if (E.pushOut(P, 0.4, v)) W.collide(P, 0.4);
     }
   }
+  if (dt > 0) { const ax = (P.x - ox) / dt, az = (P.z - oz) / dt; if (Math.hypot(ax, az) < P.speed - 0.05) { P.vx = ax; P.vz = az; P.speed = Math.hypot(ax, az); } } // 被擋住：速度只剩實際走得動的
   let gy = P.roof ? P.roof.y : W.groundY(P.x, P.z, P.y); if (onCar && carTop > gy) gy = carTop; // 國道橋面：照腳的高度找那一層
   if (!busy && Input.hit('Space') && P.y <= gy + 0.02 && !(P.jumpPrep > 0)) { const ct = !onCar && climbTarget(); if (ct) { const v = ct.v, vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, sz = dx * vx + dz * vz, sx = -dx * vz + dz * vx, hw = v.spec.wid / 2 + 0.32, hl = v.spec.len / 2 + 0.32; P.climb = { v, lx: ct.lx, lz: ct.lz, sx, sz, ex: U.clamp(sx, -hw, hw), ez: U.clamp(sz, -hl, hl), y0: P.y, t: 0, dur: 0.85 }; P.jumpT = undefined; return; } const vt = !onCar && vaultTarget(gy); if (vt) { P.vault = vt; P.crouch = false; P.jumpT = undefined; return; } P.jumpPrep = 0.1; } // 面前有矮牆就翻過去；不然先蹲一下再跳
   if (P.jumpPrep > 0) { P.jumpPrep -= dt; if (P.jumpPrep <= 0) { P.jumpPrep = 0; P.vy = 6; P.jumpT = 0; } }
@@ -616,14 +624,15 @@ function updatePlayer(dt) {
   }
   if (P.act) { // 坐在地上、躺著、跳舞：按 E、X、跳或走路就起來
     if (!busy && (Input.hit('KeyE') || Input.hit('Space') || K('KeyW') || K('KeyS') || K('KeyA') || K('KeyD') || P.veh || P.dead)) G.stopAct();
-    else { P.speed = 0; P.actT = (P.actT || 0) + dt; return; }
+    else { P.speed = 0; P.vx = P.vz = 0; P.actT = (P.actT || 0) + dt; return; }
   }
-  if (P.sit) { if (!busy && (Input.hit('KeyE') || K('KeyW') || K('KeyS') || K('KeyA') || K('KeyD') || Input.hit('Space'))) G.meal.standUp(); else { P.speed = 0; return; } } // 坐著：按 E 或走路就站起來
+  if (P.sit) { if (!busy && (Input.hit('KeyE') || K('KeyW') || K('KeyS') || K('KeyA') || K('KeyD') || Input.hit('Space'))) G.meal.standUp(); else { P.speed = 0; P.vx = P.vz = 0; return; } } // 坐著：按 E 或走路就站起來
   if (P.veh) updateDriving(dt, busy); else updateFoot(dt, busy);
 }
 /* 車輛／NPC 更新完之後，把玩家模型對齊 */
 function syncPlayer(dt) {
   const g = P.h.g;
+  if (P.dead || P.downT > 0 || P.veh || P.skip) { P.vx = P.vz = 0; P.leanS = P.leanF = 0; if (P.dead) g.rotation.order = 'XYZ'; } // 死掉、被撞倒、開車、睡覺：走路的速度和傾身歸零（起來、下車才不會滑出去）
   if (P.dead) { g.visible = true; E.pose(P.h, { dead: true }); g.rotation.set(-1.57, P.yaw, 0); g.position.set(P.x, P.y + 0.14, P.z); return; }
   if (P.skip && /street|passout/.test(P.skip.kind)) { sleepAnim(g); return; } // 在路邊、累到昏倒：慢慢躺下睡、醒來慢慢起來
   g.rotation.order = 'XYZ'; P.sleepA = 0; // 沒在睡：躺下的角度歸零（下次睡才不會從一半開始）
@@ -639,14 +648,34 @@ function syncPlayer(dt) {
     return;
   }
   if (G.swim && G.swim.sync(g, dt)) return; // 跳河、游泳、爬上岸、爬梯子、走階梯的全身動作（swim.js）
-  P.phase += dt * P.speed * (P.crouch ? 3.4 : 2.3);
+  const mf = moveFeel(dt); P.phase += dt * (P.speed > 0.05 ? Math.max(P.speed * (P.crouch ? 3.4 : 2.3), 6) : 0) + dt * mf.shuffle; // 慢慢走時步子變小但步頻不掉（一起步就跨出第一步、不會腳不動在滑）；原地轉身踩小碎步
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 0 ? (P.speed > 5 ? 1 : 0.5) : 0, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
+  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 5 ? 1 : Math.max(0.5 * Math.min(1, P.speed / 1.6), mf.shAmp), acc: mf.acc, look: mf.look, lookP: mf.lookP, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
   if (P.act === 'lie') { const k = Math.min(1, (P.actT || 0) / 0.6); g.rotation.order = 'YXZ'; g.rotation.set(-1.52 * k, P.yaw, 0); g.position.set(P.x, P.y + 0.13 * k, P.z); }
-  else { g.rotation.order = 'XYZ'; g.rotation.set(0, P.yaw, 0); g.position.set(P.x, P.y, P.z); }
+  else { g.rotation.order = 'YXZ'; g.rotation.set(P.leanF || 0, P.yaw, P.leanS || 0); g.position.set(P.x, P.y, P.z); } // 以腳底為支點：轉彎往內傾、起跑往前、急停往後
 }
 
+/* 走路的身體感：轉彎時整個人往彎內傾（側向加速度越大傾越多）、起跑往前壓、急停往後頓；原地轉身時腳踩小碎步；頭和上身跟著鏡頭方向看 */
+function moveFeel(dt) {
+  const vx = P.vx || 0, vz = P.vz || 0, sp = Math.hypot(vx, vz), fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), vf = vx * fx + vz * fz;
+  const yr = dt > 0 && P.lyaw !== undefined ? U.angDiff(P.lyaw, P.yaw) / dt : 0;                                   // 面向轉動的速度（往左為正）
+  let lat = dt > 0 && P.lvx !== undefined ? (P.lvz * vx - P.lvx * vz) / Math.max(sp, 0.5) / dt : 0;                // 側向加速度 v·ω（往左彎為正）
+  let acc = dt > 0 && P.lvf !== undefined ? (vf - P.lvf) / dt : 0;                                                  // 前後加速度
+  P.lyaw = P.yaw; P.lvx = vx; P.lvz = vz; P.lvf = vf;
+  if (Math.abs(acc) > 40) acc = 0; if (Math.abs(lat) > 40) lat = 0;                                                 // 傳送、撞牆瞬間停住：不算
+  const still = P.vault || P.climb || P.act || P.sit || P.pray || P.jumpT !== undefined || G.busy, lim = 0.02 * sp;
+  P.leanS = U.lerp(P.leanS || 0, still ? 0 : U.clamp(-lat * 0.05, -lim, lim), Math.min(1, dt * 7));               // 約側向加速度一半的傾角，跑步最多 ~9°
+  P.leanF = U.lerp(P.leanF || 0, still ? 0 : U.clamp(acc * 0.012, -0.08, 0.1), Math.min(1, dt * 8));
+  P.accK = U.lerp(P.accK || 0, still ? 0 : U.clamp(acc / 15, -1, 1), Math.min(1, dt * 8));                          // 給上半身用：起跑彎腰、煞車屈膝
+  const turn = sp < 0.6 && !still ? Math.min(1, Math.abs(yr) / 5) : 0;
+  // 頭看鏡頭看的方向：鏡頭轉到角色身後左右 100° 以內才跟，再過去（鏡頭在前面看臉）就慢慢轉回正前方；跑步、瞄準、動作中不看
+  const d = U.angDiff(P.yaw, cam.yaw), ad = Math.abs(d), fp = G.fpv && G.fpv.active();
+  const can = !still && !fp && !P.crouch && !(P.atkT > 0) && !(P.aimT > 0) && !Input.mb[2] && !P.umbOn;
+  const lk = can ? U.clamp(d, -1.2, 1.2) * U.clamp((1.75 - ad) / 0.45, 0, 1) * (sp > 5 ? 0.35 : 1) : 0;
+  P.lookS = U.lerp(P.lookS || 0, lk, Math.min(1, dt * 5)); P.lookPS = U.lerp(P.lookPS || 0, can && ad < 1.75 ? U.clamp((cam.pitch - 0.28) * 0.5, -0.25, 0.3) : 0, Math.min(1, dt * 5));
+  return { shuffle: turn * 7, shAmp: turn * 0.3, acc: P.accK, look: Math.abs(P.lookS) > 0.01 ? P.lookS : 0, lookP: P.lookPS };
+}
 /* 睡在地上：down 從 0 到 1 是「蹲下 → 坐在地上 → 往後躺平」，醒來倒過來；躺下時以屁股為支點，腳往前、頭往後 */
 function sleepAnim(g) {
   const s = P.skip, pre = s.pre || 1.6, post = s.post || 2.4, t = s.t, wake = pre + 2.8, sm = (a, b, x) => { const k = U.clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };

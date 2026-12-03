@@ -6,13 +6,13 @@ window.TestKit = function () {
     tap(code) { Input.pressed[code] = true; G.tick(1 / 60); Input.endFrame(); },
     click() { Input.mpressed[0] = true; G.tick(1 / 60); Input.endFrame(); },
     hold(codes, sec) { for (const c of [].concat(codes)) Input.keys[c] = true; G.sim(sec); for (const c of [].concat(codes)) Input.keys[c] = false; },
-    tp(x, z, yaw) { const p = G.player; if (p.veh) G.exitVehicle(true); if (G.world.ensure) G.world.ensure(x, z); p.x = x; p.z = z; p.y = G.world.groundY(x, z); p.vy = 0; if (yaw !== undefined) { p.yaw = yaw; G.cam.yaw = yaw; } G.sim(0.05); },
+    tp(x, z, yaw) { const p = G.player; if (p.veh) G.exitVehicle(true); if (G.world.ensure) G.world.ensure(x, z); p.x = x; p.z = z; p.vx = p.vz = 0; p.y = G.world.groundY(x, z); p.vy = 0; if (yaw !== undefined) { p.yaw = yaw; G.cam.yaw = yaw; } G.sim(0.05); },
     place(v, x, z, yaw) { v.x = x; v.z = z; v.yaw = yaw; v.vdir = yaw; v.speed = 0; v.steer = 0; G.sim(0.05); },
     reset() { const p = G.player; G.ent.clearWanted(); G.ent.clearPolice(); p.hp = 100; p.bustT = 0; p.atkCd = 0; },
     render() { UI.drawMaps(); G.renderer.shadowMap.needsUpdate = true; G.renderer.render(G.scene, G.camera); },
     view(x, z, yaw, pitch, hour) { // 把鏡頭擺到某個地點拍照
       const p = G.player; if (p.veh) G.exitVehicle(true);
-      p.x = x; p.z = z; p.y = G.world.groundY(x, z); p.yaw = yaw; G.cam.yaw = yaw; G.cam.pitch = pitch === undefined ? 0.24 : pitch;
+      p.x = x; p.z = z; p.vx = p.vz = 0; p.y = G.world.groundY(x, z); p.yaw = yaw; G.cam.yaw = yaw; G.cam.pitch = pitch === undefined ? 0.24 : pitch;
       if (hour !== undefined) G.clock = hour;
       G.sim(0.5); this.render();
     },

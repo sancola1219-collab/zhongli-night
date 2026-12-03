@@ -27,8 +27,9 @@ window.SelfTest = function () {
 
   // 1. 移動
   fresh(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 25); const fx = Math.sin(ST.yaw), fz = Math.cos(ST.yaw);
-  let a = { x: p.x, z: p.z }; T.hold('KeyW', 1); ok('走路 4.3 m/s', Math.abs(U.dist(a.x, a.z, p.x, p.z) - 4.3) < 0.25, U.dist(a.x, a.z, p.x, p.z).toFixed(2));
-  a = { x: p.x, z: p.z }; T.hold(['KeyW', 'ShiftLeft'], 1); ok('奔跑 7.6 m/s', Math.abs(U.dist(a.x, a.z, p.x, p.z) - 7.6) < 0.35, U.dist(a.x, a.z, p.x, p.z).toFixed(2));
+  T.hold('KeyW', 0.1); const sp1 = p.speed; T.hold('KeyW', 0.5); /* 起步有加速：0.1 秒還沒到全速，0.6 秒後穩定 */ let a = { x: p.x, z: p.z }; T.hold('KeyW', 1); ok('走路 4.3 m/s', Math.abs(U.dist(a.x, a.z, p.x, p.z) - 4.3) < 0.25, U.dist(a.x, a.z, p.x, p.z).toFixed(2));
+  { a = { x: p.x, z: p.z }; G.sim(0.1); const sp2 = p.speed; G.sim(0.5); const slide = U.dist(a.x, a.z, p.x, p.z); ok('起步、停下有加減速（不是一按全速、一放就定住）', sp1 > 0.4 && sp1 < 2.5 && sp2 > 0.3 && sp2 < 3.5 && p.speed < 0.01 && slide > 0.2 && slide < 1.2, '起步 0.1 秒 ' + sp1.toFixed(2) + ' m/s、放開 0.1 秒 ' + sp2.toFixed(2) + ' m/s、滑行 ' + slide.toFixed(2) + ' m'); }
+  T.tp(ST.x, ST.z, ST.yaw); T.hold(['KeyW', 'ShiftLeft'], 0.6); a = { x: p.x, z: p.z }; T.hold(['KeyW', 'ShiftLeft'], 1); ok('奔跑 7.6 m/s', Math.abs(U.dist(a.x, a.z, p.x, p.z) - 7.6) < 0.35, U.dist(a.x, a.z, p.x, p.z).toFixed(2));
   { // 往一棟真實建築的牆跑過去
     let b = null, bd = 1e9; for (const q of W.blds) { if (q.t === 6 || q.m || q.a < 150) continue; const d = U.dist(q.cx, q.cz, ST.x, ST.z); if (d < bd) { bd = d; b = q; } }
     const c = b.cp; let best = null;
@@ -159,9 +160,9 @@ window.SelfTest = function () {
 
   // 11. 日常生活
   fresh(); G.god = false; p.money = 5000; p.food = 50; G.sim(30); ok('肚子會餓', p.food < 48 && p.food > 44, p.food.toFixed(1));
-  G.clock = 22; p.energy = 30; p.items.paper = 1; T.tp(Q.x, Q.z); const dd = G.day; T.tap('KeyZ'); G.sim(3.2);
+  G.clock = 22; p.energy = 30; p.items.paper = 1; T.tp(Q.x, Q.z); const dd = G.day; T.tap('KeyZ'); G.sim(8); /* 路邊睡：慢慢躺下 2.4 秒＋睡 2.8 秒＋慢慢起來 2.4 秒 */
   ok('鋪報紙在路邊睡到隔天', p.energy > 60 && p.items.paper === 0 && G.day === dd + 1 && G.clock >= 5.9 && G.clock < 8, G.life.dateStr() + ' ' + G.life.hhmm() + ' 精神 ' + Math.round(p.energy));
-  G.clock = 22; p.energy = 30; p.clean = 60; p.items.paper = 0; T.tp(Q.x, Q.z); const df = G.day; T.tap('KeyZ'); G.sim(3.2);
+  G.clock = 22; p.energy = 30; p.clean = 60; p.items.paper = 0; T.tp(Q.x, Q.z); const df = G.day; T.tap('KeyZ'); G.sim(8);
   ok('沒有報紙也能直接睡地板（會變髒）', p.energy > 60 && G.day === df + 1 && p.clean < 45, G.life.hhmm() + ' 精神 ' + Math.round(p.energy) + ' 清潔 ' + Math.round(p.clean));
   { const tl = G.amen.nearest('toilet', ST.x, ST.z), ts = W.shops.find(q => q.amen === tl.it); p.clean = 20; UI.closeAll(); T.tp(ts.x, ts.z); G.sim(0.1); T.tap('KeyE'); const tm = !!UI.M && /公廁/.test(UI.M.o.title); T.tap('Digit3'); G.sim(3.2);
     ok('公園廁所可以沖洗身體', tm && p.clean > 88 && G.amen.stats.toilets > 150, ts.name + ' 清潔 ' + Math.round(p.clean) + '，全區 ' + G.amen.stats.toilets + ' 間公廁');
@@ -634,7 +635,7 @@ window.SelfTest = function () {
     fresh(); for (const w of ['mpistol', 'revolver', 'hpistol', 'micro', 'pdw', 'dbarrel', 'ashotgun', 'rifle', 'sniper', 'lmg', 'rpg', 'gl', 'machete']) delete p.weapons[w]; G.clock = 17; T.tp(ST.x, ST.z, ST.yaw); }
   // 20. 河：流水、翻欄杆跳河、游泳、親水階梯上下岸、爬梯、排水溝爬上岸（每一段都要有動作）
   if (G.swim && W.wStairs) {
-    fresh(); const SW = G.swim, K2 = Input.keys, keys = new Set(), step = () => { G.tick(1 / 60); Input.endFrame(); const o = p.h.po || {}; if (o.ledge) { keys.add(o.ledge.a); keys.add(o.ledge.b); } if (o.stair) keys.add('stair'); if (o.surf > 0) keys.add('surf'); if (o.swim > 0.5) keys.add('stroke'); };
+    fresh(); p.food = Math.max(p.food, 60); /* 前面的測試跑久了會餓到 0、一直扣血，跟游泳無關 */ const SW = G.swim, K2 = Input.keys, keys = new Set(), step = () => { G.tick(1 / 60); Input.endFrame(); const o = p.h.po || {}; if (o.ledge) { keys.add(o.ledge.a); keys.add(o.ledge.b); } if (o.stair) keys.add('stair'); if (o.surf > 0) keys.add('surf'); if (o.swim > 0.5) keys.add('stroke'); };
     const walkTo = (g, lim, until) => { let t = 0; for (; t < lim && U.dist(g[0], g[1], p.x, p.z) > 0.35 && !(until && until()); t += 1 / 60) { G.cam.yaw = Math.atan2(g[0] - p.x, g[1] - p.z); K2.KeyW = true; step(); } K2.KeyW = false; return t; };
     const runFor = (sec, until) => { let t = 0; for (; t < sec && !(until && until()); t += 1 / 60) step(); return t; };
     let st = null, bd = 1e9; for (const s of W.wStairs) { const d = Math.hypot(s.cx, s.cz); if (s.kind === 'river' && d < bd) { bd = d; st = s; } }

@@ -537,7 +537,8 @@ function updateNPC(n, dt) {
   let look = 0; if (n.lookT > G.t || (calm && dP < 4.5 && !n.indoor) || st === 'talk') { look = Math.atan2(p.x - n.x, p.z - n.z) - n.yaw; while (look > Math.PI) look -= TAU; while (look < -Math.PI) look += TAU; if (Math.abs(look) > 1.9) look = 0; }
   E.pose(h, { phase: n.phase, spd: sp, amp: sp > 0 ? (sp > 3 ? 1 : 0.5) : 0, attack: n.atkT / (n.atkDur || 0.3), kind: (n.weapon === 'bat' || n.weapon === 'knife') ? 'swing' : (n.atkKind || 'cross'), aim, hands, umbrella: umb, hit: n.hitT, habit: st === 'idle' || st === 'chat' || st === 'watch' || st === 'react',
     talk: still && (n.sayT > G.t || st === 'talk'), phone: calm && !n.keeper && n.look && n.look.carry === 'phone' && (still || h.seed > 4) && !(n.sayT > G.t), film: st === 'watch' && n.trait === 'nosy', call: st === 'call' || (!!n.report && n.report.started && st === 'flee'), wave: n.waveT > G.t ? 1 : 0, cower: n.cowerT > G.t, look });
-  h.g.rotation.set(0, n.yaw, 0); h.g.position.set(n.x, n.y, n.z);
+  { const yr = dt > 0 && n.lyaw !== undefined ? U.angDiff(n.lyaw, n.yaw) / dt : 0; n.lyaw = n.yaw; n.lean = U.lerp(n.lean || 0, sp > 2.5 && !aim ? U.clamp(-yr * sp * 0.05, -0.02 * sp, 0.02 * sp) : 0, Math.min(1, dt * 6)); } // 跑著轉彎（追人、逃跑）：整個人往彎內傾
+  h.g.rotation.set(0, n.yaw, n.lean); h.g.position.set(n.x, n.y, n.z);
 }
 function killNPC(n, by) {
   n.hp = 0; n.deadT = 0; n.state = 'dead'; n.aggr = false;
