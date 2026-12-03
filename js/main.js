@@ -628,7 +628,7 @@ function syncPlayer(dt) {
     }
     return;
   }
-  if (P.swim && G.swim && G.swim.sync(g, dt)) return; // 游泳的姿勢（swim.js）
+  if (G.swim && G.swim.sync(g, dt)) return; // 跳河、游泳、爬上岸、爬梯子、走階梯的全身動作（swim.js）
   P.phase += dt * P.speed * (P.crouch ? 3.4 : 2.3);
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;

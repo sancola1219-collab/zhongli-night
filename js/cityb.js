@@ -383,6 +383,7 @@ function* buildTileGen(tx, tz, hold) {
     for (const u of W.wTileP.get(K) || []) yield* polyUnit(u);
     for (const c of W.wTileC.get(K) || []) { bridge(c); yield 'w-br'; }
     for (const st of W.wTileS.get(K) || []) { stairs(st); yield 'w-st'; }
+    for (const L of W.wTileD.get(K) || []) ladder(L);
   }
   /* 牆面朝向 (nx,nz)：自己決定頂點順序 */
   function face(b, ax, az, bx, bz, y0, y1, nx, nz, slot, col, uS, u0) { wallQ(b, ax, az, bx, bz, y0, y1, slot, col, u0 || 0, uS, uS, ((bz - az) * nx - (bx - ax) * nz) >= 0 ? 1 : -1); }
@@ -405,7 +406,7 @@ function* buildTileGen(tx, tz, hold) {
     const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.2)), wall = [], rail = []; let w0 = -1, r0 = -1;
     for (let i = 0; i <= n; i++) {
       let wOK = false, rOK = false;
-      if (i < n) { const t = (i + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.3, z = az + (bz - az) * t + nz * 0.3; wOK = !W.wetOther(x, z, u); rOK = wOK && !W.inCorr(x, z, 0.3) && !W.stairGap(x, z); }
+      if (i < n) { const t = (i + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.3, z = az + (bz - az) * t + nz * 0.3; wOK = !W.wetOther(x, z, u); rOK = wOK && !W.inCorr(x, z, 0.3) && !W.stairGap(x, z) && !W.ladderGap(x, z); }
       if (wOK && w0 < 0) w0 = i; else if (!wOK && w0 >= 0) { wall.push(w0 / n, i / n); w0 = -1; }
       if (rOK && r0 < 0) r0 = i; else if (!rOK && r0 >= 0) { rail.push(r0 / n, i / n); r0 = -1; }
     }
@@ -484,6 +485,19 @@ function* buildTileGen(tx, tz, hold) {
     const sp = at(-0.35, -0.55); vc.tube([sp[0], 0.02, sp[1]], [sp[0], 1.55, sp[1]], 0.03, 0.03, 6, { color: 0x8d969c, round: false });
     const cell = signCell('小心水深　階梯濕滑', false, 'warn'); if (cell) { T.signs.push(cell); signQuad(sp[0] - st.nx * 0.035, 1.35, sp[1] - st.nz * 0.035, -st.nx, -st.nz, 0.9, 0.24, cell); signQuad(sp[0] + st.nx * 0.035, 1.35, sp[1] + st.nz * 0.035, st.nx, st.nz, 0.9, 0.24, cell); }
     thin(sp[0], sp[1], 0.06, 1.6);
+  }
+  /* 鋼筋爬梯：護岸上一階一階的 U 形踏桿（黃色），最上面兩支扶手彎過壓頂、插到岸上，岸上欄杆在這裡留開口 */
+  function ladder(L) {
+    const at = (a, o) => [L.x0 + L.tx * a + L.nx * o, L.z0 + L.tz * a + L.nz * o], YC = 0xd2a92a, GC = 0x8d969c, T6 = { color: YC, round: false }, G5 = { color: GC, round: false };
+    for (let y = L.wy - 0.75; y <= -0.17; y += 0.3) {
+      const w0 = at(-0.22, -0.01), w1 = at(0.22, -0.01), a0 = at(-0.22, 0.16), a1 = at(0.22, 0.16);
+      vc.tube([w0[0], y, w0[1]], [a0[0], y, a0[1]], 0.017, 0.017, 5, G5); vc.tube([a0[0], y, a0[1]], [a1[0], y, a1[1]], 0.019, 0.019, 6, T6); vc.tube([a1[0], y, a1[1]], [w1[0], y, w1[1]], 0.017, 0.017, 5, G5);
+    }
+    for (const s of [-0.29, 0.29]) {
+      const p0 = at(s, 0.16), p1 = at(s, -0.42), p2 = at(s, -0.01);
+      vc.tube([p0[0], -0.62, p0[1]], [p0[0], 0.92, p0[1]], 0.022, 0.022, 6, T6); vc.tube([p0[0], 0.92, p0[1]], [p1[0], 0.92, p1[1]], 0.022, 0.022, 6, T6); vc.tube([p1[0], 0.92, p1[1]], [p1[0], 0.03, p1[1]], 0.022, 0.022, 6, T6);
+      vc.tube([p2[0], -0.62, p2[1]], [p0[0], -0.62, p0[1]], 0.016, 0.016, 5, G5); // 扶手下端固定在牆上
+    }
   }
   /* 線狀水道的一段 */
   function lineUnit(u) {

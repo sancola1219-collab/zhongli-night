@@ -398,6 +398,7 @@ const lineKind = w => w >= 15 ? 'river' : w >= 5 ? 'canal' : 'drain';
 const wU = W.wUnits = [], wGrid = new Map(), weGrid = new Map(), clGrid = new Map(), cGrid = new Map(), wCor = W.wCorr = [];
 const wTileL = W.wTileL = new Map(), wTileP = W.wTileP = new Map(), wTileC = W.wTileC = new Map();
 const sGrid = new Map(), wTileS = W.wTileS = new Map(); // 親水階梯的格子索引、各區塊的階梯
+const lGrid = new Map(), wTileD = W.wTileD = new Map(); // 鋼筋爬梯
 const bbOf = p => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } return [x0, z0, x1, z1]; };
 const cellsOf = (x0, z0, x1, z1, fn) => { for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) fn(key(i, j)); };
 const revP = p => { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); return q; };
@@ -663,7 +664,27 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
     const u = P.u; if (!u || !deep(u)) continue; let acc = 1e9;
     for (const e of banks(u)) { acc += Math.hypot(e[2] - e[0], e[3] - e[1]); if (acc >= (parkBy(u, e) ? 90 : 300) && fitEdge(u, e[0], e[1], e[2], e[3])) acc = 0; }
   }
-  W.wStats = { lines: F.length, units: wU.length, polys: polys.length, corridors: wCor.length, stairs: ST.length, ms: Math.round(performance.now() - t0) };
+  /* 9. 鋼筋爬梯：河、圳的護岸上，離階梯、橋遠一點的地方大約每 140 公尺一座（兩岸輪流），從水裡可以爬上岸，岸上欄杆留一個開口 */
+  const LD = W.wLadders = [];
+  const tryLadder = (u, ax, az, bx, bz, a) => {
+    const Le = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / Le, tz = (bz - az) / Le, nx = -tz, nz = tx; if (a < 1.2 || a > Le - 1.2) return null;
+    const at = (aa, o) => [ax + tx * aa + nx * o, az + tz * aa + nz * o], x0 = ax + tx * a, z0 = az + tz * a;
+    for (const [aa, o] of [[a - 0.7, 0.5], [a + 0.7, 0.5], [a, 1.3]]) { const q = at(aa, o); if (!pip(u.p, q[0], q[1]) || corrNear(q[0], q[1], 5)) return null; }
+    const land = at(a, -1.2), bank = at(a, -0.3);
+    if (wetPure(land[0], land[1]) || wetPure(bank[0], bank[1]) || corrNear(land[0], land[1], 1) || inBld(land[0], land[1], 0.7)) return null;
+    for (const s of ST) if (Math.hypot(s.cx - x0, s.cz - z0) < 45) return null;
+    for (const l of LD) if (Math.hypot(l.x0 - x0, l.z0 - z0) < 60) return null;
+    const L = { id: LD.length, u, x0, z0, nx, nz, tx, tz, wy: u.wy, by: u.by, kind: u.kind };
+    LD.push(L); cellsOf(x0 - 2.5, z0 - 2.5, x0 + 2.5, z0 + 2.5, k => push(lGrid, k, L)); push(wTileD, key(Math.floor(x0 / TILE), Math.floor(z0 / TILE)), L);
+    return L;
+  };
+  const fitLadder = (u, e) => { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 4) return null; for (let d = 0; d < Le / 2; d += 1.5) for (const a of d ? [Le / 2 - d, Le / 2 + d] : [Le / 2]) { const L = tryLadder(u, e[0], e[1], e[2], e[3], a); if (L) return L; } return null; };
+  for (const f of F) {
+    if (f.drop || !deep(f.units[0] || {})) continue; let last = -1e9, sd = 1;
+    for (const u of f.units) { const s0 = f.cs[u.i], es = banks(u); if (s0 - last < 140) continue; for (let t = 0; t < 2; t++) if (fitLadder(u, es[(sd + t) % 2])) { last = s0; sd = 1 - sd; break; } }
+  }
+  for (const P of polys) { const u = P.u; if (!u || !deep(u)) continue; let acc = 70; for (const e of banks(u)) { acc += Math.hypot(e[2] - e[0], e[3] - e[1]); if (acc >= 140 && fitLadder(u, e)) acc = 0; } }
+  W.wStats = { lines: F.length, units: wU.length, polys: polys.length, corridors: wCor.length, stairs: ST.length, ladders: LD.length, ms: Math.round(performance.now() - t0) };
 }
 /* ---- 查詢：這一點有沒有水、在不在橋上 ---- */
 let wst = 1;
@@ -719,6 +740,16 @@ W.flowUV = function (u, x, z) {
     const qx = ax + dx * t - x, qz = az + dz * t - z, d = qx * qx + qz * qz; if (d < bd) { bd = d; const L = Math.sqrt(L2); best = [f.cs[k] + t * L, ((x - ax) * -dz + (z - az) * dx) / L]; }
   }
   if (best && bd < R0 * R0) break; }
+  return best;
+};
+/* 爬梯：附近最近的一座（離岸邊那一點的距離）；岸上欄杆在爬梯口留開口 */
+W.ladderNear = function (x, z, R) { let best = null, bd = R * R; for (const L of lGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []) { const d = (x - L.x0) ** 2 + (z - L.z0) ** 2; if (d < bd) { bd = d; best = L; } } return best; };
+W.ladderGap = (x, z) => { for (const L of lGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []) { const ex = x - L.x0, ez = z - L.z0, a = ex * L.tx + ez * L.tz, o = ex * L.nx + ez * L.nz; if (Math.abs(a) <= 0.5 && o >= -1.0 && o <= 0.6) return true; } return false; };
+/* 離 (x,z) 最近的真正岸邊（外面是陸地）：岸邊上的點、往岸上的法線、水域單元；R 公尺內找不到回傳 null */
+W.bankNear = function (x, z, R) {
+  let best = null, bd = R * R;
+  const edge = (u, ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) return; const q = near(x, z, ax, az, bx, bz); if (q[3] >= bd) return; const nx = (bz - az) / L, nz = -(bx - ax) / L; if (wetTouch(q[0] + nx * 0.3, q[1] + nz * 0.3, 0)) return; bd = q[3]; best = { x: q[0], z: q[1], nx, nz, u, d: Math.sqrt(q[3]) }; };
+  unitsIn(x - R, z - R, x + R, z + R, u => { const q = u.p; if (u.t === 1) { for (let k = 0; k < 4; k++) if (u.e[k] === 'b' || u.e[k] === 'w') edge(u, q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8]); } else polyEdges(u, x - R, z - R, x + R, z + R, k => { const a = 2 * k, b = (a + 2) % q.length; edge(u, q[a], q[a + 1], q[b], q[b + 1]); }); });
   return best;
 };
 W.wetAt = (x, z) => wetTouch(x, z, 0);                                   // 這一點是水（不管有沒有橋）

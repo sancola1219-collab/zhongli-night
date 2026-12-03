@@ -569,30 +569,43 @@ window.SelfTest = function () {
       ok('警察依通緝星數升級：1 星手槍、3 星戰術背心＋衝鋒槍／霰彈槍、5 星特勤防彈背心頭盔＋步槍等；盾牌擋得住正面子彈', lo && mid && hi && blocked && vis, c1.weapon + '／' + c3.weapon + '+' + c3.gear.L.vest + '／' + c5.name + ' ' + c5.weapon);
       for (const n of out.concat([sh])) E.removeNPC(n); E.clearWanted(); E.clearPolice(); }
     fresh(); for (const w of ['mpistol', 'revolver', 'hpistol', 'micro', 'pdw', 'dbarrel', 'ashotgun', 'rifle', 'sniper', 'lmg', 'rpg', 'gl', 'machete']) delete p.weapons[w]; G.clock = 17; T.tp(ST.x, ST.z, ST.yaw); }
-  // 20. 河：流水、翻欄杆跳河、游泳、親水階梯上下岸、排水溝爬上岸
+  // 20. 河：流水、翻欄杆跳河、游泳、親水階梯上下岸、爬梯、排水溝爬上岸（每一段都要有動作）
   if (G.swim && W.wStairs) {
-    fresh(); const SW = G.swim, K2 = Input.keys, walkTo = (g, lim, until) => { let t = 0; for (; t < lim && U.dist(g[0], g[1], p.x, p.z) > 0.35 && !(until && until()); t += 1 / 60) { G.cam.yaw = Math.atan2(g[0] - p.x, g[1] - p.z); K2.KeyW = true; G.tick(1 / 60); Input.endFrame(); } K2.KeyW = false; return t; };
+    fresh(); const SW = G.swim, K2 = Input.keys, keys = new Set(), step = () => { G.tick(1 / 60); Input.endFrame(); const o = p.h.po || {}; if (o.ledge) { keys.add(o.ledge.a); keys.add(o.ledge.b); } if (o.stair) keys.add('stair'); if (o.surf > 0) keys.add('surf'); if (o.swim > 0.5) keys.add('stroke'); };
+    const walkTo = (g, lim, until) => { let t = 0; for (; t < lim && U.dist(g[0], g[1], p.x, p.z) > 0.35 && !(until && until()); t += 1 / 60) { G.cam.yaw = Math.atan2(g[0] - p.x, g[1] - p.z); K2.KeyW = true; step(); } K2.KeyW = false; return t; };
+    const runFor = (sec, until) => { let t = 0; for (; t < sec && !(until && until()); t += 1 / 60) step(); return t; };
     let st = null, bd = 1e9; for (const s of W.wStairs) { const d = Math.hypot(s.cx, s.cz); if (s.kind === 'river' && d < bd) { bd = d; st = s; } }
     const wt0 = W.uWT.value; G.sim(0.5); const nf = W.wUnits.filter(u => u.t === 1 && u.uv).length;
     ok('河水會流動（流水的波紋順著河道往下游走）', !!W.waterFMat && W.uWT.value > wt0 && nf > 1000, nf + ' 段水道有水流方向');
     const at = (a, o) => [st.x0 + st.tx * a + st.nx * o, st.z0 + st.tz * a + st.nz * o], bk = at(st.L + 6, -0.6);
     T.tp(bk[0], bk[1], Math.atan2(st.nx, st.nz)); clearAround(bk[0], bk[1], 30); p.yaw = G.cam.yaw = Math.atan2(st.nx, st.nz);
-    const sp0 = SW.splashes || 0; T.tap('Space'); let tt = 0; for (; tt < 3 && !p.swim; tt += 1 / 60) { G.tick(1 / 60); Input.endFrame(); } G.sim(1.5);
-    ok('河岸按跳翻過欄杆跳進河裡，落水有水花，深的地方只露出頭', !!p.swim && p.swim.deep && (SW.splashes || 0) > sp0 && Math.abs(p.y - (p.swim.wy - 1.45)) < 0.12, tt.toFixed(1) + ' 秒落水' + (p.swim ? '、水深 ' + (p.swim.wy - p.swim.by).toFixed(1) + ' m' : '、沒有落水'));
-    const hp0 = p.hp, a0 = { x: p.x, z: p.z }; G.cam.yaw = Math.atan2(-st.tx, -st.tz); T.hold('KeyW', 1); const d1 = U.dist(a0.x, a0.z, p.x, p.z); G.sim(6);
-    ok('游泳比走路慢、待在水裡不會淹死', !!p.swim && d1 > 1.0 && d1 < 2.7 && p.hp >= hp0, d1.toFixed(2) + ' m/秒（含水流）、血 ' + Math.round(p.hp));
+    const sp0 = SW.splashes || 0; keys.clear(); T.tap('Space'); let tt = runFor(3, () => !!p.swim); runFor(1.5);
+    const seq = ['grab', 'over', 'pencil', 'enter', 'surf'].filter(k => keys.has(k));
+    ok('河岸按跳翻過欄杆跳進河：撐欄杆、甩腿、空中併腳、手舉高入水、水花、浮上來，深的地方只露出頭', !!p.swim && p.swim.deep && (SW.splashes || 0) > sp0 && seq.length === 5 && Math.abs(p.y - (p.swim.wy - 1.45)) < 0.12, tt.toFixed(1) + ' 秒落水、動作：' + seq.join('→'));
+    const hp0 = p.hp, a0 = { x: p.x, z: p.z }; G.cam.yaw = Math.atan2(-st.tx, -st.tz); K2.KeyW = true; keys.clear(); runFor(1); K2.KeyW = false; const d1 = U.dist(a0.x, a0.z, p.x, p.z); G.sim(6);
+    ok('游泳比走路慢（手划水、腳踢水）、待在水裡不會淹死', !!p.swim && d1 > 1.0 && d1 < 2.7 && p.hp >= hp0 && keys.has('stroke'), d1.toFixed(2) + ' m/秒（含水流）、血 ' + Math.round(p.hp));
     tt = walkTo(at(st.L - 0.6, st.WD * 0.6), 20, () => !p.swim); const onSt = !p.swim && !!W.stairAt(p.x, p.z);
-    walkTo(at(0.8, 0.75), 10); const land = at(0.8, -2.5); walkTo(land, 6);
-    ok('游到親水階梯站上去，一階一階走上岸', onSt && !p.swim && Math.abs(p.y) < 0.15 && U.dist(land[0], land[1], p.x, p.z) < 0.6, tt.toFixed(1) + ' 秒游到階梯、上岸高度 ' + p.y.toFixed(2));
+    keys.clear(); walkTo(at(0.8, 0.75), 10); const land = at(0.8, -2.5); walkTo(land, 6);
+    ok('游到親水階梯站上去，腳一階一階踩著走上岸', onSt && !p.swim && Math.abs(p.y) < 0.15 && U.dist(land[0], land[1], p.x, p.z) < 0.6 && keys.has('stair'), tt.toFixed(1) + ' 秒游到階梯、上岸高度 ' + p.y.toFixed(2));
     walkTo(at(0.8, 0.75), 6); walkTo(at(st.L + 3, 0.75), 8, () => !!p.swim); G.sim(1);
     ok('從岸上走下階梯，可以直接走進水裡游', !!p.swim && p.swim.deep, p.swim ? '在水裡' : '沒有下水');
-    // 排水溝：淺，走在溝底；靠著矮牆按跳爬上岸
-    let dr = null; for (const u of W.wUnits) { if (u.kind !== 'drain' || u.t !== 1 || Math.hypot(u.ax, u.az) > 1500) continue; const q = u.p, L = Math.hypot(q[2] - q[0], q[3] - q[1]); if (L < 8) continue; const nx = (q[3] - q[1]) / L, nz = -(q[2] - q[0]) / L, mx = (q[0] + q[2]) / 2, mz = (q[1] + q[3]) / 2; if (W.hitsSolid(mx + nx * 0.8, mz + nz * 0.8, 0.5) || W.inCorr(mx, mz, 6) || W.wetOther(mx + nx * 0.4, mz + nz * 0.4, u)) continue; dr = { u, mx, mz, nx, nz }; break; }
+    // 爬梯：從水裡抓住踏桿，手腳交替爬上岸；岸上站在爬梯口按跳爬下去
+    let ld = null; bd = 1e9; for (const L of W.wLadders) { const d = Math.hypot(L.x0, L.z0); if (L.kind === 'river' && d < bd) { bd = d; ld = L; } }
+    if (ld) {
+      fresh(); const top = [ld.x0 - ld.nx * 1.0, ld.z0 - ld.nz * 1.0]; T.tp(top[0], top[1], Math.atan2(ld.nx, ld.nz)); clearAround(top[0], top[1], 20); p.yaw = G.cam.yaw = Math.atan2(ld.nx, ld.nz);
+      keys.clear(); T.tap('Space'); runFor(12, () => !!p.swim); runFor(0.5); const downOK = !!p.swim && keys.has('ladder') && keys.has('knee');
+      const ys = []; keys.clear(); T.tap('Space'); for (let t = 0; t < 12 && (p.ledge || p.swim); t += 0.25) { runFor(0.25); ys.push(p.y); }
+      const up = ys.length > 4 && ys.some((y, i) => i && y > ys[i - 1] + 0.05);
+      ok('護岸上的鋼筋爬梯：岸上按跳爬下去，從水裡雙手雙腳交替一階一階爬上岸', downOK && up && !p.swim && !p.ledge && Math.abs(p.y) < 0.2 && !W.waterUnitAt(p.x, p.z) && keys.has('ladder'), (downOK ? '爬下去 OK' : '沒爬下去') + '、上岸高度 ' + p.y.toFixed(2) + '、全區 ' + W.wLadders.length + ' 座');
+    } else ok('護岸上的鋼筋爬梯', false, '找不到爬梯');
+    // 排水溝：淺，走在溝底；靠著矮牆按跳，手撐岸邊、跨上去
+    let dr = null; for (const u of W.wUnits) { if (u.kind !== 'drain' || u.t !== 1 || Math.hypot(u.ax, u.az) > 1500) continue; const q = u.p, L = Math.hypot(q[2] - q[0], q[3] - q[1]); if (L < 8) continue; const nx = (q[3] - q[1]) / L, nz = -(q[2] - q[0]) / L, mx = (q[0] + q[2]) / 2, mz = (q[1] + q[3]) / 2; if (W.hitsSolid(mx + nx * 0.8, mz + nz * 0.8, 0.5) || W.hitsSolid(mx + nx * 1.6, mz + nz * 1.6, 0.5) || W.inCorr(mx, mz, 6) || W.wetOther(mx + nx * 0.4, mz + nz * 0.4, u)) continue; dr = { u, mx, mz, nx, nz }; break; }
     if (dr) {
       fresh(); T.tp(dr.mx + dr.nx * 0.6, dr.mz + dr.nz * 0.6, Math.atan2(-dr.nx, -dr.nz)); clearAround(dr.mx, dr.mz, 20); p.yaw = G.cam.yaw = Math.atan2(-dr.nx, -dr.nz);
-      T.tap('Space'); for (let t = 0; t < 3 && !p.swim; t += 1 / 60) { G.tick(1 / 60); Input.endFrame(); } G.sim(0.3); const wade = !!p.swim && !p.swim.deep && Math.abs(p.y - dr.u.by) < 0.05;
-      p.yaw = G.cam.yaw = Math.atan2(dr.nx, dr.nz); T.hold('KeyW', 0.6); T.tap('Space'); G.sim(1.5);
-      ok('排水溝很淺走在溝底，靠著矮牆按跳爬上岸', wade && !p.swim && Math.abs(p.y) < 0.15 && !W.waterUnitAt(p.x, p.z), (wade ? '溝底 ' + dr.u.by + ' m' : '沒走進溝裡') + '、上岸高度 ' + p.y.toFixed(2));
+      T.tap('Space'); runFor(3, () => !!p.swim); G.sim(0.3); const wade = !!p.swim && !p.swim.deep && Math.abs(p.y - dr.u.by) < 0.05;
+      p.yaw = G.cam.yaw = Math.atan2(dr.nx, dr.nz); K2.KeyW = true; runFor(0.6); K2.KeyW = false; keys.clear(); T.tap('Space'); runFor(5, () => !p.ledge && !p.swim); runFor(0.2);
+      const seq = ['hang', 'push', 'knee', 'step'].filter(k => keys.has(k));
+      ok('排水溝很淺走在溝底；靠著矮牆按跳：手撐岸邊、撐起來、一腳跨上去、跨過矮牆', wade && !p.swim && Math.abs(p.y) < 0.15 && !W.waterUnitAt(p.x, p.z) && seq.length === 4, (wade ? '溝底 ' + dr.u.by + ' m' : '沒走進溝裡') + '、動作：' + seq.join('→') + '、上岸高度 ' + p.y.toFixed(2));
     } else ok('排水溝很淺走在溝底，靠著矮牆按跳爬上岸', false, '找不到測試用的排水溝');
     fresh(); T.tp(ST.x, ST.z, ST.yaw);
   }
