@@ -432,12 +432,17 @@ window.SelfTest = function () {
     ok('路人不會穿進房子、也不會穿過停著的車（並肩走、等紅燈時也一樣）', n > 500 && inB <= 2 && inV <= 2, n + ' 次取樣：穿進房子 ' + inB + '、在車身裡 ' + inV); }
   { let bad = 0, all = 0; for (const c of W.colliders) { if (!c.thin) continue; all++; if (W.onRoad((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2)) bad++; }
     ok('路燈、電線桿、號誌桿、騎樓柱、站牌、樹都不會立在車道上', all > 200 && bad === 0, all + ' 根裡有 ' + bad + ' 根在車道上'); }
-  { fresh(); G.clock = 13; const rm = W.rooms.filter(r => r.type === 'home' && r.dx !== undefined).sort((a, c) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(c.x, c.z, ST.x, ST.z))[0]; let ok2 = false, info = '找不到民宅';
-    if (rm) { T.tp(rm.x, rm.z, 0); W.ensure(p.x, p.z); G.sim(0.3); p.weapons.pistol = true; p.ammo.pistol = 20; G.setWeapon('pistol');
-      const fx = rm.dx - rm.x, fz = rm.dz - rm.z, fl = Math.hypot(fx, fz) || 1, nx = fx / fl, nz = fz / fl, mk = (x, z) => { const q = E.spawnNPC({ type: 'civ', persona: E.PERSONAS[2], name: '測試路人', x, z, state: 'idle', trait: 'timid' }); q.pause = 99; q.aw = {}; q.seeT = 0; return q; };
-      const A = mk(rm.dx + nx * 2.5, rm.dz + nz * 2.5), B = mk(p.x - nz * 3.2, p.z + nx * 3.2), C = mk(p.x - nx * 4, p.z - nz * 4); G.sim(2.5);
-      ok2 = A.aw.gun !== undefined && B.aw.gun === undefined && C.aw.gun === undefined; info = '門口看得到：' + (A.aw.gun !== undefined) + '，隔著側牆：' + (B.aw.gun !== undefined) + '，隔著後牆：' + (C.aw.gun !== undefined);
-      for (const q of [A, B, C]) E.removeNPC(q); G.setWeapon('fist'); }
+  { fresh(); G.clock = 13; let ok2 = false, info = '找不到門口看得進去的民宅', tried = 0;
+    const rms = W.rooms.filter(r => r.type === 'home' && r.dx !== undefined).sort((a, c) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(c.x, c.z, ST.x, ST.z)).slice(0, 8);
+    const mk = (x, z) => { const q = E.spawnNPC({ type: 'civ', persona: E.PERSONAS[2], name: '測試路人', x, z, state: 'idle', trait: 'timid' }); q.pause = 99; q.aw = {}; q.seeT = 0; return q; };
+    for (const rm of rms) { // 門口外面要真的看得到屋裡（門前沒有東西擋住），側邊、後面要隔著牆
+      T.tp(rm.x, rm.z, 0); W.ensure(p.x, p.z); G.sim(0.3); if (p.room !== rm) continue;
+      const fx = rm.dx - rm.x, fz = rm.dz - rm.z, fl = Math.hypot(fx, fz) || 1, nx = fx / fl, nz = fz / fl, ax = rm.dx + nx * 2.5, az = rm.dz + nz * 2.5, bx = p.x - nz * 3.2, bz = p.z + nx * 3.2, cx = p.x - nx * 4, cz = p.z - nz * 4;
+      if (W.segHit(ax, az, p.x, p.z) || W.hitsSolid(ax, az, 0.3) || !W.segHit(bx, bz, p.x, p.z) || !W.segHit(cx, cz, p.x, p.z)) continue; tried++;
+      for (const q of G.npcs.slice()) if (q.type !== 'cop' && !q.keeper && U.dist(q.x, q.z, p.x, p.z) < 25) E.removeNPC(q); // 附近其他路人先請走，免得互相干擾
+      p.weapons.pistol = true; p.ammo.pistol = 20; G.setWeapon('pistol'); const A = mk(ax, az), B = mk(bx, bz), C = mk(cx, cz); G.sim(2.5);
+      ok2 = A.aw.gun !== undefined && B.aw.gun === undefined && C.aw.gun === undefined; info = rm.name + '：門口看得到：' + (A.aw.gun !== undefined) + '，隔著側牆：' + (B.aw.gun !== undefined) + '，隔著後牆：' + (C.aw.gun !== undefined);
+      for (const q of [A, B, C]) E.removeNPC(q); G.setWeapon('fist'); break; }
     ok('房子之間有隔間：在屋裡拿槍，隔壁、屋後的路人看不到；從門口看得到的才會嚇跑', ok2, info); }
   { const ed = W.edges.filter(e => e.market); let ok3 = ed.length > 0, info = ed.length + ' 段夜市路';
     if (ok3) { fresh(); G.clock = 20; const q = W.edgePt(ed[0], ed[0].len / 2, 0); T.tp(q.x + 3, q.z + 3, 0); G.sim(1); let on = 0, near = 0; const st = W.colliders.filter(c => !c.thin && c.h === 1.1 && U.dist((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2, p.x, p.z) < 200);
