@@ -664,7 +664,7 @@ LK.accGroup = function (A, C, sp) {
 /* ===================== 路人：近處的真人模型也隨機配臉、髮型、髮色、膚色、衣服顏色 =====================
    每個路人照自己原本（遠處拼裝人物）的外觀推出一組：身體（衣服款式）＋臉＋髮型，所以遠近看起來是同一個人、而且外觀固定。
    網格依「身體｜臉｜髮型」組合快取共用；顏色不另外做貼圖，用著色器照遮罩換色（每個人只是一組 uniform），記憶體不會隨人數增加。 */
-const NPC = LK.npc = { on: true, queue: [], wantT: new Map(), faceTex: new Map(), max: 36, faceMax: 14, built: 0, ms: 0, wait: new Set() };
+const NPC = LK.npc = { on: true, queue: [], wantT: new Map(), ask: new Map(), faceTex: new Map(), max: 36, faceMax: 14, built: 0, dropped: 0, ms: 0, wait: new Set() };
 if (G.touch && G.touch.on) { NPC.max = 12; NPC.faceMax = 6; NPC.lite = true; } // 手機：畫面上最多 8 個真人模型，快取小一點；頭髮用那張臉自己的（只換顏色），省掉最花時間的兩步
 /* 遮罩貼圖（R 皮膚、G 上衣、B 褲子、A 頭髮；DataTexture 不上下翻轉，所以資料是由下往上存） */
 function maskTex(data, w, h) {
@@ -757,6 +757,7 @@ LK.npcPick = function (h, hint) {
   if (!NPC.on || hint === 'cop' || hint === 'delivery' || hint === 'player') return undefined;
   const sp = LK.npcSpec(h), nm = gKey(sp);
   if (PP().avs[nm]) { NPC.wantT.set(nm, G.t || 0); return (h.av = nm); }
+  NPC.ask.set(nm, G.t || 0); // 還在附近、還要這個組合（people.js 每格都會再問）
   if (!NPC.wait.has(nm)) { NPC.wait.add(nm); NPC.queue.push(sp); pump(); }
   return null;
 };
@@ -764,16 +765,23 @@ let pumpT = 0;
 function pump() { if (!pumpT) pumpT = setTimeout(work, 40); }
 function work() { // 一次只做一件事（分析一個模型或組一個組合），之後休息一下，畫面才不會卡
   pumpT = 0; if (!NPC.queue.length) return;
+  /* 開車經過、早就不在附近的人：10 秒沒人再要就不組了；還在附近的人先組（不照排隊順序，不然要等前面一堆用不到的） */
+  const now = G.t || 0, pn = performance.now(), askOf = s => NPC.ask.get(gKey(s)) || 0;
+  for (let i = NPC.queue.length - 1; i >= 0; i--) { const k = gKey(NPC.queue[i]); if (now - (NPC.ask.get(k) || 0) > 10) { NPC.queue.splice(i, 1); NPC.wait.delete(k); NPC.ask.delete(k); NPC.dropped++; } }
+  if (!NPC.queue.length) { SRC.clear(); return; }
+  let bi = -1; for (let i = 0; i < NPC.queue.length; i++) { const s = NPC.queue[i]; if (s.retry > pn) continue; if (bi < 0 || askOf(s) > askOf(NPC.queue[bi])) bi = i; }
+  if (bi < 0) { pumpT = setTimeout(work, 400); return; } // 要用的模型都還沒下載好
+  if (bi) NPC.queue.unshift(NPC.queue.splice(bi, 1)[0]);
   const sp = NPC.queue[0], names = [sp.body, sp.face, sp.cut];
   for (const n of names) { // 還沒分析過的模型：先做分析這一步
-    if (!LK.info[n]) { if (!info(n)) { NPC.queue.push(NPC.queue.shift()); pumpT = setTimeout(work, 400); return; } pumpT = setTimeout(work, 40); return; }
+    if (!LK.info[n]) { if (!info(n)) { sp.retry = pn + 400; pumpT = setTimeout(work, 40); return; } pumpT = setTimeout(work, 40); return; } // 還沒下載好：先做別的，等一下再試
     const I = LK.info[n]; if (!I.hs) { headStats(I); pumpT = setTimeout(work, 40); return; }
     if (n === sp.body && !I.bs) { bodyStats(I); pumpT = setTimeout(work, 40); return; }
   }
   const A = LK.info[sp.face], C = LK.info[sp.cut], t0 = performance.now(), step = k => { NPC.ms = Math.max(NPC.ms, performance.now() - t0); NPC.step = k; pumpT = setTimeout(work, 40); };
   if (A !== C && !(C.shift && C.shift[A.name])) { try { hairShift(C, A); } catch (e) { LK.err = String(e && e.stack || e); } return step('shift'); } // 分幾步做：頭髮貼到新頭上
   if (A !== C && !NPC.faceTex.has(A.name + '|' + C.name)) { try { npcFace(A, C); } catch (e) { LK.err = String(e && e.stack || e); } return step('face'); } // 臉＋頭髮的貼圖
-  NPC.queue.shift(); const nm = gKey(sp); NPC.wait.delete(nm);
+  NPC.queue.shift(); const nm = gKey(sp); NPC.wait.delete(nm); NPC.ask.delete(nm);
   if (!PP().avs[nm]) { try { buildNpc(sp); } catch (e) { console.warn('npc look', e); LK.err = String(e && e.stack || e); } NPC.built++; } // 網格
   NPC.ms = Math.max(NPC.ms, performance.now() - t0);
   if (NPC.queue.length) pumpT = setTimeout(work, 60); else SRC.clear(); // 都做完了：原始貼圖的像素不用留著
