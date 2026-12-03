@@ -127,7 +127,20 @@ function makeMats() {
   const st = new THREE.CanvasTexture(signC); st.encoding = THREE.sRGBEncoding; st.anisotropy = 4; MAT.signTex = st;
   MAT.sign = new THREE.MeshBasicMaterial({ map: st, toneMapped: false, transparent: false });
   // 水面：會反射天空、有細小波紋（法線貼圖慢慢移動），顏色由頂點色決定（河、圳、排水溝、埤塘不一樣）
-  MAT.water = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.05, transparent: true, opacity: 0.93, normalMap: waterNormals(), normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 1 });
+  // 靜水（埤塘）和流水（河、圳、溝）：兩層波紋法線貼圖在著色器裡移動。流水的貼圖座標是「往下游的距離、離中心線的距離」，所以波紋順著河道往下游流
+  const wn = waterNormals();
+  MAT.water = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.05, transparent: true, opacity: 0.93, normalMap: wn, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 1 });
+  MAT.waterF = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05, transparent: true, opacity: 0.93, normalMap: wn, normalScale: new THREE.Vector2(0.42, 0.42), envMapIntensity: 1 });
+  W.uWT = { value: 0 };
+  for (const [m, flow] of [[MAT.water, false], [MAT.waterF, true]]) {
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uWT = W.uWT;
+      sh.fragmentShader = 'uniform float uWT;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps).replace('vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;', flow
+        ? 'vec3 mapN = texture2D( normalMap, vUv + vec2( -uWT * 0.15, 0.0 ) ).xyz + texture2D( normalMap, vUv * vec2( 0.6, 1.45 ) + vec2( -uWT * 0.11, 0.37 ) ).xyz * 0.8 - 0.9;' // 兩層都往 +u（下游）走，速度不同
+        : 'vec3 mapN = texture2D( normalMap, vUv + vec2( uWT * 0.012, uWT * 0.007 ) ).xyz + texture2D( normalMap, vUv * 1.37 + vec2( -uWT * 0.009, uWT * 0.011 ) ).xyz - 1.0;'); // 靜水：兩層往不同方向慢慢飄
+    };
+    m.customProgramCacheKey = () => flow ? 'waterF' : 'waterS';
+  }
   // 水上的地面挖掉：先畫水域的形狀到模板緩衝（看不見），之後畫的一般地面在那裡不畫，就看得到凹下去的河道
   MAT.mask = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilFail: THREE.ReplaceStencilOp });
   MAT.groundS = atlasMat(ga); Object.assign(MAT.groundS, { stencilWrite: true, stencilWriteMask: 0, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilFail: THREE.KeepStencilOp });
@@ -135,7 +148,7 @@ function makeMats() {
   const pc = cnv(128, 128), px = pc.getContext('2d'), gr = px.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.55)'); gr.addColorStop(0.65, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); px.fillStyle = gr; px.fillRect(0, 0, 128, 128);
   const pt = new THREE.CanvasTexture(pc); pt.encoding = THREE.sRGBEncoding;
   MAT.pool = new THREE.MeshBasicMaterial({ map: pt, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 });
-  W.facMats = [MAT.bld]; W.glowMat = MAT.glow; W.shopMat = MAT.bld; W.poolMat = MAT.pool; W.waterMat = MAT.water;
+  W.facMats = [MAT.bld]; W.glowMat = MAT.glow; W.shopMat = MAT.bld; W.poolMat = MAT.pool; W.waterMat = MAT.water; W.waterFMat = MAT.waterF;
 }
 
 /* ---------- 幾何小工具 ---------- */
@@ -201,7 +214,7 @@ function* buildTileGen(tx, tz, hold) {
   const X0 = tx * TILE, Z0 = tz * TILE, X1 = X0 + TILE, Z1 = Z0 + TILE, K = key(tx, tz);
   const T = { tx, tz, k: K, meshes: [], rooms: [], shops: [], seats: [], signs: [], parkCars: [], parkScooters: [], x: X0 + TILE / 2, z: Z0 + TILE / 2 }; hold.T = T;
   const gnd = new Batch(), bl = new Batch(), vc = new Batch(), det = new Batch(), glow = new Batch(), pool = new Batch(), wat = new Batch(), gls = new Batch(), sg = new Batch();
-  const base = new Batch(), msk = new Batch(); // base：一般地面（水上的部分會被挖掉）；msk：水域的形狀（模板）
+  const base = new Batch(), msk = new Batch(), wfl = new Batch(); // base：一般地面（水上的部分會被挖掉）；msk：水域的形狀（模板）；wfl：會流動的水面
   glow.pbr(0, 0, 0);
   const inT = (x, z) => x >= X0 && x < X1 && z >= Z0 && z < Z1;
   const thin = (x, z, r, h) => W.addCollider(x - r, z - r, x + r, z + r, h, true, T);
@@ -353,7 +366,7 @@ function* buildTileGen(tx, tz, hold) {
   add(base, MAT.groundS, false, true); const mm = add(msk, MAT.mask); if (mm) mm.renderOrder = -5; // 模板要比地面先畫
   add(gnd, MAT.ground, false, true); yield 'm-gnd'; add(bl, MAT.bld, true, true); yield 'm-bl'; add(vc, MAT.vc, true, true); yield 'm-vc'; add(det, MAT.vc, false, true, true); yield 'm-det';
   add(glow, MAT.glow); const pm = add(pool, MAT.pool); if (pm) { pm.renderOrder = 1; pm.userData.pool = true; pm.visible = MAT.pool.opacity > 0.01; }
-  add(wat, MAT.water, false, true); const gm = add(gls, MAT.glass); if (gm) gm.renderOrder = 2; add(sg, MAT.sign);
+  add(wat, MAT.water, false, true); add(wfl, MAT.waterF, false, true); const gm = add(gls, MAT.glass); if (gm) gm.renderOrder = 2; add(sg, MAT.sign);
   signFlush();
   yield 'mesh';
   for (const r of T.rooms) W.rooms.push(r); for (const s of T.shops) W.shops.push(s); for (const s of T.seats) W.seats.push(s);
@@ -369,6 +382,7 @@ function* buildTileGen(tx, tz, hold) {
     yield 'w-lines';
     for (const u of W.wTileP.get(K) || []) yield* polyUnit(u);
     for (const c of W.wTileC.get(K) || []) { bridge(c); yield 'w-br'; }
+    for (const st of W.wTileS.get(K) || []) { stairs(st); yield 'w-st'; }
   }
   /* 牆面朝向 (nx,nz)：自己決定頂點順序 */
   function face(b, ax, az, bx, bz, y0, y1, nx, nz, slot, col, uS, u0) { wallQ(b, ax, az, bx, bz, y0, y1, slot, col, u0 || 0, uS, uS, ((bz - az) * nx - (bx - ax) * nz) >= 0 ? 1 : -1); }
@@ -391,7 +405,7 @@ function* buildTileGen(tx, tz, hold) {
     const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.2)), wall = [], rail = []; let w0 = -1, r0 = -1;
     for (let i = 0; i <= n; i++) {
       let wOK = false, rOK = false;
-      if (i < n) { const t = (i + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.3, z = az + (bz - az) * t + nz * 0.3; wOK = !W.wetOther(x, z, u); rOK = wOK && !W.inCorr(x, z, 0.3); }
+      if (i < n) { const t = (i + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.3, z = az + (bz - az) * t + nz * 0.3; wOK = !W.wetOther(x, z, u); rOK = wOK && !W.inCorr(x, z, 0.3) && !W.stairGap(x, z); }
       if (wOK && w0 < 0) w0 = i; else if (!wOK && w0 >= 0) { wall.push(w0 / n, i / n); w0 = -1; }
       if (rOK && r0 < 0) r0 = i; else if (!rOK && r0 >= 0) { rail.push(r0 / n, i / n); r0 = -1; }
     }
@@ -424,9 +438,57 @@ function* buildTileGen(tx, tz, hold) {
     posts(2.0, (x, z) => vc.box(x + ox, 0.72, z + oz, 0.07, 0.72, 0.07, { color: rc }));               // 欄杆柱
     vc.box(mx + ox, 1.08, mz + oz, 0.07, 0.05, L, { color: rc, ry }); vc.box(mx + ox, 0.74, mz + oz, 0.04, 0.04, L, { color: rc, ry });
   }
+  /* 流水的水面：貼圖座標 u＝往下游的距離／7、v＝離中心線的距離／3.5（波紋順著河道拉長，往下游流） */
+  function flowQuad(q, uv, y, col) {
+    let A = [q[0], y, q[1]], B = [q[2], y, q[3]], C = [q[4], y, q[5]], D = [q[6], y, q[7]], ua = [uv[0] / 7, uv[1] / 3.5], ub = [uv[2] / 7, uv[3] / 3.5], uc = [uv[4] / 7, uv[5] / 3.5], ud = [uv[6] / 7, uv[7] / 3.5];
+    if ((B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) < 0) { let t = B; B = D; D = t; t = ub; ub = ud; ud = t; }
+    wfl.pbr(0, 0, 0); wfl.quadUV(A, B, C, D, UP, UP, UP, UP, rgb(col), ua, ub, uc, ud);
+  }
+  /* OSM 畫成面的河道：每個頂點用流過它的水道算水流座標；算不出來就當靜水（回傳 false） */
+  function flowPoly(u, p) {
+    const pts = [], uvs = [];
+    for (let i = 0; i < p.length; i += 2) { const f = W.flowUV(u, p[i], p[i + 1]); if (!f) return false; pts.push(new THREE.Vector2(p[i], p[i + 1])); uvs.push([f[0] / 7, f[1] / 3.5]); }
+    let tris; try { tris = THREE.ShapeUtils.triangulateShape(pts, []); } catch (e) { return false; }
+    const cc = rgb(WCOL[u.kind]); wfl.pbr(0, 0, 0);
+    for (const t of tris) {
+      let a = t[0], b = t[1], c = t[2]; const A = pts[a], B = pts[b], C = pts[c]; if ((B.y - A.y) * (C.x - A.x) - (B.x - A.x) * (C.y - A.y) < 0) { const x = b; b = c; c = x; }
+      wfl.tri([pts[a].x, u.wy, pts[a].y], [pts[b].x, u.wy, pts[b].y], [pts[c].x, u.wy, pts[c].y], UP, UP, UP, cc, uvs[a], uvs[b], uvs[c]);
+    }
+    return true;
+  }
+  /* 親水階梯：沿著護岸一階一階往下到水邊，最下面幾階在水裡。靠水那一側和牆上都有不鏽鋼扶手，踏面前緣有黃色止滑條，岸上護欄留開口、立「小心水深」的牌子 */
+  function stairs(st) {
+    const at = (a, o) => [st.x0 + st.tx * a + st.nx * o, st.z0 + st.tz * a + st.nz * o], ry = Math.atan2(st.tx, st.tz), by = st.by, WD = st.WD, RC = 0xb3babe;
+    const rect = (a0, a1, o0, o1) => { const A = at(a0, o0), B = at(a1, o0), C = at(a1, o1), D = at(a0, o1); return [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]]; };
+    const wall = (a0, o0, a1, o1, y0, y1, nx, nz, col) => { const A = at(a0, o0), B = at(a1, o1); face(gnd, A[0], A[1], B[0], B[1], y0, y1, nx, nz, S.concrete, col, 2); };
+    quadFlat(gnd, rect(0, st.LT, 0, WD), st.y0, S.concrete, 0xc2beb4, 2);                     // 上面的平台
+    wall(0, WD, st.LT, WD, by, st.y0, st.nx, st.nz, 0xa9a59b); wall(0, 0, 0, WD, by, st.y0, -st.tx, -st.tz, 0xa9a59b);
+    let prev = st.y0, aEnd = st.LT;
+    for (let k = 0; k < st.n; k++) {
+      const a0 = st.LT + k * st.TR, a1 = a0 + st.TR, y = st.y0 - (k + 1) * st.rise;
+      quadFlat(gnd, rect(a0, a1, 0, WD), y, S.concrete, k % 2 ? 0xbdb9af : 0xc4c0b6, 2);     // 踏面
+      wall(a0, 0, a0, WD, y, prev, st.tx, st.tz, 0xaeaaa0);                                     // 豎板
+      wall(a0, WD, a1, WD, by, y, st.nx, st.nz, 0xa29e94);                                      // 靠水的側面
+      if (y > st.wy - 0.05) { const m = at(a0 + 0.045, WD / 2); det.box(m[0], y + 0.007, m[1], WD - 0.12, 0.014, 0.07, { color: 0xd9b23a, ry }); aEnd = a1; } // 黃色止滑條
+      prev = y;
+    }
+    wall(st.L, 0, st.L, WD, by, prev, st.tx, st.tz, 0xa29e94);                                  // 最下面一階的端面
+    const yAt = a => W.stairY(st, a);
+    // 靠水那一側的扶手：平台到水面，柱子大約 1.2 公尺一支，扶手跟著樓梯斜下去
+    const tops = []; for (let a = 0.08, m = Math.max(2, Math.round((aEnd - 0.08) / 1.2)), i = 0; i <= m; i++) { const aa = 0.08 + (aEnd - 0.08) * i / m, q = at(aa, WD - 0.07), y = yAt(Math.min(aa, st.L - 0.01)); vc.tube([q[0], y, q[1]], [q[0], y + 0.95, q[1]], 0.024, 0.024, 6, { color: RC, round: false }); tops.push([q[0], y + 0.95, q[1]]); }
+    for (let i = 0; i + 1 < tops.length; i++) { vc.tube(tops[i], tops[i + 1], 0.026, 0.026, 6, { color: RC, round: false }); const a = tops[i], b = tops[i + 1]; vc.tube([a[0], a[1] - 0.45, a[2]], [b[0], b[1] - 0.45, b[2]], 0.016, 0.016, 5, { color: RC, round: false }); }
+    { const p0 = at(0.08, 0.1), p1 = at(0.08, WD - 0.07); vc.tube([p0[0], st.y0, p0[1]], [p0[0], st.y0 + 0.95, p0[1]], 0.024, 0.024, 6, { color: RC, round: false }); vc.tube([p0[0], st.y0 + 0.95, p0[1]], [p1[0], st.y0 + 0.95, p1[1]], 0.026, 0.026, 6, { color: RC, round: false }); vc.tube([p0[0], st.y0 + 0.5, p0[1]], [p1[0], st.y0 + 0.5, p1[1]], 0.016, 0.016, 5, { color: RC, round: false }); } // 平台上游那一端
+    // 牆上的扶手（支架固定在護岸上）
+    let last = null; for (let a = st.LT; a <= aEnd + 1e-6; a += 1.5) { const q = at(a, 0.09), w = at(a, 0.01), y = yAt(Math.min(a + 0.01, st.L - 0.01)) + 0.88; det.box((q[0] + w[0]) / 2, y - 0.04, (q[1] + w[1]) / 2, 0.025, 0.08, 0.1, { color: RC, ry: ry + H2 }); if (last) vc.tube(last, [q[0], y, q[1]], 0.022, 0.022, 6, { color: RC, round: false }); last = [q[0], y, q[1]]; }
+    // 岸上的警告牌
+    const sp = at(-0.35, -0.55); vc.tube([sp[0], 0.02, sp[1]], [sp[0], 1.55, sp[1]], 0.03, 0.03, 6, { color: 0x8d969c, round: false });
+    const cell = signCell('小心水深　階梯濕滑', false, 'warn'); if (cell) { T.signs.push(cell); signQuad(sp[0] - st.nx * 0.035, 1.35, sp[1] - st.nz * 0.035, -st.nx, -st.nz, 0.9, 0.24, cell); signQuad(sp[0] + st.nx * 0.035, 1.35, sp[1] + st.nz * 0.035, st.nx, st.nz, 0.9, 0.24, cell); }
+    thin(sp[0], sp[1], 0.06, 1.6);
+  }
   /* 線狀水道的一段 */
   function lineUnit(u) {
-    for (const q of u.pcs || [u.p]) { quadFlat(msk, q, 0, 0, 0xffffff, 8); quadFlat(gnd, q, u.by, u.kind === 'river' ? S.gravel : S.soil, BEDK[u.kind], 3); quadFlat(wat, q, u.wy, 0, WCOL[u.kind], 6); }
+    const pcs = u.pcs || [u.p], puv = u.pcs ? u.puv : [u.uv];
+    for (let k = 0; k < pcs.length; k++) { const q = pcs[k]; quadFlat(msk, q, 0, 0, 0xffffff, 8); quadFlat(gnd, q, u.by, u.kind === 'river' ? S.gravel : S.soil, BEDK[u.kind], 3); flowQuad(q, puv[k], u.wy, WCOL[u.kind]); }
     const q = u.p;
     wLast = null;
     for (let k = 0; k < 4; k++) {
@@ -458,7 +520,7 @@ function* buildTileGen(tx, tz, hold) {
   /* 面狀水域（埤塘、OSM 畫成面的河道） */
   function* polyUnit(u) {
     const p = G2.clip(u.p, X0, Z0, X1, Z1);
-    if (p.length >= 6) { polyFlat(msk, p, 0, 0, 0xffffff, 8); polyFlat(gnd, p, u.by, S.soil, BEDK[u.kind], 4); polyFlat(wat, p, u.wy, 0, WCOL[u.kind], 6); }
+    if (p.length >= 6) { polyFlat(msk, p, 0, 0, 0xffffff, 8); polyFlat(gnd, p, u.by, S.soil, BEDK[u.kind], 4); if (u.kind === 'pond' || !flowPoly(u, p)) polyFlat(wat, p, u.wy, 0, WCOL[u.kind], 6); }
     yield 'w-poly';
     const q = u.p, m = q.length / 2, I = u.inr; wLast = null; let len = 0;
     for (let k = 0; k < m; k++) {
@@ -529,6 +591,7 @@ function* buildTileGen(tx, tz, hold) {
         const sn = Math.abs(c.dx * fz - c.dz * fx), Lp = Math.min(2 * (hc + 0.3) / Math.max(0.35, sn), 3 * (hc + 0.3)), h = -0.85 - u.by, yc = (u.by - 0.85) / 2;
         vc.box(q[0], yc, q[1], 0.9, h, Lp, { color: 0x9c988e, ry: Math.atan2(fx, fz) });
         for (const e of [-1, 1]) vc.cyl(q[0] + fx * e * Lp / 2, yc, q[1] + fz * e * Lp / 2, 0.45, 0.45, h, 10, { color: 0x9c988e });
+        for (let e = -Lp / 2; e <= Lp / 2 + 0.01; e += 0.8) { const px = q[0] + fx * e, pz = q[1] + fz * e; W.addCollider(px - 0.45, pz - 0.45, px + 0.45, pz + 0.45, 0.01, false, T); } // 橋墩：游泳時會擋住（高度設很低，不影響岸上）
       }
     }
   }
@@ -1295,7 +1358,8 @@ W.stepBuild = function (ms) {
 };
 W.ensure = function (x, z) { W.loadAround(x, z, true); };
 W.setDay = function (dayF) {
-  const n = 1 - dayF; MAT.bld.emissiveIntensity = n * 1.15; if (MAT.water) MAT.water.envMapIntensity = 0.32 * (0.3 + 0.7 * dayF); // 反射天空不要太亮，水才會是綠綠灰灰的溪水色 MAT.glow.color.setScalar(0.5 + n * 0.5);
+  const n = 1 - dayF; MAT.bld.emissiveIntensity = n * 1.15; MAT.glow.color.setScalar(0.5 + n * 0.5);
+  if (MAT.water) MAT.water.envMapIntensity = MAT.waterF.envMapIntensity = 0.32 * (0.3 + 0.7 * dayF); // 反射天空不要太亮，水才會是綠綠灰灰的溪水色
   const pn = Math.max(0, n - 0.3) / 0.7; MAT.pool.opacity = pn * 0.5;
   for (const t of tiles.values()) for (const m of t.meshes) if (m.userData.pool) m.visible = pn > 0.02;
 };
@@ -1304,7 +1368,7 @@ W.update = function (dt) {
   const s = W.lightState('A'), s2 = W.lightState('B'), code = c => c === 'r' ? 0 : c === 'y' ? 1 : 2; W.uSig.value.set(code(s), code(s2));
   lt -= dt; const p = G.player;
   W.furnishTick(dt); W.stepBuild(G.sim && G.simming ? 50 : 5);
-  if (MAT.water && MAT.water.normalMap) { const t = G.t || 0; MAT.water.normalMap.offset.set((t * 0.011) % 1, (t * 0.0065) % 1); } // 水面波紋慢慢流動
+  if (W.uWT) W.uWT.value = (G.t || 0) % 2000; // 水面波紋：河往下游流、埤塘慢慢飄
   if (lt <= 0 && p) { lt = 0.12; W.loadAround(p.x, p.z, false); const c = G.camera ? G.camera.position : p; for (const t of tiles.values()) for (const m of t.meshes) if (m.userData.det) m.visible = Math.hypot(t.x - c.x, t.z - c.z) < 290; }
 };
 W.tileCount = () => tiles.size;

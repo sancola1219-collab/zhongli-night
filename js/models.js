@@ -588,6 +588,15 @@ MD.pose = function (h, o) {
       V[12] = V[12] * 0.6 - 0.95; V[13] = V[13] * 0.6 - 0.95; V[14] = V[14] * 0.5 + 1.55; V[15] = V[15] * 0.5 + 1.55; V[3] = -0.42; V[0] += 0.38; V[18] = 0.04; V[20] -= 0.25;
       if (!o.aim && !(o.attack > 0)) { V[4] = V[4] * 0.6 - 0.35; V[7] = V[7] * 0.6 - 0.35; V[10] = Math.min(V[10], -0.9); V[11] = Math.min(V[11], -0.9); }
     }
+    if (o.swim >= 0) { // 游泳（整個人的前傾由外面轉，swim.js）：不動時直立踩水（手在兩側划、腳像打蛋器輪流踩）；往前游是蛙式（手往前伸 → 往兩邊划開 → 收到胸前，同時收腿 → 往後蹬、滑行）
+      fast = true; const k = o.swim, u = (((o.phase || 0) / (Math.PI * 2)) % 1 + 1) % 1, sm = (a, b) => { const x = U.clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+      const tA = Math.sin(t * 2.4), tB = Math.sin(t * 2.4 + 1.6), tL = Math.sin(t * 3.1);
+      const TR = [0, 0, 0, 0, -0.4 + tA * 0.25, 0, 0.95 + tB * 0.22, -0.4 - tA * 0.25, 0, -0.95 - tB * 0.22, -0.95 + tA * 0.2, -0.95 - tA * 0.2, -0.55 + tL * 0.35, -0.55 - tL * 0.35, 1.15 + tL * 0.4, 1.15 - tL * 0.4, 0.28, -0.28, 0, Math.sin(t * 0.5) * 0.3, -0.15, 0];
+      const pull = sm(0, 0.32), tuck = sm(0.32, 0.5), ext = sm(0.55, 0.9), rec = sm(0.38, 0.62) * (1 - sm(0.66, 0.82)), kick = sm(0.66, 0.8) * (1 - sm(0.82, 1));
+      const ax = -2.95 + 1.35 * pull + 0.4 * tuck - 1.75 * ext, az = 0.15 + 0.95 * pull - 0.85 * tuck - 0.1 * ext, fa = -0.15 - 0.6 * pull - 1.25 * tuck + 2.0 * ext;
+      const BR = [0, 0, 0, 0, ax, 0, az, ax, 0, -az, fa, fa, 0.05 - 0.85 * rec, 0.05 - 0.85 * rec, 0.05 + 1.9 * rec, 0.05 + 1.9 * rec, 0.1 + 0.45 * rec + 0.15 * kick, -0.1 - 0.45 * rec - 0.15 * kick, 0, 0, -1.05 + 0.12 * pull, 0];
+      for (let i = 0; i < 22; i++) V[i] = TR[i] * (1 - k) + BR[i] * k;
+    }
     if (o.hit > 0) { const q = o.hit; V[0] -= 0.4 * q; V[1] += (h.seed > 3 ? 0.5 : -0.5) * q; V[4] -= 0.7 * q; V[7] -= 0.6 * q; V[10] -= 0.9 * q; V[11] -= 0.9 * q; V[14] += 0.35 * q; V[15] += 0.35 * q; V[3] -= 0.05 * q; V[20] = -0.45 * q; V[19] += (h.seed > 3 ? 0.5 : -0.5) * q; fast = true; }
   }
   if (snap) h.pv = V.slice(); else { const pv = h.pv, kk = o.attack > 0 ? 0.9 : fast ? 0.6 : 0.22; for (let i = 0; i < 22; i++) pv[i] += (V[i] - pv[i]) * kk; }

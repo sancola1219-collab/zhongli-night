@@ -458,6 +458,7 @@ function vaultTarget(gy) {
   if (P.roof) return null;
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw); let top = 0, dW = 0;
   for (let d = 0.35; d <= 1.05; d += 0.1) { const h = W.obstacleH(P.x + fx * d, P.z + fz * d, 0.12); if (h > top) { top = h; dW = d; } if (top > 0 && d > dW + 0.25) break; }
+  if (top >= 99 && G.swim) return G.swim.vaultInto(gy, fx, fz); // 前面是水（河岸欄杆、橋、埤塘圍籬）：翻過去跳進水裡（swim.js）
   if (top < 0.5 || top > 2.45) return null;
   for (let d = dW + 0.75; d <= dW + 2.4; d += 0.15) {
     const x = P.x + fx * d, z = P.z + fz * d;
@@ -471,6 +472,7 @@ function updateFoot(dt, busy) {
   // 站在車上：跟著車子一起移動、轉向（車子是上一格動的）
   if (P.onVeh && (!G.vehicles.includes(P.onVeh) || Math.abs(P.y - vehTopAt(P.onVeh, P.x, P.z, -0.3)) > 0.4)) P.onVeh = null; // 傳送、上下車之後就不算站在車上了
   if (P.onVeh && P.onPrev) { const v = P.onVeh, pr = P.onPrev, dy = v.yaw - pr.yaw, c = Math.cos(dy), s = Math.sin(dy), rx = P.x - pr.x, rz = P.z - pr.z; P.x = v.x + rx * c + rz * s; P.z = v.z - rx * s + rz * c; P.y += v.y - pr.y; P.yaw += dy; cam.yaw += dy; }
+  if (G.swim && G.swim.foot(dt, busy)) return; // 跳進河裡、游泳、從階梯走進水裡（swim.js）
   // 爬車中：雙手撐著，身體沿著弧線上到車頂
   if (P.climb) {
     // 三段：先靠到車邊 → 手撐車頂把身體撐上去 → 跨進車頂（座標都跟著車子算，車子動了也沒關係）
@@ -626,6 +628,7 @@ function syncPlayer(dt) {
     }
     return;
   }
+  if (P.swim && G.swim && G.swim.sync(g, dt)) return; // 游泳的姿勢（swim.js）
   P.phase += dt * P.speed * (P.crouch ? 3.4 : 2.3);
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;
@@ -670,6 +673,7 @@ function updateCamera(dt) {
   let cx = tx + dx * d, cy = Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
   if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }
   camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz);
+  if (P.swim && !v && G.swim) G.swim.cam(camera, tx, ty, tz, dx, dy, dz, cam.dist); // 游泳：鏡頭留在河道裡、不鑽進岸裡（swim.js）
   if (G.arms && G.arms.kickP > 1e-4) camera.rotateX(G.arms.kickP); // 第三人稱的後座力：準心往上跳，再慢慢回來
 }
 

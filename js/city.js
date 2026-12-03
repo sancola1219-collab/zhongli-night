@@ -332,6 +332,7 @@ const raised = new Map(); // 騎樓、店裡的地板（由區塊產生時登記
 W.addRaised = function (p, y, owner) { const o = W.addPoly(p, 0, owner); o.raised = y; o.p2 = p; return o; };
 W.groundY = function (x, z) {
   const k = key(Math.floor(x / CELL), Math.floor(z / CELL));
+  if (sGrid.has(k)) { const sa = W.stairAt(x, z); if (sa) return sa.y; } // 親水階梯
   const a = swGrid.get(k);
   if (a) for (const v of a) {
     const r = R[v >> 12], i = v & 4095, p = r.p, ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
@@ -391,11 +392,12 @@ W.edgeAt = function (ri, s) { const a = edgeByRoad.get(ri); if (!a) return null;
 // 線狀水道（河、溪、圳、排水溝）每一段是一個四邊形，兩岸用斜接接起來；埤塘和 OSM 畫成面的河道是多邊形。
 // cityb.js 會把水上的地面挖掉（模板緩衝），畫河岸牆、河床、水面、護欄；道路、鐵路和水重疊的地方是「橋」（可以走、可以開車）。
 // 其他地方的水會把人和車擋在岸邊（岸邊有護欄、矮牆或圍籬），不會走進河裡。
-const WLV = { river: [-2.3, -2.95], canal: [-1.45, -1.85], drain: [-0.8, -1.0], pond: [-0.6, -1.35] }; // 水面、河床的高度
+const WLV = { river: [-2.3, -4.1], canal: [-1.45, -3.0], drain: [-0.8, -1.0], pond: [-0.6, -2.5] }; // 水面、河床的高度（河、圳、埤塘深到要游泳；排水溝淺，走在溝底）
 const WRANK = { river: 3, canal: 2, drain: 1, pond: 0 };
 const lineKind = w => w >= 15 ? 'river' : w >= 5 ? 'canal' : 'drain';
 const wU = W.wUnits = [], wGrid = new Map(), weGrid = new Map(), clGrid = new Map(), cGrid = new Map(), wCor = W.wCorr = [];
 const wTileL = W.wTileL = new Map(), wTileP = W.wTileP = new Map(), wTileC = W.wTileC = new Map();
+const sGrid = new Map(), wTileS = W.wTileS = new Map(); // 親水階梯的格子索引、各區塊的階梯
 const bbOf = p => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } return [x0, z0, x1, z1]; };
 const cellsOf = (x0, z0, x1, z1, fn) => { for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) fn(key(i, j)); };
 const revP = p => { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); return q; };
@@ -440,11 +442,11 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
   for (const f of F) for (let i = 0; i + 3 < f.p.length; i += 2) { const p = f.p, m = f.hw; cellsOf(Math.min(p[i], p[i + 2]) - m, Math.min(p[i + 1], p[i + 3]) - m, Math.max(p[i], p[i + 2]) + m, Math.max(p[i + 1], p[i + 3]) + m, k => push(clGrid, k, f.id * 65536 + i / 2)); }
   /* 3. 面狀水域是埤塘還是河道：裡面有一段水道流過就算那條水道的一部分，名字有「埤、陂、池」的是埤塘 */
   for (const P of polys) {
-    const nm = W.name(P.n); let best = null;
+    const nm = W.name(P.n); let best = null; P.lines = [];
     if (!/埤|陂|池|潭|湖/.test(nm)) for (const f of F) {
       const bb = f.bb; if (bb[2] < P.bb[0] || bb[0] > P.bb[2] || bb[3] < P.bb[1] || bb[1] > P.bb[3]) continue;
       let L = 0; for (let i = 0; i + 3 < f.p.length; i += 2) { const mx = (f.p[i] + f.p[i + 2]) / 2, mz = (f.p[i + 1] + f.p[i + 3]) / 2; if (mx > P.bb[0] && mx < P.bb[2] && mz > P.bb[1] && mz < P.bb[3] && pip(P.p, mx, mz)) L += Math.hypot(f.p[i + 2] - f.p[i], f.p[i + 3] - f.p[i + 1]); }
-      if (L >= 25 && (!best || WRANK[f.kind] > WRANK[best])) best = f.kind;
+      if (L >= 25) { P.lines.push(f); if (!best || WRANK[f.kind] > WRANK[best]) best = f.kind; } // 流過這片水面的水道（水面沿著它流）
     }
     P.kind = best || (/埤|陂|池|潭|湖/.test(nm) ? 'pond' : /溪|川|河/.test(nm) ? 'river' : /圳|渠/.test(nm) ? 'canal' : 'pond');
   }
@@ -499,15 +501,17 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
       lp[2 * i] = p[2 * i] + mx * k; lp[2 * i + 1] = p[2 * i + 1] + mz * k; ln[2 * i] = p[2 * i] - mx * k; ln[2 * i + 1] = p[2 * i + 1] - mz * k;
     }
     f.lp = lp; f.ln = ln; f.units = [];
+    const cs = f.cs = new Float64Array(n); for (let i = 1; i < n; i++) cs[i] = cs[i - 1] + Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]); // 沿著水流方向的距離（OSM 水道的方向就是往下游）
     // 中點在同種類（或更深）的面狀河道裡的那幾段不用做（OSM 同一條河同時有中心線和河道範圍）
     const cov = []; for (let i = 0; i < n - 1; i++) { const mx = (p[2 * i] + p[2 * i + 2]) / 2, mz = (p[2 * i + 1] + p[2 * i + 3]) / 2; cov.push(!!polyAt(mx, mz, P => WRANK[P.kind] >= WRANK[f.kind] && P.kind !== 'pond')); }
     for (let i = 0; i < n - 1; i++) {
       if (cov[i]) continue;
       let q = [lp[2 * i], lp[2 * i + 1], lp[2 * i + 2], lp[2 * i + 3], ln[2 * i + 2], ln[2 * i + 3], ln[2 * i], ln[2 * i + 1]];
+      let uv = [cs[i], hw, cs[i + 1], hw, cs[i + 1], -hw, cs[i], -hw]; // 四個角的水流座標：(往下游的距離, 離中心線的距離)
       const eA = i === 0 ? f.endT[0] : cov[i - 1] ? 'o' : 'j', eB = i === n - 2 ? f.endT[1] : cov[i + 1] ? 'o' : 'j';
       const e = ['b', eB, 'b', eA]; // 邊 0：左岸 i→i+1，邊 1：i+1 端，邊 2：右岸，邊 3：i 端
-      if (G2.area(q) < 0) q = revP(q); // 反過來排之後，邊 1 仍然是 i+1 端、邊 3 是 i 端
-      const u = { t: 1, f, i, p: q, bb: bbOf(q), kind: f.kind, wy: f.lv[0], by: f.lv[1], e, ax: p[2 * i], az: p[2 * i + 1], bx: p[2 * i + 2], bz: p[2 * i + 3], n: f.n };
+      if (G2.area(q) < 0) { q = revP(q); uv = revP(uv); } // 反過來排之後，邊 1 仍然是 i+1 端、邊 3 是 i 端
+      const u = { t: 1, f, i, p: q, uv, bb: bbOf(q), kind: f.kind, wy: f.lv[0], by: f.lv[1], e, ax: p[2 * i], az: p[2 * i + 1], bx: p[2 * i + 2], bz: p[2 * i + 3], n: f.n };
       addU(u); f.units.push(u);
       push(wTileL, key(Math.floor((u.ax + u.bx) / 2 / TILE), Math.floor((u.az + u.bz) / 2 / TILE)), u);
     }
@@ -528,12 +532,12 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
       xs.sort((a, b) => a - b);
       for (let q = 0; q + 1 < xs.length; q += 2) for (let i = Math.ceil(xs[q] / CELL - 0.5); (i + 0.5) * CELL <= xs[q + 1]; i++) { const c = key(i, j); if (!eC.has(c)) { push(wGrid, c, u); u.inC.add(c); u.cells.push(c); } }
     }
-    if (u.kind === 'pond') { // 埤塘的岸是斜坡：每個頂點往內 1.8 公尺（斜接）
+    if (u.kind === 'pond') { // 埤塘的岸是斜坡：每個頂點往內最多 2.6 公尺（斜接）
       const inr = new Float64Array(p.length);
       for (let k = 0; k < m; k++) {
         const a = ((k - 1 + m) % m) * 2, b = k * 2, c = ((k + 1) % m) * 2;
         let ax = p[b] - p[a], az = p[b + 1] - p[a + 1], bx = p[c] - p[b], bz = p[c + 1] - p[b + 1]; const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1; ax /= la; az /= la; bx /= lb; bz /= lb;
-        let nx = -az - bz, nz = ax + bx; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl; const d = Math.min(1.8, 0.35 * Math.min(la, lb) + 0.6) / Math.max(0.5, nx * -bz + nz * bx);
+        let nx = -az - bz, nz = ax + bx; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl; const d = Math.min(2.6, 0.45 * Math.min(la, lb) + 0.6) / Math.max(0.5, nx * -bz + nz * bx);
         inr[b] = p[b] + nx * d; inr[b + 1] = p[b + 1] + nz * d;
       }
       u.inr = inr;
@@ -545,15 +549,15 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
     if (u.t !== 1) continue; const bb = u.bb, oth = [];
     cellsOf(bb[0], bb[1], bb[2], bb[3], k => { for (const v of wGrid.get(k) || []) { if (v === u || v.f === u.f || v.kind !== u.kind || oth.includes(v)) continue; const b2 = v.bb; if (b2[2] < bb[0] || b2[0] > bb[2] || b2[3] < bb[1] || b2[1] > bb[3]) continue; if (v.t === 2 || v.f.w > u.f.w || (v.f.w === u.f.w && v.f.id < u.f.id)) oth.push(v); } });
     if (!oth.length) continue;
-    const q = u.p, L = Math.hypot(u.bx - u.ax, u.bz - u.az), n = Math.max(1, Math.ceil(L / 2)), pcs = [];
+    const q = u.p, L = Math.hypot(u.bx - u.ax, u.bz - u.az), n = Math.max(1, Math.ceil(L / 2)), pcs = [], puv = [];
     // 四邊形的兩條岸邊：q[0..1]→q[2..3] 和 q[6..7]→q[4..5] 方向一致
+    const piece = (a, t0, t1) => { const l = (x, y, t) => x + (y - x) * t; return [l(a[0], a[2], t0), l(a[1], a[3], t0), l(a[0], a[2], t1), l(a[1], a[3], t1), l(a[6], a[4], t1), l(a[7], a[5], t1), l(a[6], a[4], t0), l(a[7], a[5], t0)]; };
     for (let s = 0; s < n; s++) {
-      const t0 = s / n, t1 = (s + 1) / n, l = (a, b, t) => a + (b - a) * t;
-      const c = [l(q[0], q[2], t0), l(q[1], q[3], t0), l(q[0], q[2], t1), l(q[1], q[3], t1), l(q[6], q[4], t1), l(q[7], q[5], t1), l(q[6], q[4], t0), l(q[7], q[5], t0)];
+      const t0 = s / n, t1 = (s + 1) / n, c = piece(q, t0, t1);
       const cx = (c[0] + c[2] + c[4] + c[6]) / 4, cz = (c[1] + c[3] + c[5] + c[7]) / 4;
-      if (!oth.some(v => pip(v.p, cx, cz))) pcs.push(c);
+      if (!oth.some(v => pip(v.p, cx, cz))) { pcs.push(c); puv.push(piece(u.uv, t0, t1)); }
     }
-    u.pcs = pcs;
+    u.pcs = pcs; u.puv = puv;
   }
   /* 7. 橋面通道：道路、鐵路和水重疊的地方。車道（巷子以上）只要壓到水就算；步道、田間小路要真的跨過水（或 OSM 標成橋）才算 */
   const touchSeg = (u, ax, az, bx, bz, hc) => {
@@ -618,7 +622,48 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
     if (rl.tu || (rl.b && rl.L > 150)) return; const p = rl.p, n = p.length / 2;
     for (let i = 0; i < n - 1; i++) { const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3]; const us = nearWater(ax, az, bx, bz, 2.6); if (us.length) addC(ax, az, bx, bz, 2.6, 'rail', { rl, w: 4.4, ext0: i > 0, ext1: i < n - 2 }, us); }
   });
-  W.wStats = { lines: F.length, units: wU.length, polys: polys.length, corridors: wCor.length, ms: Math.round(performance.now() - t0) };
+  /* 8. 親水階梯：河、圳的岸邊，在橋旁和每隔一段距離，沿著護岸一階一階往下到水邊（從水裡可以走上岸） */
+  const ST = W.wStairs = [], LT = 1.6, WD = 1.5, TR = 0.3;
+  const corrNear = (x, z, pad) => (cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []).some(c => { const ex = x - c.ax, ez = z - c.az, t = ex * c.dx + ez * c.dz; return t >= -pad && t <= c.L + pad && Math.abs(-ex * c.dz + ez * c.dx) <= c.hc + pad; });
+  const inBld = (x, z, r) => { let hit = false; eachPoly(x - r, z - r, x + r, z + r, poly => { if (pip(poly, x, z)) { hit = true; return false; } }); return hit; };
+  const tryStair = (u, ax, az, bx, bz, a0) => {
+    const Le = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / Le, tz = (bz - az) / Le, nx = -tz, nz = tx; // 沿著岸邊、往水裡
+    const y0 = 0.02, yb = u.wy - 0.85, n = Math.ceil((y0 - yb) / 0.175), rise = (y0 - yb) / n, L = LT + n * TR;
+    if (a0 < 0.6 || a0 + L > Le - 0.6) return null;
+    const at = (a, o) => [ax + tx * a + nx * o, az + tz * a + nz * o];
+    for (const [a, o] of [[a0 - 0.3, 0.05], [a0 + L + 0.3, 0.05], [a0 - 0.3, WD + 0.4], [a0 + L + 0.3, WD + 0.4], [a0 + L / 2, WD / 2]]) { const q = at(a, o); if (!pip(u.p, q[0], q[1]) || corrNear(q[0], q[1], 2)) return null; }
+    const land = at(a0 + LT / 2, -1.1), bank = at(a0 + LT / 2, -0.3);
+    if (wetPure(land[0], land[1]) || wetPure(bank[0], bank[1]) || corrNear(land[0], land[1], 0.5) || inBld(land[0], land[1], 0.7)) return null;
+    const c = at(a0 + L / 2, WD / 2); for (const o of ST) if (Math.hypot(o.cx - c[0], o.cz - c[1]) < 30) return null;
+    const st = { id: ST.length, u, x0: ax + tx * a0, z0: az + tz * a0, tx, tz, nx, nz, LT, WD, TR, n, rise, y0, yb, L, wy: u.wy, by: u.by, cx: c[0], cz: c[1], kind: u.kind };
+    ST.push(st);
+    const xs = [], zs = []; for (const [a, o] of [[0, -1.4], [L, -1.4], [0, WD], [L, WD]]) { const q = at(a0 + a, o); xs.push(q[0]); zs.push(q[1]); }
+    cellsOf(Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1, k => push(sGrid, k, st));
+    push(wTileS, key(Math.floor(st.cx / TILE), Math.floor(st.cz / TILE)), st);
+    return st;
+  };
+  const fitEdge = (u, ax, az, bx, bz, pref) => { // 沿著一條岸邊找放得下的位置（從 pref 往兩邊找）
+    const Le = Math.hypot(bx - ax, bz - az); if (Le < 8) return null; const mid = pref === undefined ? Le / 2 - 3 : pref;
+    for (let d = 0; d < Le; d += 2) for (const a0 of d ? [mid - d, mid + d] : [mid]) { const st = tryStair(u, ax, az, bx, bz, a0); if (st) return st; }
+    return null;
+  };
+  const banks = u => { const q = u.p, out = []; if (u.t === 1) { for (const k of [0, 2]) out.push([q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8]]); } else for (let k = 0; k < q.length; k += 2) out.push([q[k], q[k + 1], q[(k + 2) % q.length], q[(k + 3) % q.length]]); return out; };
+  const deep = u => u.kind === 'river' || u.kind === 'canal';
+  for (const c of wCor) { // 橋旁邊：離橋 4 公尺以外、離橋最近的岸邊
+    if (c.k === 'rail' || c.s1 - c.s0 < 8 || (c.r && c.r.c > 7 && c.k !== 'foot')) continue; let made = null; const near2 = []; // 真的跨過河的橋（不是接到橋的路段）
+    cellsOf(c.mx - 30, c.mz - 30, c.mx + 30, c.mz + 30, k => { for (const u of wGrid.get(k) || []) if (deep(u) && !near2.includes(u)) near2.push(u); });
+    for (const u of near2) { for (const e of banks(u)) { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 8) continue; const tx = (e[2] - e[0]) / Le, tz = (e[3] - e[1]) / Le, ac = (c.mx - e[0]) * tx + (c.mz - e[1]) * tz; if (ac < -30 || ac > Le + 30 || Math.abs(-(c.mx - e[0]) * tz + (c.mz - e[1]) * tx) > 40) continue; made = fitEdge(u, e[0], e[1], e[2], e[3], ac + c.hc + 4) || fitEdge(u, e[0], e[1], e[2], e[3], ac - c.hc - 12); if (made) break; } if (made) break; }
+  }
+  const parkBy = (u, e) => { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]) || 1, nx = (e[3] - e[1]) / Le, nz = -(e[2] - e[0]) / Le, l = W.landAt((e[0] + e[2]) / 2 + nx * 12, (e[1] + e[3]) / 2 + nz * 12); return !!l && (l.t === 11 || l.t === 5 || l.t === 12); }; // 岸上是公園、草地、運動場
+  for (const f of F) { // 每條河、圳：大約每 300 公尺一座（兩岸輪流），公園旁邊每 90 公尺
+    if (f.drop || !deep(f.units[0] || {})) continue; let last = -1e9, sd = 0;
+    for (const u of f.units) { const s0 = f.cs[u.i], es = banks(u); for (let t = 0; t < 2; t++) { const e = es[(sd + t) % 2], pk = parkBy(u, e); if (s0 - last < (pk ? 90 : 300)) continue; if (fitEdge(u, e[0], e[1], e[2], e[3])) { last = s0; sd = 1 - sd; break; } } }
+  }
+  for (const P of polys) { // OSM 畫成面的河道：沿著岸邊大約每 300 公尺（公園旁 90 公尺）
+    const u = P.u; if (!u || !deep(u)) continue; let acc = 1e9;
+    for (const e of banks(u)) { acc += Math.hypot(e[2] - e[0], e[3] - e[1]); if (acc >= (parkBy(u, e) ? 90 : 300) && fitEdge(u, e[0], e[1], e[2], e[3])) acc = 0; }
+  }
+  W.wStats = { lines: F.length, units: wU.length, polys: polys.length, corridors: wCor.length, stairs: ST.length, ms: Math.round(performance.now() - t0) };
 }
 /* ---- 查詢：這一點有沒有水、在不在橋上 ---- */
 let wst = 1;
@@ -651,9 +696,34 @@ function onDeck(x, z, r) {
   for (const c of a) { const ex = x - c.ax, ez = z - c.az, s = ex * c.dx + ez * c.dz; if (s < 0 || s > c.L) continue; if (Math.abs(-ex * c.dz + ez * c.dx) <= Math.max(0.15, c.hc - r)) return true; }
   return false;
 }
+/* 親水階梯：本地座標 a（沿岸邊往下的距離）、o（往水裡的距離）；每一階的高度 */
+const stairLoc = (s, x, z) => { const ex = x - s.x0, ez = z - s.z0; return [ex * s.tx + ez * s.tz, ex * s.nx + ez * s.nz]; };
+const stairY = (s, a) => a < s.LT ? s.y0 : s.y0 - Math.min(s.n, Math.floor((a - s.LT) / s.TR) + 1) * s.rise;
+W.stairY = stairY;
+W.stairAt = function (x, z) { const A = sGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!A) return null; for (const s of A) { const l = stairLoc(s, x, z); if (l[0] >= 0 && l[0] <= s.L && l[1] >= 0 && l[1] <= s.WD) return { s, a: l[0], o: l[1], y: stairY(s, l[0]) }; } return null; };
+/* 站得上去的範圍（往內縮 r）：上面的平台（連到岸上）和一階一階的樓梯；車子太寬，進不去 */
+function onStair(x, z, r) {
+  const A = sGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!A) return false;
+  for (const s of A) { const l = stairLoc(s, x, z), a = l[0], o = l[1]; if ((a >= r && a <= s.LT - r && o >= -1.4 && o <= s.WD - r) || (a >= 0.4 + r && a <= s.L - r && o >= 0.05 + r && o <= s.WD - r)) return true; }
+  return false;
+}
+W.onStair = onStair;
+W.stairGap = (x, z) => { const A = sGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!A) return false; for (const s of A) { const l = stairLoc(s, x, z); if (l[0] >= -0.15 && l[0] <= s.LT + 0.15 && l[1] >= -1.0 && l[1] <= 0.6) return true; } return false; }; // 護欄在階梯口要留開口
+/* 水流座標（往下游的距離, 離中心線的距離）：OSM 畫成面的河道，用流過它的水道中心線來算；找不到就是靜水 */
+W.flowUV = function (u, x, z) {
+  const ls = u.f && u.f.lines; if (!ls || !ls.length) return null; let best = null, bd = 60 * 60;
+  for (const R0 of [20, 60]) { // 先找近的（大多數岸邊離中心線不到 20 公尺），找不到再找遠一點
+  for (let i = Math.floor((x - R0) / CELL); i <= Math.floor((x + R0) / CELL); i++) for (let j = Math.floor((z - R0) / CELL); j <= Math.floor((z + R0) / CELL); j++) for (const v of clGrid.get(key(i, j)) || []) {
+    const f = W.wLines[v >>> 16]; if (!ls.includes(f) || !f.cs) continue; const k = v & 65535, p = f.p; if (2 * k + 3 >= p.length) continue;
+    const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1; let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = ax + dx * t - x, qz = az + dz * t - z, d = qx * qx + qz * qz; if (d < bd) { bd = d; const L = Math.sqrt(L2); best = [f.cs[k] + t * L, ((x - ax) * -dz + (z - az) * dx) / L]; }
+  }
+  if (best && bd < R0 * R0) break; }
+  return best;
+};
 W.wetAt = (x, z) => wetTouch(x, z, 0);                                   // 這一點是水（不管有沒有橋）
 W.wetOther = (x, z, skip) => wetTouch(x, z, 0, skip);
-W.waterBlock = (x, z, r) => wetTouch(x, z, r) && !onDeck(x, z, r);       // 人、車站在這裡會碰到水（橋上不算）
+W.waterBlock = (x, z, r) => wetTouch(x, z, r) && !onDeck(x, z, r) && !onStair(x, z, r); // 人、車站在這裡會碰到水（橋上、親水階梯上不算）
 W.onDeck = onDeck;
 W.inCorr = function (x, z, pad, skip) { // 在某個橋面通道裡（外擴 pad，可以排除某一條）
   const a = cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!a) return null;
@@ -666,9 +736,9 @@ function waterPush(p, r) {
   let hit = null;
   for (let it = 0; it < 3; it++) {
     const x = p.x, z = p.z;
-    if (!wetTouch(x, z, r) || onDeck(x, z, r)) break;
+    if (!wetTouch(x, z, r) || onDeck(x, z, r) || onStair(x, z, r)) break;
     let bd = 1e18, bx = 0, bz = 0, fd = 1e18, fx = 0, fz = 0;
-    const cand = (tx, tz) => { const d = (tx - x) ** 2 + (tz - z) ** 2; if (d < fd) { fd = d; fx = tx; fz = tz; } if (d < bd && (onDeck(tx, tz, r) || !wetTouch(tx, tz, r * 0.97))) { bd = d; bx = tx; bz = tz; } };
+    const cand = (tx, tz) => { const d = (tx - x) ** 2 + (tz - z) ** 2; if (d < fd) { fd = d; fx = tx; fz = tz; } if (d < bd && (onDeck(tx, tz, r) || onStair(tx, tz, r * 0.97) || !wetTouch(tx, tz, r * 0.97))) { bd = d; bx = tx; bz = tz; } };
     for (const R0 of [r + 4, 40, 400]) {
       unitsIn(x - R0, z - R0, x + R0, z + R0, u => {
         const q = u.p, ins = pip(q, x, z);
@@ -680,6 +750,10 @@ function waterPush(p, r) {
     }
     const a = cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
     for (const c of a) { const ex = x - c.ax, ez = z - c.az, h = Math.max(0.15, c.hc - r) * 0.97; const s = Math.max(0.05, Math.min(c.L - 0.05, ex * c.dx + ez * c.dz)), o = Math.max(-h, Math.min(h, -ex * c.dz + ez * c.dx)); cand(c.ax + c.dx * s - c.dz * o, c.az + c.dz * s + c.dx * o); }
+    for (const st of sGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []) { // 推回階梯上
+      const l = stairLoc(st, x, z), cl = (v, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)), rr = r * 1.03;
+      for (const [a, o] of [[cl(l[0], rr, st.LT - rr), cl(l[1], -1.3, st.WD - rr)], [cl(l[0], 0.4 + rr, st.L - rr), cl(l[1], 0.05 + rr, st.WD - rr)]]) cand(st.x0 + st.tx * a + st.nx * o, st.z0 + st.tz * a + st.nz * o);
+    }
     if (fd >= 1e18) break;
     const tx = bd < 1e18 ? bx : fx, tz = bd < 1e18 ? bz : fz, dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz) || 1e-6;
     p.x = tx; p.z = tz; hit = { x: dx / d, z: dz / d };

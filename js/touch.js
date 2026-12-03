@@ -95,7 +95,7 @@ TC.update = function () {
   const tank = veh && p.veh.spec && p.veh.spec.turret; // 開戰車：「開砲」按鈕
   show(btn.tcFire, !veh || tank); label(btn.tcFire, tank ? '開砲' : w.melee ? (p.cur === 'fist' ? '揍' : '揮') : '開槍');
   show(btn.tcAim, !veh && !w.melee); if ((w.melee || veh) && aimOn) { aimOn = false; Input.mb[2] = false; btn.tcAim.classList.remove('lit'); }
-  show(btn.tcJump, true); label(btn.tcJump, veh ? '手煞車' : '跳');
+  show(btn.tcJump, true); label(btn.tcJump, veh ? '手煞車' : p.swim ? '上岸' : '跳'); // 游泳時：游到矮岸邊按這個爬上去
   show(btn.tcHorn, veh); show(btn.tcWpn, !veh); label(btn.tcWpn, w.name); show(btn.tcTaxi, !veh); show(btn.tcSleep, !veh);
   show(btn.tcEat, !veh && !!(G.meal && G.meal.carry && !p.sit && !p.eatWalk)); label(btn.tcEat, G.meal && G.meal.carry && /cup|can/.test(G.meal.carry.kind) ? '喝' : '吃');
   show(btn.tcView, !veh); label(btn.tcView, G.fpv && G.fpv.on ? '第三人稱' : '第一人稱'); // 按一下切換第一人稱（開車時不能切）

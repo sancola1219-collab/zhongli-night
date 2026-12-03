@@ -544,6 +544,33 @@ window.SelfTest = function () {
       ok('警察依通緝星數升級：1 星手槍、3 星戰術背心＋衝鋒槍／霰彈槍、5 星特勤防彈背心頭盔＋步槍等；盾牌擋得住正面子彈', lo && mid && hi && blocked && vis, c1.weapon + '／' + c3.weapon + '+' + c3.gear.L.vest + '／' + c5.name + ' ' + c5.weapon);
       for (const n of out.concat([sh])) E.removeNPC(n); E.clearWanted(); E.clearPolice(); }
     fresh(); for (const w of ['mpistol', 'revolver', 'hpistol', 'micro', 'pdw', 'dbarrel', 'ashotgun', 'rifle', 'sniper', 'lmg', 'rpg', 'gl', 'machete']) delete p.weapons[w]; G.clock = 17; T.tp(ST.x, ST.z, ST.yaw); }
+  // 20. 河：流水、翻欄杆跳河、游泳、親水階梯上下岸、排水溝爬上岸
+  if (G.swim && W.wStairs) {
+    fresh(); const SW = G.swim, K2 = Input.keys, walkTo = (g, lim, until) => { let t = 0; for (; t < lim && U.dist(g[0], g[1], p.x, p.z) > 0.35 && !(until && until()); t += 1 / 60) { G.cam.yaw = Math.atan2(g[0] - p.x, g[1] - p.z); K2.KeyW = true; G.tick(1 / 60); Input.endFrame(); } K2.KeyW = false; return t; };
+    let st = null, bd = 1e9; for (const s of W.wStairs) { const d = Math.hypot(s.cx, s.cz); if (s.kind === 'river' && d < bd) { bd = d; st = s; } }
+    const wt0 = W.uWT.value; G.sim(0.5); const nf = W.wUnits.filter(u => u.t === 1 && u.uv).length;
+    ok('河水會流動（流水的波紋順著河道往下游走）', !!W.waterFMat && W.uWT.value > wt0 && nf > 1000, nf + ' 段水道有水流方向');
+    const at = (a, o) => [st.x0 + st.tx * a + st.nx * o, st.z0 + st.tz * a + st.nz * o], bk = at(st.L + 6, -0.6);
+    T.tp(bk[0], bk[1], Math.atan2(st.nx, st.nz)); clearAround(bk[0], bk[1], 30); p.yaw = G.cam.yaw = Math.atan2(st.nx, st.nz);
+    const sp0 = SW.splashes || 0; T.tap('Space'); let tt = 0; for (; tt < 3 && !p.swim; tt += 1 / 60) { G.tick(1 / 60); Input.endFrame(); } G.sim(1.5);
+    ok('河岸按跳翻過欄杆跳進河裡，落水有水花，深的地方只露出頭', !!p.swim && p.swim.deep && (SW.splashes || 0) > sp0 && Math.abs(p.y - (p.swim.wy - 1.45)) < 0.12, tt.toFixed(1) + ' 秒落水' + (p.swim ? '、水深 ' + (p.swim.wy - p.swim.by).toFixed(1) + ' m' : '、沒有落水'));
+    const hp0 = p.hp, a0 = { x: p.x, z: p.z }; G.cam.yaw = Math.atan2(-st.tx, -st.tz); T.hold('KeyW', 1); const d1 = U.dist(a0.x, a0.z, p.x, p.z); G.sim(6);
+    ok('游泳比走路慢、待在水裡不會淹死', !!p.swim && d1 > 1.0 && d1 < 2.7 && p.hp >= hp0, d1.toFixed(2) + ' m/秒（含水流）、血 ' + Math.round(p.hp));
+    tt = walkTo(at(st.L - 0.6, st.WD * 0.6), 20, () => !p.swim); const onSt = !p.swim && !!W.stairAt(p.x, p.z);
+    walkTo(at(0.8, 0.75), 10); const land = at(0.8, -2.5); walkTo(land, 6);
+    ok('游到親水階梯站上去，一階一階走上岸', onSt && !p.swim && Math.abs(p.y) < 0.15 && U.dist(land[0], land[1], p.x, p.z) < 0.6, tt.toFixed(1) + ' 秒游到階梯、上岸高度 ' + p.y.toFixed(2));
+    walkTo(at(0.8, 0.75), 6); walkTo(at(st.L + 3, 0.75), 8, () => !!p.swim); G.sim(1);
+    ok('從岸上走下階梯，可以直接走進水裡游', !!p.swim && p.swim.deep, p.swim ? '在水裡' : '沒有下水');
+    // 排水溝：淺，走在溝底；靠著矮牆按跳爬上岸
+    let dr = null; for (const u of W.wUnits) { if (u.kind !== 'drain' || u.t !== 1 || Math.hypot(u.ax, u.az) > 1500) continue; const q = u.p, L = Math.hypot(q[2] - q[0], q[3] - q[1]); if (L < 8) continue; const nx = (q[3] - q[1]) / L, nz = -(q[2] - q[0]) / L, mx = (q[0] + q[2]) / 2, mz = (q[1] + q[3]) / 2; if (W.hitsSolid(mx + nx * 0.8, mz + nz * 0.8, 0.5) || W.inCorr(mx, mz, 6) || W.wetOther(mx + nx * 0.4, mz + nz * 0.4, u)) continue; dr = { u, mx, mz, nx, nz }; break; }
+    if (dr) {
+      fresh(); T.tp(dr.mx + dr.nx * 0.6, dr.mz + dr.nz * 0.6, Math.atan2(-dr.nx, -dr.nz)); clearAround(dr.mx, dr.mz, 20); p.yaw = G.cam.yaw = Math.atan2(-dr.nx, -dr.nz);
+      T.tap('Space'); for (let t = 0; t < 3 && !p.swim; t += 1 / 60) { G.tick(1 / 60); Input.endFrame(); } G.sim(0.3); const wade = !!p.swim && !p.swim.deep && Math.abs(p.y - dr.u.by) < 0.05;
+      p.yaw = G.cam.yaw = Math.atan2(dr.nx, dr.nz); T.hold('KeyW', 0.6); T.tap('Space'); G.sim(1.5);
+      ok('排水溝很淺走在溝底，靠著矮牆按跳爬上岸', wade && !p.swim && Math.abs(p.y) < 0.15 && !W.waterUnitAt(p.x, p.z), (wade ? '溝底 ' + dr.u.by + ' m' : '沒走進溝裡') + '、上岸高度 ' + p.y.toFixed(2));
+    } else ok('排水溝很淺走在溝底，靠著矮牆按跳爬上岸', false, '找不到測試用的排水溝');
+    fresh(); T.tp(ST.x, ST.z, ST.yaw);
+  }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false;
   const fails = out.filter(q => q[0] === '✘').length;
