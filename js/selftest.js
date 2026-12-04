@@ -644,6 +644,15 @@ window.SelfTest = function () {
         res = '低胸比同一件一般領口多露 ' + n + ' 個像素、超短裙下襬 ' + hem.toFixed(1) + ' 公分高、裙子' + (m7 && m7.normalMap ? '有' : '沒有') + '法線貼圖、百褶走路時褶深 ' + zz.toFixed(2) + ' 公分'; }
       ok('低胸背心、深V、超短裙、超短百褶裙：換上衣時領口跟著換、裙子留著；低胸真的露出胸口；裙子有腰帶車線的立體貼圖，百褶裙走路褶子不會被抹平', seq && good && lc.length >= 10 && mc.length >= 10, (seq ? '順序對' : '順序錯') + '、' + res + '（低胸上衣 ' + lc.length + ' 件、超短裙 ' + mc.length + ' 件）');
     } else ok('低胸、超短裙', false, '沒有 LK.NECK / micro'); }
+  { fresh(); if (G.fpv.on) T.tap('KeyV'); T.tp(ST.x, ST.z, ST.yaw); W.ensure(p.x, p.z); G.sim(0.3); /* 鏡頭拉近拉遠：滑鼠滾輪、手機雙指；最近再往前滾進第一人稱；滾輪不再換武器；在選單、大地圖上滾不算；旁邊的車會擋鏡頭 */
+    const cv = G.renderer.domElement, w0 = G.cam.want, wh = (n, el) => { for (let i = 0; i < Math.abs(n); i++) { (el || cv).dispatchEvent(new WheelEvent('wheel', { deltaY: n < 0 ? -100 : 100, bubbles: true })); G.sim(0.05); } };
+    G.cam.want = 5; G.cam.yaw = p.yaw; G.cam.pitch = 0.24; G.sim(1); const d5 = G.cam.cur; p.weapons.pistol = true; G.setWeapon('fist'); const wpn0 = p.cur;
+    wh(-12); G.sim(1.2); const dMin = G.cam.cur, hd = new THREE.Vector3(p.x, p.y + 1.6, p.z).project(G.camera), sameW = p.cur === wpn0;
+    wh(-2); G.sim(0.3); const fpIn = G.fpv.on; wh(1); G.sim(0.5); const fpOut = !G.fpv.on && G.cam.cur < 1.2; wh(4); G.sim(1); const back = G.cam.want;
+    wh(-3, document.getElementById('bigmap')); G.sim(0.2); const ui = G.cam.want === back;
+    G.cam.want = 5; G.cam.yaw = p.yaw + Math.PI; G.cam.pitch = -0.3; const car = E.spawnVehicle('sedan', p.x + Math.sin(p.yaw) * 3, p.z + Math.cos(p.yaw) * 3, p.yaw, { fuel: 1 }); G.sim(1.5); const byCar = G.cam.cur; E.removeVeh(car);
+    const tch = G.touch && G.touch.on; G.cam.want = w0; G.cam.pitch = 0.24; G.sim(0.3);
+    ok('鏡頭拉近拉遠：滾輪拉到最近 0.85 公尺（人在左邊、從右肩後面看），再往前滾進第一人稱、往後滾回來；滾輪不換武器、在大地圖上滾不算；旁邊的車會擋住鏡頭', Math.abs(d5 - 5) < 0.3 && dMin < 0.95 && hd.x < -0.05 && Math.abs(hd.y) < 0.6 && sameW && fpIn && fpOut && back > 1.5 && ui && byCar < 1.2, '預設 ' + d5.toFixed(2) + ' 公尺 → 最近 ' + dMin.toFixed(2) + '（頭在畫面 x ' + hd.x.toFixed(2) + '）、第一人稱 ' + fpIn + '／回來 ' + fpOut + '、武器沒換 ' + sameW + '、大地圖上不算 ' + ui + '、車前 ' + byCar.toFixed(2) + ' 公尺' + (tch ? '（手機）' : '')); }
   { // 點商店、對話的選項不會出拳；選單剛關掉的那一下點擊也不算（不然點「離開」就打到旁邊的店員、被抓）
     const el = document.createElement('div'); el.className = 'ui'; document.body.appendChild(el); const busy0 = G.busy, off0 = G.busyOff; G.busy = false;
     const md = t => { Input.mpressed[0] = false; t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); const r = !!Input.mpressed[0]; Input.mpressed[0] = false; Input.mb[0] = false; return r; };

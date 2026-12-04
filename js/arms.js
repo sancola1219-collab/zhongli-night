@@ -1,6 +1,6 @@
 'use strict';
 /* 槍的玩法（guns.js 是模型）：
-   彈匣與換彈匣（R、打空自動換）、換武器（數字鍵 1～8 選分類、再按同一鍵換下一把、9 換回上一把、滾輪／Q 輪換、手機的武器選單）、
+   彈匣與換彈匣（R、打空自動換）、換武器（數字鍵 1～8 選分類、再按同一鍵換下一把、9 換回上一把、Q 輪換、手機的武器選單；滾輪改成拉近拉遠鏡頭）、
    第三人稱後座力與連射散布、每把槍不同的槍聲、狙擊鏡（第一、第三人稱都會換成鏡內視角）、
    會飛的彈體：火箭（尾煙）、榴彈（拋物線）、戰車砲彈（曳光），
    爆炸：閃光、火球、濃煙、地面衝擊波、碎片、焦痕、範圍傷害（人會被炸飛、車會被炸翻起火、自己太近也會受傷），會被通緝。 */
@@ -105,7 +105,6 @@ A.cycle = function (d) { const own = A.owned(), i = own.indexOf(P().cur); A.equi
 A.keys = function () {
   for (let c = 1; c <= 8; c++) if (Input.hit('Digit' + c) || Input.hit('Numpad' + c)) A.selCat(c);
   if (Input.hit('Digit9') || Input.hit('Numpad9')) { if (P().weapons[A.last] && A.last !== P().cur) A.equip(A.last); }
-  if (Input.wheel) A.cycle(Input.wheel > 0 ? 1 : -1);
   if (Input.hit('KeyQ')) A.cycle(1);
   if (Input.hit('KeyR') && !A.reload()) { const p = P(), wd = WEAPONS[p.cur]; if (!wd.melee && (p.ammo[p.cur] | 0) <= magOf(p.cur)) UI.sub((p.ammo[p.cur] | 0) ? '沒有多的彈匣了。' : '沒子彈了！', 1.2); }
 };

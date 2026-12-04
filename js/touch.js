@@ -1,6 +1,6 @@
 'use strict';
 /* 手機、平板的觸控操作：
-   左半邊任何地方按下去就出現虛擬搖桿（推到底是奔跑）；右半邊滑動轉視角；右下是攻擊／瞄準／跳，上方一排是地圖、換武器、視角等。
+   左半邊任何地方按下去就出現虛擬搖桿（推到底是奔跑）；右半邊滑動轉視角（兩指捏合／張開＝鏡頭拉遠／拉近）；右下是攻擊／瞄準／跳，上方一排是地圖、換武器、視角等。
    按鈕直接寫進 Input（跟鍵盤滑鼠同一套），所以遊戲其他部分不用改。網址加 ?mobile=1 可以在電腦上測試。 */
 (function () {
 const TC = G.touch = { on: false, init() {}, update() {} }; // 電腦版：空的，主程式照樣可以呼叫
@@ -13,7 +13,7 @@ if (G.people) G.people.MAX = 8;
 if (G.world.setRange) G.world.setRange(380, 520);
 
 const $ = id => document.getElementById(id);
-let root, stick, knob, btn = {}, stickId = null, stickO = null, lookId = null, lookLast = null, aimOn = false;
+let root, stick, knob, btn = {}, stickId = null, stickO = null, lookId = null, lookLast = null, aimOn = false, pinchId = null, pinchLast = null, pinchD = 0;
 const R = 58; // 搖桿半徑（像素）
 function key(code, down) { if (down) { Input.keys[code] = true; Input.pressed[code] = true; } else Input.keys[code] = false; }
 function setMove(x, y) { // x,y：-1..1（y 往上是負）
@@ -52,18 +52,22 @@ TC.init = function () {
     if (!isFree(e) || !G.started || G.paused) return;
     if (e.clientX < innerWidth * 0.42 && stickId === null) { stickId = e.pointerId; stickO = [e.clientX, e.clientY]; stick.style.left = (e.clientX - R) + 'px'; stick.style.top = (e.clientY - R) + 'px'; stick.classList.add('on'); knob.style.transform = ''; e.preventDefault(); }
     else if (lookId === null) { lookId = e.pointerId; lookLast = [e.clientX, e.clientY]; e.preventDefault(); }
+    else if (pinchId === null) { pinchId = e.pointerId; pinchLast = [e.clientX, e.clientY]; pinchD = Math.hypot(pinchLast[0] - lookLast[0], pinchLast[1] - lookLast[1]); e.preventDefault(); } // 轉視角的手指之外再一根：兩指捏合縮放鏡頭
   }, { passive: false });
   addEventListener('pointermove', e => {
     if (e.pointerId === stickId) {
       let dx = e.clientX - stickO[0], dy = e.clientY - stickO[1]; const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
       knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; setMove(dx / R, dy / R);
-    } else if (e.pointerId === lookId) {
+    } else if (e.pointerId === lookId && pinchId === null) {
       const k = G.fpv && G.fpv.active() ? 1.15 : 1.5; Input.mdx += (e.clientX - lookLast[0]) * k; Input.mdy += (e.clientY - lookLast[1]) * k; lookLast = [e.clientX, e.clientY];
+    } else if (e.pointerId === lookId || e.pointerId === pinchId) { // 兩指捏合：手指張開＝拉近、合起來＝拉遠（捏的時候不轉視角）
+      if (e.pointerId === lookId) lookLast = [e.clientX, e.clientY]; else pinchLast = [e.clientX, e.clientY];
+      const d = Math.hypot(pinchLast[0] - lookLast[0], pinchLast[1] - lookLast[1]); if (d > 24 && pinchD > 24 && G.camZoom) G.camZoom(pinchD / d); pinchD = d;
     }
   });
-  const up = e => { if (e.pointerId === stickId) { stickId = null; stick.classList.remove('on'); clearMove(); } if (e.pointerId === lookId) lookId = null; };
+  const up = e => { if (e.pointerId === stickId) { stickId = null; stick.classList.remove('on'); clearMove(); } if (e.pointerId === pinchId) pinchId = null; if (e.pointerId === lookId) { lookId = pinchId; lookLast = pinchLast; pinchId = null; } }; // 捏合放開一根：剩下那根繼續轉視角
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
-  addEventListener('blur', () => { stickId = lookId = null; stick.classList.remove('on'); clearMove(); Input.mb = {}; });
+  addEventListener('blur', () => { stickId = lookId = pinchId = null; stick.classList.remove('on'); clearMove(); Input.mb = {}; });
   // 點一下操作說明的提示也能互動
   const pr = $('prompt'); if (pr) pr.addEventListener('pointerdown', e => { e.preventDefault(); key('KeyE', true); setTimeout(() => key('KeyE', false), 60); });
 };

@@ -244,7 +244,7 @@ Batch._c = new Map(); Batch.Z2 = [0, 0]; Batch.UV01 = [0, 0, 1, 1]; Batch.WHITE 
 
 /* 輸入 */
 const Input = {
-  keys: {}, pressed: {}, mb: {}, mpressed: {}, mdx: 0, mdy: 0, wheel: 0,
+  keys: {}, pressed: {}, mb: {}, mpressed: {}, mdx: 0, mdy: 0, wheel: 0, wheelD: 0,
   NAV: new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']),
   init(canvas) {
     this.canvas = canvas;
@@ -264,13 +264,13 @@ const Input = {
       this.mb[e.button] = true; this.mpressed[e.button] = true;
     });
     addEventListener('mouseup', e => { this.mb[e.button] = false; });
-    addEventListener('wheel', e => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    addEventListener('wheel', e => { if (e.target && e.target.closest && e.target.closest('.tc, .ui, #dialog, #menu, #timing, #bigmap, #overlay, #charsel, #slotsel, #bqsel, #wpick')) return; this.wheel += Math.sign(e.deltaY); this.wheelD += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1); }, { passive: true }); /* 滑在商店清單、選單、大地圖上是捲動那個介面，不是拉鏡頭 */
     addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('blur', () => { this.keys = {}; this.mb = {}; });
   },
   down(c) { return !!this.keys[c]; },
   hit(c) { return !!this.pressed[c]; },
-  endFrame() { this.pressed = {}; this.mpressed = {}; this.mdx = 0; this.mdy = 0; this.wheel = 0; },
+  endFrame() { this.pressed = {}; this.mpressed = {}; this.mdx = 0; this.mdy = 0; this.wheel = 0; this.wheelD = 0; },
 };
 
 /* 音效：全部用 WebAudio 即時合成，不需要任何音檔 */

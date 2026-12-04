@@ -16,6 +16,17 @@ const P = G.player = {
   look: { shirt: 0x2b2f38, top: 'jacket', inner: 0xf2f2f2, pants: 0x2b3a55, skin: 0xe0ac69, hair: 0x141414, hairStyle: 'short', shoes: 'sneaker', shoe: 0xf0f0f0, hat: null },
 };
 const cam = G.cam = { yaw: Math.PI, pitch: 0.24, dist: 5, cur: 5, idle: 0 };
+/* 鏡頭遠近（玩家自己調）：滑鼠滾輪、手機雙指捏合。走路時 0.85～8 公尺（預設 5），在室內、車上照比例；拉到最近再往前滾就進第一人稱，第一人稱往後滾回來。記在 localStorage */
+const CAM_MIN = 0.85, CAM_MAX = 8;
+cam.want = U.clamp(+((() => { try { return localStorage.getItem('zn_camDist'); } catch (e) { return null; } })() || 5) || 5, CAM_MIN, CAM_MAX); cam.push = 0; cam.pushAt = -9; cam.pushDir = 0; cam.saveT = 0;
+G.camZoom = function (f) { /* f > 1 拉遠、< 1 拉近 */
+  if (!(f > 0) || Math.abs(f - 1) < 1e-4 || G.busy || P.dead) return;
+  const lf = Math.log(f); if (Math.sign(lf) !== cam.pushDir || G.t - cam.pushAt > 0.8) cam.push = 0; cam.pushAt = G.t; cam.pushDir = Math.sign(lf); /* 換方向、停了一下就重新算 */
+  if (G.fpv && G.fpv.on && !P.veh) { if (lf > 0 && (cam.push += lf) > 0.12) { cam.push = 0; G.fpv.toggle(); cam.want = CAM_MIN; cam.dist = cam.cur = CAM_MIN; cam.saveT = 0.6; } return; } /* 第一人稱往後滾：回到最近的第三人稱 */
+  const w = cam.want * f;
+  if (w < CAM_MIN && cam.want <= CAM_MIN + 1e-3 && !P.veh && G.fpv && !(G.arms && G.arms.scoped && G.arms.scoped())) { if ((cam.push += -lf) > 0.3) { cam.push = 0; G.fpv.toggle(); } return; } /* 已經最近還往前：多滾兩格進第一人稱 */
+  cam.want = U.clamp(w, CAM_MIN, CAM_MAX); cam.saveT = 0.6;
+};
 G.rain = 0; G.raining = false; G.dayF = 1; G.tickN = 0;
 
 /* ---------- 犯罪與報警 ----------
@@ -612,8 +623,9 @@ function updatePlayer(dt) {
   G.life.update(dt);
   const busy = G.busy;
   if (!busy) {
-    if (G.arms) G.arms.keys(); // 換武器：數字鍵 1～8 選分類（同一個鍵再按換下一把）、9 換回上一把、滾輪／Q 輪換、R 換彈匣（guns.js）
-    else { for (let i = 0; i < 9 && i < WORDER.length; i++) if (Input.hit('Digit' + (i + 1))) G.setWeapon(WORDER[i]); if (Input.wheel) cycleWeapon(Input.wheel > 0 ? 1 : -1); if (Input.hit('KeyQ')) cycleWeapon(1); }
+    if (G.arms) G.arms.keys(); // 換武器：數字鍵 1～8 選分類（同一個鍵再按換下一把）、9 換回上一把、Q 輪換、R 換彈匣（guns.js）
+    else { for (let i = 0; i < 9 && i < WORDER.length; i++) if (Input.hit('Digit' + (i + 1))) G.setWeapon(WORDER[i]); if (Input.hit('KeyQ')) cycleWeapon(1); }
+    if (Input.wheelD) G.camZoom(Math.exp(U.clamp(Input.wheelD, -600, 600) * 0.0016)); // 滾輪：鏡頭拉近拉遠（一格大約 17%）
     if (Input.hit('KeyM')) UI.toggleMap();
     if (Input.hit('KeyV') && G.fpv) G.fpv.toggle();
     if (Input.hit('KeyZ') && !P.veh) G.life.trySleep();
@@ -690,6 +702,18 @@ function sleepAnim(g) {
   g.rotation.order = 'YXZ'; g.rotation.set(-a, P.yaw, 0); g.position.set(P.x + h * Math.sin(a) * sy, P.y + h - h * Math.cos(a), P.z + h * Math.sin(a) * cy);
 }
 /* ---------- 鏡頭 ---------- */
+/* 鏡頭的射線打到哪一台車（車身當成方盒）：走路時鏡頭拉近，才不會鑽進旁邊停的車裡 */
+function camVehHit(ox, oy, oz, dx, dy, dz, maxT) {
+  let best = maxT;
+  for (const v of G.vehicles) {
+    const ex = v.x - ox, ez = v.z - oz, R = maxT + 7; if (ex * ex + ez * ez > R * R || !v.spec) continue;
+    const s = Math.sin(v.yaw), c = Math.cos(v.yaw), hw = (v.spec.wid || 1.8) / 2, hl = (v.spec.len || 4.4) / 2, y0 = v.y || 0, y1 = y0 + (v.spec.big ? 3.2 : v.type === 'scooter' ? 1.15 : 1.5);
+    const lx = -ex * c + ez * s, lz = -ex * s - ez * c, ldx = dx * c - dz * s, ldz = dx * s + dz * c; /* 換到車身座標：x 往右、z 往車頭 */
+    let t0 = -1e9, t1 = 1e9; const slab = (o, d, a, b) => { if (Math.abs(d) < 1e-9) return o >= a && o <= b; let p = (a - o) / d, q = (b - o) / d; if (p > q) { const k = p; p = q; q = k; } t0 = Math.max(t0, p); t1 = Math.min(t1, q); return t0 <= t1; };
+    if (slab(lx, ldx, -hw, hw) && slab(oy, dy, y0, y1) && slab(lz, ldz, -hl, hl) && t0 > 0 && t0 < best) best = t0;
+  }
+  return best;
+}
 function updateCamera(dt) {
   const ax = (K('ArrowLeft') ? 1 : 0) - (K('ArrowRight') ? 1 : 0), ay = (K('ArrowDown') ? 1 : 0) - (K('ArrowUp') ? 1 : 0);
   const fp = (G.fpv && G.fpv.active()) || (G.arms && G.arms.scoped()), aimFp = fp && Input.mb[2] && !WEAPONS[P.cur].melee; // 狙擊鏡：第三人稱瞄準時也換成鏡內視角
@@ -709,18 +733,21 @@ function updateCamera(dt) {
   }
   if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
   if (Input.mdx || Input.mdy || ax || ay) cam.idle = 0; else cam.idle += dt;
+  if (cam.saveT > 0 && (cam.saveT -= dt) <= 0) { try { localStorage.setItem('zn_camDist', cam.want.toFixed(2)); } catch (e) { /* 不能存就算了 */ } }
   const v = P.veh; let td, tx = P.x, ty, tz = P.z;
   if (v) {
-    td = v.spec.cam ? v.spec.cam + (v.trl ? 6 : 0) : v.type === 'scooter' ? 6.5 : 9; ty = P.y + (v.spec.camY || 1.7); // 大車：鏡頭拉遠拉高（聯結車要看得到拖車）
+    td = (v.spec.cam ? v.spec.cam + (v.trl ? 6 : 0) : v.type === 'scooter' ? 6.5 : 9) * U.clamp(cam.want / 5, 0.55, 1.6); ty = P.y + (v.spec.camY || 1.7); /* 滾輪也能拉近拉遠（照比例，不會鑽進車裡） */ // 大車：鏡頭拉遠拉高（聯結車要看得到拖車）
     if (cam.idle > 1.2 && Math.abs(v.speed) > 2 && !v.spec.turret) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); } // 戰車：鏡頭不自動轉回車頭（砲塔跟著鏡頭）
   } else {
-    const gun = !WEAPONS[P.cur].melee; td = gun && Input.mb[2] ? 3 : P.room ? 2.7 : 5; ty = P.y + 1.65 - (P.eyeDrop || 0) * 0.8;
-    if (gun) { tx -= Math.cos(cam.yaw) * 0.55; tz += Math.sin(cam.yaw) * 0.55; }
+    const gun = !WEAPONS[P.cur].melee, base = cam.want * (P.room ? 0.54 : 1); td = Math.max(CAM_MIN, gun && Input.mb[2] ? Math.min(3, base) : base); /* 玩家調的距離（室內照比例拉近、舉槍瞄準最遠 3 公尺） */
+    const near = U.clamp((2.4 - cam.dist) / (2.4 - CAM_MIN), 0, 1), sh = gun ? 0.55 : 0.4 * near * near * (3 - 2 * near); /* 拉很近時鏡頭移到右肩後面，人不會擋住正前方 */
+    ty = P.y + 1.65 - (P.eyeDrop || 0) * 0.8 - 0.1 * near;
+    if (sh) { const rx = -Math.cos(cam.yaw), rz = Math.sin(cam.yaw), s2 = Math.max(0, Math.min(sh, W.rayHit(tx, ty, tz, rx, 0, rz, sh + 0.3, true) - 0.3)); tx += rx * s2; tz += rz * s2; } /* 右手邊貼著牆：肩膀的偏移縮小，鏡頭不會穿到牆的另一邊 */
   }
   cam.dist = U.lerp(cam.dist, td, Math.min(1, 6 * dt));
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const dx = -Math.sin(cam.yaw) * cp, dy = sp, dz = -Math.cos(cam.yaw) * cp;
-  let d = cam.dist; const t = W.rayHit(tx, ty, tz, dx, dy, dz, d + 0.4, true);
+  let d = cam.dist; const t = Math.min(W.rayHit(tx, ty, tz, dx, dy, dz, d + 0.4, d > 2.2), v ? 1e9 : camVehHit(tx, ty, tz, dx, dy, dz, d + 0.4) + 0.05); /* 拉近時連細柱子、售票機也算；走路時旁邊的車也會擋鏡頭（不會鑽進車身裡） */
   d = Math.max(0.7, Math.min(d, t - 0.3)); cam.cur = d;
   let cx = tx + dx * d, cy = Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
   if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }

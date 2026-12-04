@@ -209,7 +209,7 @@ function blackMenu(s) {
     cat('手槍', ['pistol', 'mpistol', 'revolver', 'hpistol'], '老K：小傢伙好藏，出門帶一把比較安心。'),
     cat('衝鋒槍', ['smg', 'micro', 'pdw'], '老K：巷子裡近距離，這種最好用。滅音的那把比較貴，但開槍沒什麼人聽得到。'),
     cat('霰彈槍', ['shotgun', 'dbarrel', 'ashotgun'], '老K：近距離一槍解決，遠了就不準。'),
-    cat('步槍、狙擊槍', ['rifle', 'sniper'], '老K：狙擊槍按右鍵用瞄準鏡，滾輪換槍、R 換彈匣。'),
+    cat('步槍、狙擊槍', ['rifle', 'sniper'], '老K：狙擊槍按右鍵用瞄準鏡，Q 換槍、R 換彈匣。'),
     cat('機槍、重武器', ['lmg', 'rpg', 'gl'], '老K：這些是戰爭用的東西……炸了東西條子一定來，自己看著辦。'),
     { label: '把身上每一把槍都補一盒子彈', price: all(), ok: () => owned().length > 0, why: '你身上一把槍都沒有。', fn: () => { for (const w of owned()) ammo(w, true); Sfx.pickup(); UI.sub('每把槍都補了一盒子彈。', 2); done(); } },
     { label: '防彈衣', price: 2500, ok: () => p.armor < 100, why: '你身上的防彈衣還是新的。', fn: () => { p.armor = 100; Sfx.pickup(); done(); } },

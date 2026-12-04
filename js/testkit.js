@@ -8,7 +8,7 @@ window.TestKit = function () {
     hold(codes, sec) { for (const c of [].concat(codes)) Input.keys[c] = true; G.sim(sec); for (const c of [].concat(codes)) Input.keys[c] = false; },
     tp(x, z, yaw) { const p = G.player; if (p.veh) G.exitVehicle(true); if (G.world.ensure) G.world.ensure(x, z); p.x = x; p.z = z; p.vx = p.vz = 0; p.y = G.world.groundY(x, z); p.vy = 0; if (yaw !== undefined) { p.yaw = yaw; G.cam.yaw = yaw; } G.sim(0.05); },
     place(v, x, z, yaw) { v.x = x; v.z = z; v.yaw = yaw; v.vdir = yaw; v.speed = 0; v.steer = 0; G.sim(0.05); },
-    reset() { const p = G.player; G.ent.clearWanted(); G.ent.clearPolice(); p.hp = 100; p.bustT = 0; p.atkCd = 0; },
+    reset() { const p = G.player; G.ent.clearWanted(); G.ent.clearPolice(); p.hp = 100; p.bustT = 0; p.atkCd = 0; if (G.cam && G.cam.want !== undefined) G.cam.want = 5; }, /* 鏡頭距離回到預設（玩家用滾輪調過也一樣） */
     render() { UI.drawMaps(); G.renderer.shadowMap.needsUpdate = true; G.renderer.render(G.scene, G.camera); },
     view(x, z, yaw, pitch, hour) { // 把鏡頭擺到某個地點拍照
       const p = G.player; if (p.veh) G.exitVehicle(true);
