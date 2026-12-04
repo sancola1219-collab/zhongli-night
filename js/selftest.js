@@ -415,7 +415,7 @@ window.SelfTest = function () {
     G.weather.set('typhoon'); let w1 = 0; for (let i = 0; i < 24; i++) { G.sim(0.25); w1 = Math.max(w1, GR.U.uWind.value.z); } G.weather.set('clear'); G.sim(0.5);
     ok('草會隨風擺動，颱風時風速大、草大幅倒伏', w0 > 0.5 && w0 < 8 && w1 > 14, '平常 ' + w0.toFixed(1) + ' m/s、颱風 ' + w1.toFixed(1) + ' m/s');
     // 手機版降級：範圍小、草少
-    const nHi = GR.n, tc0 = G.touch.on; G.touch.on = true; GR.flush(); const nLo = GR.n; G.touch.on = tc0; GR.flush();
+    const lw0 = GR.low; GR.low = false; GR.flush(); const nHi = GR.n, tc0 = G.touch.on; G.touch.on = true; GR.flush(); const nLo = GR.n; G.touch.on = tc0; GR.low = lw0; GR.flush(); /* 電腦這邊先關掉「太卡自動降級」再量（測試跑久了或視窗在背景時每格很慢，會先被降級成手機的數量） */
     ok('手機版自動降級（範圍小、草少）', nLo > 500 && nLo < nHi * 0.6, '電腦 ' + nHi + ' 根 → 手機 ' + nLo + ' 根');
     // 效能：每格更新、產生一個區塊、組合的時間
     T.tp(A.park.x + 40, A.park.z + 30); GR.prof.genMax = 0; let um = 0; for (let i = 0; i < 120; i++) { const t0 = performance.now(); GR.update(1 / 60); um = Math.max(um, performance.now() - t0); }
@@ -620,6 +620,22 @@ window.SelfTest = function () {
       ok('換穿單件：小雯的長褲換成裙子 → 換西裝外套（裙子還在）→ 換牛仔褲（外套還在）；男生西裝外套配短褲，腿換成短褲那個模型的', seq && !!gs && gs.has(7) && !!gm && gm.has(6),
         (seq ? '順序對' : '順序錯') + '、裙子' + (gs ? (gs.has(7) ? '有' : '沒有') + '裙子的布' : '組不出來（模型還沒載完）') + '、西裝配短褲' + (gm ? (gm.has(6) ? '換了腿' : '沒換腿') : '組不出來'));
     } else ok('服飾店的單件', false, '沒有 sepCat'); }
+  { const BQ = G.boutique, LKx = G.looks; // 低胸、深V上衣、超短裙；裙子的布有腰帶、車線（法線貼圖），百褶裙走路時褶子還在
+    if (BQ && LKx && LKx.NECK && LKx.SKIRT.micro) {
+      const TUv = Object.values(BQ.TU), lc = TUv.filter(q => q.k === 't' && q.rb.neck), mc = TUv.filter(q => q.k === 'u' && q.rb.sk && /^micro/.test(q.rb.sk.k)), W0 = { body: 'Female_Adult_03', face: 'Female_Adult_03', cut: 'Female_Adult_03' };
+      const lo = lc.find(q => q.rb.neck === 'sw'), cam = TUv.find(q => q.k === 't' && q.rb.body === 'Female_Adult_03' && !q.rb.neck && !q.rb.tp), r1 = lo && mc[0] ? BQ.wear(BQ.wear(W0, lo), mc[0]) : W0, r2 = cam ? BQ.wear(r1, cam) : r1;
+      const seq = r1.neck === 'sw' && !!r1.sk && /^micro/.test(r1.sk.k) && !r2.neck && !!r2.sk && BQ.isOn(r1, lo) && !BQ.isOn(r2, lo);
+      const a1 = LKx.build(Object.assign({}, r1)), a0 = LKx.build(Object.assign({}, r1, { neck: null })); let res = '組不出來（模型還沒載完）', good = false;
+      if (a1 && a0) { const px = a => { const im = a.mats[0].map.image, c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
+        const d1 = px(a1), d0 = px(a0); let n = 0; for (let i = 0; i < d1.length; i += 4) if (Math.abs(d1[i] - d0[i]) + Math.abs(d1[i + 1] - d0[i + 1]) + Math.abs(d1[i + 2] - d0[i + 2]) > 60) n++;
+        const D = a1.geo.userData.dyn, m7 = a1.mats[7], hem = D && D.tex ? D.tex.yH : 99;
+        const pl = LKx.build(Object.assign({}, W0, { sk: { k: 'micropl', c: 0x26364f } })); let zz = 0;
+        if (pl) { const o = THREE.SkeletonUtils.clone(pl.fbx), mx = new THREE.AnimationMixer(o); mx.clipAction(G.people.clips.walk).play(); mx.update(0.35); o.updateMatrixWorld(true); let vb = null; o.traverse(q => { if (q.name === 'LK_Skirt') vb = q; });
+          if (vb && vb.lk) { const L = vb.lk, NA = L.dyn.NA, cz = L.dyn.cz, i = Math.floor(L.dyn.U / (NA + 1)) - 4, r = k => { const u = (i * (NA + 1) + ((k % NA) + NA) % NA) * 3; return Math.hypot(L.P[u], L.P[u + 2] - cz); }; for (let k = 0; k < NA; k++) zz += Math.abs(r(k) - (r(k - 1) + r(k + 1)) / 2) / NA; } }
+        good = n > 2500 && n < 60000 && hem <= 74 && !!(m7 && m7.normalMap && m7.map && m7.map.image.width >= 600) && zz > 0.15;
+        res = '低胸比同一件一般領口多露 ' + n + ' 個像素、超短裙下襬 ' + hem.toFixed(1) + ' 公分高、裙子' + (m7 && m7.normalMap ? '有' : '沒有') + '法線貼圖、百褶走路時褶深 ' + zz.toFixed(2) + ' 公分'; }
+      ok('低胸背心、深V、超短裙、超短百褶裙：換上衣時領口跟著換、裙子留著；低胸真的露出胸口；裙子有腰帶車線的立體貼圖，百褶裙走路褶子不會被抹平', seq && good && lc.length >= 10 && mc.length >= 10, (seq ? '順序對' : '順序錯') + '、' + res + '（低胸上衣 ' + lc.length + ' 件、超短裙 ' + mc.length + ' 件）');
+    } else ok('低胸、超短裙', false, '沒有 LK.NECK / micro'); }
   { // 點商店、對話的選項不會出拳；選單剛關掉的那一下點擊也不算（不然點「離開」就打到旁邊的店員、被抓）
     const el = document.createElement('div'); el.className = 'ui'; document.body.appendChild(el); const busy0 = G.busy, off0 = G.busyOff; G.busy = false;
     const md = t => { Input.mpressed[0] = false; t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); const r = !!Input.mpressed[0]; Input.mpressed[0] = false; Input.mb[0] = false; return r; };

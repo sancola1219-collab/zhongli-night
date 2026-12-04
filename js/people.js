@@ -15,11 +15,17 @@ const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Q
    原本是「透明度 0.45 以下整塊剪掉」的硬邊，加上 Lambert 沒有高光，黑頭髮看起來像一片黑色貼在頭上。改成：
    1. 髮尾用 alpha-to-coverage（4 倍抗鋸齒的取樣點）照透明度一根根淡出；沒有抗鋸齒的機器照舊剪邊。
    2. 沿著髮絲方向的高光（Kajiya-Kay）：帶髮色的柔和亮帶，被陰影擋住就沒有（原本還有一道偏白的細亮帶，在瀏海往內捲的折邊會亮成一條白線，拿掉了）。
-   3. 髮絲細節：貼圖跟自己模糊後的版本比亮暗（一根根的明暗），高光的亮度、位置跟著變，才看得出是一絲一絲。 */
+   3. 髮絲細節：貼圖跟自己模糊後的版本比亮暗（一根根的明暗），高光的亮度、位置跟著變，才看得出是一絲一絲。
+   4. 漫射用包覆打光（法線往上偏一點，背光面也透一點光）：頭髮是一束束半透光的，瀏海卡片垂在額頭前面、法線朝前下方，
+      照一般 Lambert 會比頭頂暗很多，跟額頭上畫的頭髮接起來變成眼睛上面一條黑帶（looks.js 的頭髮影子也改成畫的頭髮上少壓一點）。 */
 const HAIR_LIGHT = `
-vec3 hairT = vec3( 0.0 ), hairC = vec3( 0.0 ); float hairS = 0.0, hairN = 1.0, hairU = 0.0;
+vec3 hairT = vec3( 0.0 ), hairC = vec3( 0.0 ), hairUpV = vec3( 0.0, 1.0, 0.0 ); float hairS = 0.0, hairN = 1.0, hairU = 0.0;
 void RE_Direct_Hair( const in IncidentLight directLight, const in GeometricContext geometry, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
-  RE_Direct_Lambert( directLight, geometry, material, reflectedLight );
+  { /* 漫射：頭髮會透光、一層層互相反射，用「包覆」的打光（側面、背光也有一點光），法線再往上偏一點（像整頭頭髮的外形）。
+       不然垂在額頭前面的瀏海卡片朝前、太陽在上面，瀏海會比頭頂畫的頭髮暗很多，變成眼睛上面一條黑帶 */
+    vec3 Nd = normalize( geometry.normal + hairUpV * ( 0.6 * hairK.x ) );
+    float dNL = saturate( ( dot( Nd, directLight.direction ) + hairK.x ) / ( 1.0 + hairK.x ) );
+    reflectedLight.directDiffuse += dNL * directLight.color * BRDF_Lambert( material.diffuseColor ); }
   if ( hairS <= 0.0 ) return;
   vec3 H = normalize( directLight.direction + geometry.viewDir ), N = geometry.normal;
   float sh = ( hairN - 1.0 ) * 0.07;
@@ -31,7 +37,7 @@ void RE_Direct_Hair( const in IncidentLight directLight, const in GeometricConte
 #undef RE_Direct
 #define RE_Direct RE_Direct_Hair
 `;
-PP.hairK = new THREE.Vector3(0, 0.12, 0.4); // x 沒用（留著位置）、高光強度、髮絲明暗加強多少（調整用）
+PP.hairK = new THREE.Vector3(0.6, 0.12, 0.4); // 漫射包覆多少（0＝一般 Lambert）、高光強度、髮絲明暗加強多少（調整用）
 PP.hairify = function (m) {
   if (m.userData.hair) return m;
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m), gl = G.renderer && G.renderer.getContext(), a2c = !!(gl && gl.getParameter(gl.SAMPLES) > 0);
@@ -56,10 +62,10 @@ PP.hairify = function (m) {
   #endif`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
   { vec3 upV = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ), t = upV - normal * dot( normal, upV ); float tl = length( t );
-    hairT = t / max( tl, 1e-4 ); hairU = dot( normal, upV ); hairS = smoothstep( 0.12, 0.45, tl ) * pow( hairN, 1.5 ); /* 頭頂（髮絲往四面八方）高光淡掉 */
+    hairT = t / max( tl, 1e-4 ); hairU = dot( normal, upV ); hairUpV = upV; hairS = smoothstep( 0.12, 0.45, tl ) * pow( hairN, 1.5 ); /* 頭頂（髮絲往四面八方）高光淡掉 */
     hairC = clamp( diffuseColor.rgb / ( dot( diffuseColor.rgb, vec3( 0.3333 ) ) + 0.03 ) * 0.25, 0.0, 1.0 ); }`);
   };
-  m.customProgramCacheKey = () => prevKey() + '|hair2' + (a2c ? 'a' : '');
+  m.customProgramCacheKey = () => prevKey() + '|hair3' + (a2c ? 'a' : '');
   m.needsUpdate = true;
   return m;
 };

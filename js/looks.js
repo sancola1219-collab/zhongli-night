@@ -308,8 +308,8 @@ const colIdx = (sw, W) => { const xs = new Int32Array(W), k = sw / W; for (let x
 /* 身體：皮膚乘上增益、上衣褲子換色；ex：{ tp 上衣花樣, bp 褲子花樣, tights 光腿換成褲襪的顏色 }（服飾店的衣服） */
 function bodyTex(B, gain, shirt, pants, clean, shoe, ex) {
   if (shoe === undefined) shoe = null; ex = ex || {};
-  const skc = ex.bare && ex.skc != null ? rgb(ex.skc) : null, tp = ex.tp && PAT[ex.tp.p] ? ex.tp : null, bp = ex.bp && PAT[ex.bp.p] && !ex.bare ? ex.bp : null, tg = ex.tights != null ? ex.tights : null, bare = !!ex.bare;
-  if (!gain && shirt === null && pants === null && shoe === null && !tp && !bp && tg === null && !bare) return B.tex.body;
+  const skc = ex.bare && ex.skc != null ? rgb(ex.skc) : null, tp = ex.tp && PAT[ex.tp.p] ? ex.tp : null, bp = ex.bp && PAT[ex.bp.p] && !ex.bare ? ex.bp : null, tg = ex.tights != null ? ex.tights : null, bare = !!ex.bare, nk = ex.neck && NECK[ex.neck] ? ex.neck : null;
+  if (!gain && shirt === null && pants === null && shoe === null && !tp && !bp && tg === null && !bare && !nk) return B.tex.body;
   const S = bodyStats(B), s = srcPix(B.img.body), a = s.d, d = new Uint8ClampedArray(a), xs = colIdx(S.W, s.w), ky = S.W / s.h;
   const G0 = gain ? gainLUT(gain) : null, C1 = shirt !== null && !tp ? clothLUT(rgb(shirt), S.topL) : null, C2 = pants !== null && !bp ? clothLUT(rgb(pants), S.botL) : null, C3 = shoe !== null ? clothLUT(rgb(shoe), S.shoeL) : null;
   const PT = tp ? patPaint(B, tp, shirt !== null ? rgb(shirt) : (S.top ? S.top.rgb : [136, 136, 136]), S.topL) : null, PB = bp ? patPaint(B, bp, pants !== null ? rgb(pants) : (S.bot ? S.bot.rgb : [60, 60, 60]), S.botL) : null;
@@ -327,9 +327,57 @@ function bodyTex(B, gain, shirt, pants, clean, shoe, ex) {
     if (mg) { const w = mg / 255 * 0.9, k = Math.pow((LUM(r, g, b) + 10) / (S.skinL + 10), 0.8) * (0.86 + 0.14 * w); R += (TG[0] * k - R) * w; Gg += (TG[1] * k - Gg) * w; Bb += (TG[2] * k - Bb) * w; } // 褲襪：保留腿的明暗
     d[i] = R; d[i + 1] = Gg; d[i + 2] = Bb;
   } }
+  if (nk) neckPaint(B, S, a, d, s.w, s.h, nk, G0, shirt !== null ? rgb(shirt) : (S.top ? S.top.rgb : [136, 136, 136]), !!(tp && tp.p === 'knit')); // 低胸、深V
   return outOf(s, d);
 }
 
+/* ===================== 低胸、深V：上衣前面的領口往下開（畫成皮膚），領口邊加蕾絲／羅紋／門襟，乳溝和布邊一點陰影 ===================== */
+const NECK = LK.NECK = { // E(s)：新領口在胸前弧長 s（公分，0＝正中間）的高度（綁定姿勢的公分；女生骨架一樣，胸部最高點約 127～128）
+  sw: { name: '低胸', E: s => { const a = Math.abs(s); return a < 7.2 ? 122.5 + 6.8 * Math.pow(Math.sin(Math.PI / 2 * a / 7.2), 0.75) : 129.3 + (a - 7.2) * 0.8; } }, // 甜心領：中間往下凹、兩邊包著胸部上緣
+  v: { name: '深V', E: s => 118.5 + Math.abs(s) * 1.45 },
+  u: { name: '低圓領', E: s => { const a = Math.min(1, Math.abs(s) / 11); return 123.5 + 11 * a * a; } },
+};
+const NTRIM = { Female_Adult_03: 'lace', Female_Adult_01: 'placket' }; // 領口邊：背心是蕾絲（針織花樣的是羅紋）、襯衫是門襟
+/* 原本上衣前面領口的高度（每 0.5 公分一格，s＝-20～20） */
+function neckLine(I) {
+  if (I.nk0) return I.nk0;
+  const S = bodyStats(I), pm = patMap(I), W = S.W, N = new Float32Array(81).fill(-1);
+  for (let j = 0; j < W * W; j++) { if (S.lab[j] !== 3 || S.mTop[j] < 128) continue; const s = pm[j * 2], y = pm[j * 2 + 1]; if (Math.abs(s) > 20 || y < 105 || y > 150) continue; const b = Math.round((s + 20) * 2); if (y > N[b]) N[b] = y; }
+  for (let b = 0; b < 81; b++) if (N[b] < 0) for (let e = 1; e < 81; e++) { const v = b - e >= 0 && N[b - e] > 0 ? N[b - e] : b + e < 81 && N[b + e] > 0 ? N[b + e] : -1; if (v > 0) { N[b] = v; break; } } // 沒量到的格子補旁邊的
+  const M = Float32Array.from(N); for (let b = 0; b < 81; b++) { const w = []; for (let e = -3; e <= 3; e++) w.push(N[Math.max(0, Math.min(80, b + e))]); w.sort((x, z) => x - z); M[b] = w[3]; } // 中位數：抹掉零星的雜點
+  return (I.nk0 = M);
+}
+function neckPaint(B, S, a, d, w, h, nk, G0, topC, knit) {
+  const pm = patMap(B), N0 = neckLine(B), E = NECK[nk].E, W = S.W, tr = knit ? 'rib' : NTRIM[B.name] || 'bind', tw = tr === 'rib' ? 1.3 : tr === 'lace' ? 0.7 : tr === 'placket' ? 0.9 : 0.55, kx = W / w, ky = W / h;
+  const s0 = headStats(B).bib.rgb, skin = G0 ? [G0[s0[0] | 0], G0[256 + (s0[1] | 0)], G0[512 + (s0[2] | 0)]] : s0, lace = topC.map(v => Math.min(255, v * 0.85 + 30)); // 蕾絲：同色、亮一點（黑背心配黑蕾絲）
+  const n0 = s => { const f = Math.max(0, Math.min(79.999, (s + 20) * 2)), b = Math.floor(f), t = f - b; return N0[b] * (1 - t) + N0[b + 1] * t; };
+  let bb = B.nkBox; if (!bb) { bb = [W, W, -1, -1]; for (let j = 0; j < W * W; j++) { if (S.lab[j] !== 3) continue; const s = pm[j * 2], y = pm[j * 2 + 1]; if (Math.abs(s) > 18 || y < 112 || y > 146) continue; const x = j % W, yy = (j - x) / W; if (x < bb[0]) bb[0] = x; if (yy < bb[1]) bb[1] = yy; if (x > bb[2]) bb[2] = x; if (yy > bb[3]) bb[3] = yy; } B.nkBox = bb; } // 胸前那一塊在貼圖的哪裡
+  if (bb[2] < 0) return;
+  const ya = Math.max(0, Math.floor((bb[1] - 1) / ky)), yb = Math.min(h, Math.ceil((bb[3] + 2) / ky)), xa = Math.max(0, Math.floor((bb[0] - 1) / kx)), xb = Math.min(w, Math.ceil((bb[2] + 2) / kx));
+  for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
+    const fx = (x + 0.5) * kx - 0.5, fy = (y + 0.5) * ky - 0.5, jn = Math.min(W - 1, Math.max(0, Math.round(fy))) * W + Math.min(W - 1, Math.max(0, Math.round(fx)));
+    if (S.lab[jn] !== 3) continue;
+    let ss = pm[jn * 2], yy = pm[jn * 2 + 1]; { const x0 = Math.floor(fx), y0 = Math.floor(fy), j0 = y0 * W + x0; // 布料座標用四格內插（邊緣才不會一格一格的）
+      if (x0 >= 0 && y0 >= 0 && x0 + 1 < W && y0 + 1 < W && S.lab[j0] === 3 && S.lab[j0 + 1] === 3 && S.lab[j0 + W] === 3 && S.lab[j0 + W + 1] === 3) {
+        const q = [j0, j0 + 1, j0 + W, j0 + W + 1], sv = q.map(k => pm[k * 2]), yv = q.map(k => pm[k * 2 + 1]);
+        if (Math.max(...sv) - Math.min(...sv) < 1.5 && Math.max(...yv) - Math.min(...yv) < 1.5) { const tx = fx - x0, ty = fy - y0; ss = (sv[0] * (1 - tx) + sv[1] * tx) * (1 - ty) + (sv[2] * (1 - tx) + sv[3] * tx) * ty; yy = (yv[0] * (1 - tx) + yv[1] * tx) * (1 - ty) + (yv[2] * (1 - tx) + yv[3] * tx) * ty; } } }
+    if (Math.abs(ss) > 18) continue; const e0 = E(ss), g = n0(ss) - e0; if (g < 0.2) continue;
+    const fade = Math.min(1, (g - 0.2) / 1.2), e = tr === 'lace' ? e0 + 0.1 * Math.abs(Math.sin(ss * Math.PI / 1.3)) : e0, nT = n0(ss); // 蕾絲的邊是一個個淺淺的小波浪
+    if (yy < e - tw - 0.3 || yy > nT + 1.2) continue; const above = yy > nT ? 1 - S.mSkin[jn] / 255 : 1; if (above <= 0.02) continue; // 原本領口上面：本來就是皮膚的不動，原本的蕾絲邊（不是上衣的顏色）一起蓋掉
+    const i = (y * w + x) * 4, L = LUM(a[i], a[i + 1], a[i + 2]), sh = 1 + (Math.max(0.85, Math.min(1.1, (L + 8) / (S.topL + 8))) - 1) * 0.35; // 布的皺褶留一點點明暗就好（皮膚上不要有布紋）
+    let R = d[i], Gg = d[i + 1], Bb = d[i + 2];
+    if (yy < e + 0.1) { const t = Math.max(0, (e - yy) / tw); if (t < 1) { // 領口邊（布那一側）
+      if (tr === 'lace') { const m = (t < 0.75 ? 0.75 : (1 - t) * 3) * fade, k = 0.92 + 0.08 * Math.cos(t * 3); R += (lace[0] * k - R) * m; Gg += (lace[1] * k - Gg) * m; Bb += (lace[2] * k - Bb) * m; if (Math.abs(t - 0.82) < 0.08) { const q = 1 - 0.25 * fade; R *= q; Gg *= q; Bb *= q; } } // 包邊：同色亮一點的一條滾邊，下緣一道車縫線（蕾絲的小洞在這個解析度只會變成雜點）
+      else { let k = 1; if (tr === 'rib') { const al = ss * 0.57 + yy * 0.82 * (ss < 0 ? -1 : 1); k = (0.9 + 0.13 * (0.5 + 0.5 * Math.sin(al * 17.4))) * (t > 0.86 ? 0.82 : 1); } // 針織羅紋：跟領口垂直的一條條
+        else if (tr === 'placket') k = t < 0.12 ? 0.74 : Math.abs(t - 0.62) < 0.08 && fr((ss * 0.6 + yy) / 0.45) < 0.65 ? 0.8 : 1; // 襯衫門襟：布邊＋一道車線
+        else k = t < 0.18 ? 0.8 : 1;
+        k = 1 + (k - 1) * fade; R *= k; Gg *= k; Bb *= k; } } }
+    const bare = Math.max(0, Math.min(1, (yy - e) / 0.18 + 0.5)) * above; // 領口兩邊接回原本的地方：照新舊領口誰低自然收掉（顏色不要半透明混成灰色）
+    if (bare > 0) { const u = Math.max(0, yy - e), cl = Math.exp(-ss * ss / 0.36) * Math.min(1, u / 1.4) * Math.max(0, Math.min(1, (130.5 - yy) / 2.5)), es = 0.24 * Math.exp(-u / 0.32), ib = 0.1 * Math.exp(-((Math.abs(ss) - 2) * (Math.abs(ss) - 2)) / 2) * Math.min(1, u / 2) * Math.max(0, Math.min(1, (131 - yy) / 3)), dv = 0.05 * Math.max(0, Math.min(1, (128.5 - yy) / 6));
+      const k = sh * (1 - 0.34 * cl - es - ib - dv); R += (skin[0] * k - R) * bare; Gg += (skin[1] * k - Gg) * bare; Bb += (skin[2] * k - Bb) * bare; } // 乳溝、胸部內側一點陰影，布邊在皮膚上的影子
+    d[i] = R; d[i + 1] = Gg; d[i + 2] = Bb;
+  }
+}
 /* ===================== 服飾店的衣服：布料花樣、下半身換別人的腿、程序產生的裙子 ===================== */
 /* 花樣：輸入布料上的座標（公分；s＝繞著身體或手腳的弧長、y＝沿著身體往上），輸出 [第二色比例, 第三色比例, 明暗] */
 const fr = x => x - Math.floor(x), AA = 0.2, stp = (dd, r) => Math.max(0, Math.min(1, (r - dd) / AA + 0.5)); // dd < r → 1（邊緣柔一點）
@@ -341,7 +389,9 @@ const PAT = LK.PAT = {
   wide: (s, y, o) => { o[0] = stp(dm(y, 8), 2); o[1] = 0; o[2] = 1; }, // 寬條紋
   pin: (s, y, o) => { o[0] = stp(dm(s, 1.8), 0.16); o[1] = 0; o[2] = 1; }, // 細直條紋
   check: (s, y, o) => { o[0] = (stp(dm(y, 2.4), 0.6) + stp(dm(s, 2.4), 0.6)) / 2; o[1] = 0; o[2] = 1; }, // 小格子（重疊的地方最深）
-  plaid: (s, y, o) => { const a = stp(dm(y, 10), 2.4), b = stp(dm(s, 10), 2.4), l = Math.max(stp(dm(y + 5, 10), 0.28), stp(dm(s + 5, 10), 0.28)); o[1] = l; o[0] = Math.min(1 - l, 0.5 * a + 0.5 * b); o[2] = 1; }, // 格紋：寬帶交叉＋細線
+  plaid: (s, y, o) => { // 格紋（像真的蘇格蘭格子布）：直的紗、橫的紗各自有寬帶、細線，交叉的地方兩色各半（兩條寬帶交叉才是全深色），細細的斜紋
+    const band = v => Math.max(stp(dm(v, 10), 2.4), stp(Math.abs(dm(v + 5, 10) - 1.7), 0.17)), line = v => stp(dm(v + 5, 10), 0.2);
+    const ls = line(s), ly = line(y); o[1] = (ls + ly) / 2; o[0] = Math.min(1 - o[1], (band(s) * (1 - ls) + band(y) * (1 - ly)) / 2); o[2] = fr((s + y) / 0.34) < 0.5 ? 1.025 : 0.975; },
   dot: (s, y, o) => { const cy = Math.round(y / 3), ss = s + (cy & 1) * 1.5, cx = Math.round(ss / 3); o[0] = stp(Math.hypot(ss - cx * 3, y - cy * 3), 0.62); o[1] = 0; o[2] = 1; }, // 點點
   floral: (s, y, o) => { // 碎花：五瓣小花（花心第三色）＋小一點的花
     o[0] = 0; o[1] = 0; o[2] = 1;
@@ -414,12 +464,14 @@ function legUV(I, t) { const UV = I.mesh.geometry.attributes.uv.array; let u = 0
 const _cy = new THREE.Vector3();
 function triY(I, t) { const P = I.mesh.geometry.attributes.position.array; let y = 0; for (let k = 0; k < 3; k++) y += _cy.fromArray(P, (t * 3 + k) * 3).applyMatrix4(I.bindM).y; return y / 3; }
 /* 裙子的款式：腰的高度、裙襬高度（綁定姿勢的公分，女生的骨架都一樣）、往外張的斜率、跟著大腿動的程度、百褶的褶數 */
-const SKIRT = LK.SKIRT = {
-  mini: { name: '短裙', top: 99.5, hem: 66, flare: 0.24, follow: 1 },
+const SKIRT = LK.SKIRT = { // fold：裙襬波浪最深幾公分、nf：一圈幾個波浪（窄裙、百褶裙沒有）
+  mini: { name: '短裙', top: 99.5, hem: 66, flare: 0.24, follow: 1, fold: 1.3, nf: 9 },
+  micro: { name: '超短裙', top: 99.5, hem: 72.5, flare: 0.2, follow: 1, fold: 0.9, nf: 9 },
   pleat: { name: '百褶裙', top: 100, hem: 56, flare: 0.3, follow: 0.95, pleats: 26 },
+  micropl: { name: '超短百褶裙', top: 99.5, hem: 73, flare: 0.3, follow: 0.95, pleats: 24 },
   pencil: { name: '窄裙', top: 101, hem: 51, flare: -0.02, follow: 1 },
-  midi: { name: '傘裙', top: 100, hem: 36, flare: 0.3, follow: 0.85 },
-  maxi: { name: '長裙', top: 100, hem: 11, flare: 0.15, follow: 0.7 },
+  midi: { name: '傘裙', top: 100, hem: 36, flare: 0.3, follow: 0.85, fold: 3.2, nf: 11 },
+  maxi: { name: '長裙', top: 100, hem: 11, flare: 0.15, follow: 0.7, fold: 3.4, nf: 12 },
 };
 const V3 = THREE.Vector3;
 /* 裙子會動的部分：每一格在 CPU 上算（著色器版在 Intel 顯示卡上編譯會卡死整頁）。
@@ -467,7 +519,7 @@ function skirtDeform(L, b, SP, ab) {
     let sd = sm; if (cc > 0) { const d = (lx - rx) * DN[o] + (lz - rz) * DN[o + 2], q = Math.max(0, Math.min(1, d / 3 + 0.5)), pk = q * q * (3 - 2 * q); sd = sm + (pk - sm) * cc; } // 哪條腿把這一片往外頂得比較多就跟哪條
     P[o] = x + t * (lx * sd + rx * (1 - sd) - x); P[o + 1] = y + t * (ly * sd + ry * (1 - sd) - y); P[o + 2] = z + t * (lz * sd + rz * (1 - sd) - z);
     if (AH && AH[u] > 0) { const h = AH[u]; let ax = 0, ay = 0, az = 0; for (let c = 0; c < 4; c++) { const w = AW[u * 4 + c]; if (!w) continue; const e = AM[AL[u * 4 + c]].elements; ax += w * (e[0] * x + e[4] * y + e[8] * z + e[12]); ay += w * (e[1] * x + e[5] * y + e[9] * z + e[13]); az += w * (e[2] * x + e[6] * y + e[10] * z + e[14]); } P[o] += h * (ax - P[o]); P[o + 1] += h * (ay - P[o + 1]); P[o + 2] += h * (az - P[o + 2]); } } // 剛從外套下襬出來的地方：跟著下襬動
-  const NA1 = D.NA + 1, Q = L.Q, it = LK.sit != null ? LK.sit : 10; for (let r = 0; r < it; r++) { Q.set(P); for (let u = 0; u < U; u++) { if (!CP[u]) continue; const k = u % NA1, a = (k === 0 ? u + NA1 - 2 : u - 1) * 3, c = (k >= NA1 - 2 ? u - k + (k === NA1 - 2 ? 0 : 1) : u + 1) * 3, o = u * 3; for (let q = 0; q < 3; q++) P[o + q] = (Q[a + q] + 2 * Q[o + q] + Q[c + q]) / 4; } } // 左右抹平（每一圈第 0 個和最後一個是同一點）
+  const NA1 = D.NA + 1, Q = L.Q, it = LK.sit != null ? LK.sit : 10; for (let r = 0; r < it; r++) { Q.set(P); for (let u = 0; u < U; u++) { if (!CP[u]) continue; const k = u % NA1, a = (k === 0 ? u + NA1 - 2 : u - 1) * 3, c = (k >= NA1 - 2 ? u - k + (k === NA1 - 2 ? 0 : 1) : u + 1) * 3, o = u * 3; for (let q = 0; q < 3; q++) P[o + q] = DB[o + q] + (Q[a + q] - DB[a + q] + 2 * (Q[o + q] - DB[o + q]) + Q[c + q] - DB[c + q]) / 4; } } // 左右抹平「移動量」（每一圈第 0 個和最後一個是同一點）：抹位置的話百褶的褶子、裙襬的波浪每格都被抹掉
   const SD = L.SD, SE = L.SE; SD.fill(0);
   const SB = L.SB; for (let g = 0; g < 2; g++) for (let k = 0; k < 5; k++) { const a = (g * 6 + k) * 3, rr = Math.max(LG[(g * 6 + k) * 4 + 3], LG[(g * 6 + k) * 4 + 7]), s6 = (g * 5 + k) * 6; for (let d = 0; d < 3; d++) { const p0 = jt[a + d], p1 = jt[a + 3 + d]; SB[s6 + d * 2] = (p0 < p1 ? p0 : p1) - rr; SB[s6 + d * 2 + 1] = (p0 > p1 ? p0 : p1) + rr; } } // 每一截腿的外框：點在框外就不用算
   for (let u = 0; u < U; u++) { if (!CP[u] || DW[u * 4] <= 0.05) continue; const o = u * 3, x0 = P[o], z0 = P[o + 2]; for (let g = 0; g < 2; g++) for (let k = 0; k < 5; k++) { const s6 = (g * 5 + k) * 6, px = P[o], py = P[o + 1], pz = P[o + 2]; if (px < SB[s6] || px > SB[s6 + 1] || py < SB[s6 + 2] || py > SB[s6 + 3] || pz < SB[s6 + 4] || pz > SB[s6 + 5]) continue; const a = g * 6 + k; push(o, a * 3, a * 3 + 3, LG[a * 4 + 3], LG[a * 4 + 7], DN[o], DN[o + 2]); } SD[u] = Math.max(0, (P[o] - x0) * DN[o] + (P[o + 2] - z0) * DN[o + 2]); }
@@ -495,19 +547,113 @@ function skirtRig(B, fbx, sm, geo) {
     const AL = new Uint8Array(D.AI.length); for (let q = 0; q < AL.length; q++) AL[q] = Math.max(0, ab.indexOf(D.AI[q])); vb.lk.an = { names: ab.map(i => B.names[i]), inv: ab.map(i => sk.boneInverses[i].clone()), M: ab.map(() => new THREE.Matrix4()), AL }; }
   sm.bind(new THREE.Skeleton(sk.bones.concat([vb]), sk.boneInverses.concat([new THREE.Matrix4()])), sm.bindMatrix);
 }
-/* 裙子的布料貼圖：20 公分見方一格、可以重複 */
-function skirtTex(sk) {
-  const N = 256, cv = canvasOf(N, N), ctx = cv.getContext('2d'), im = ctx.createImageData(N, N), d = im.data, f = PAT[sk.p], c1 = rgb(sk.c), c2 = rgb(sk.c2 != null ? sk.c2 : 0xf4f4f0), c3 = rgb(sk.c3 != null ? sk.c3 : 0xe8c040), o = [0, 0, 1];
-  for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i += 4) {
-    const s = x / N * 20, yy = 20 - y / N * 20; if (f) f(s, yy, o); else { o[0] = 0; o[1] = 0; o[2] = 1; }
-    const k = o[2] * (0.95 + 0.05 * hh2(x, y)) * (0.97 + 0.03 * Math.sin(x * 1.7) * Math.sin(y * 1.9)), k1 = 1 - o[0] - o[1]; // 布紋
-    d[i] = (c1[0] * k1 + c2[0] * o[0] + c3[0] * o[1]) * k; d[i + 1] = (c1[1] * k1 + c2[1] * o[0] + c3[1] * o[1]) * k; d[i + 2] = (c1[2] * k1 + c2[2] * o[0] + c3[2] * o[1]) * k; d[i + 3] = 255;
+/* 裙子的布料貼圖：整圈攤開畫（u：從正前方往左繞一圈，v：從腰往下到裙襬），布料花樣之外畫上腰帶、縫線、車線、口袋、拉鍊、裙襬這些細節；
+   另外做一張法線貼圖（縫線凹下去、車線和腰帶凸起來），近看才有布的立體感。T：{ P 腰圍, top 最上面的高度, Lc 長度, yH 裙襬高度, NP 百褶數 }（公分）；dress：洋裝（上下同一塊布，腰上只有一條接縫） */
+let SKN = null; // 布紋雜訊表（共用）
+function skirtTex(sk, T, dress) {
+  const K = SKIRT[sk.k] || SKIRT.mini, P = T.P, W = Math.round(P * Math.min(10.5, 1024 / P)), PX = W / P, H = Math.max(64, Math.min(960, Math.round(T.Lc * PX))), PY = H / T.Lc, top = T.top; // 每公分 10 格左右（長裙的貼圖太大畫很久）
+  const f = PAT[sk.p], c1 = rgb(sk.c), c2 = rgb(sk.c2 != null ? sk.c2 : 0xf4f4f0), c3 = rgb(sk.c3 != null ? sk.c3 : 0xe8c040), o = [0, 0, 1];
+  const CB = new Float32Array(W * H * 3), HB = new Float32Array(W * H), SB = new Float32Array(W * H).fill(1), denim = sk.p === 'denim', NP = T.NP || 0;
+  // 1) 布：花樣（前後正中間左右對稱，前面正中間沒有接縫）＋布紋、紗的粗細不勻（雜訊先做成表格查；碎花、豹紋、迷彩這種慢的花樣隔一格算、中間內插）
+  const NZ = SKN || (SKN = (() => { const t = new Float32Array(2 * 65536); for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) { t[j * 256 + i] = vn(i / 1.3, j / 1.3); t[65536 + j * 256 + i] = vn(i / 16 + 11, j / 2.3); } return t; })());
+  const slow = f && (sk.p === 'floral' || sk.p === 'leopard' || sk.p === 'camo'), GW = (W >> 1) + 2, GH = (H >> 1) + 2, GP = slow ? new Float32Array(GW * GH * 3) : null;
+  if (slow) for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) { f(Math.abs((gx * 2 + 0.5) / PX - P / 2), top - (gy * 2 + 0.5) / PY, o); const q = (gy * GW + gx) * 3; GP[q] = o[0]; GP[q + 1] = o[1]; GP[q + 2] = o[2]; }
+  for (let y = 0, i = 0; y < H; y++) { const yy = top - (y + 0.5) / PY, gy = y >> 1, ty = (y & 1) * 0.5; for (let x = 0; x < W; x++, i++) {
+    const s = (x + 0.5) / PX, ps = Math.abs(s - P / 2);
+    if (slow) { const gx = x >> 1, tx = (x & 1) * 0.5, q0 = (gy * GW + gx) * 3, q1 = q0 + GW * 3; for (let c = 0; c < 3; c++) o[c] = (GP[q0 + c] * (1 - tx) + GP[q0 + 3 + c] * tx) * (1 - ty) + (GP[q1 + c] * (1 - tx) + GP[q1 + 3 + c] * tx) * ty; } else if (f) f(ps, yy, o); else { o[0] = 0; o[1] = 0; o[2] = 1; }
+    const wv = NZ[(y & 255) * 256 + (x & 255)], sl = NZ[65536 + (y & 255) * 256 + (x & 255)], k = o[2] * (0.965 + 0.05 * wv) * (0.985 + 0.03 * sl), k1 = 1 - o[0] - o[1];
+    CB[i * 3] = (c1[0] * k1 + c2[0] * o[0] + c3[0] * o[1]) * k; CB[i * 3 + 1] = (c1[1] * k1 + c2[1] * o[0] + c3[1] * o[1]) * k; CB[i * 3 + 2] = (c1[2] * k1 + c2[2] * o[0] + c3[2] * o[1]) * k;
+    HB[i] = (wv - 0.5) * 0.25 + (denim ? (o[2] - 0.97) * 2.5 : 0);
+  } }
+  // 2) 畫細節的小工具（座標都是公分：s＝從正前方往左的弧長，d＝從最上面往下）
+  const wrap = x => ((x % W) + W) % W, Lm = LUM(c1[0], c1[1], c1[2]);
+  const TH = denim ? [206, 142, 62] : Lm < 60 ? c1.map(v => Math.min(255, v * 1.35 + 14)) : c1.map(v => v * 0.78); // 車線的顏色：牛仔布用金黃色，其他用同色系深一點（深色布淺一點）
+  const dot = (s, d, r, c, a, h, m, dome) => { // 一個圓點：c 顏色（a 不透明度）、h 高度（正：凸、負：凹）、m 壓暗多少、dome 圓頂（鈕扣、鉚釘）
+    const cx = s * PX, cy = d * PY, rp = r * PX, R = rp + 1;
+    for (let y = Math.max(0, Math.floor(cy - R)), y1 = Math.min(H - 1, Math.ceil(cy + R)); y <= y1; y++) for (let xi = Math.floor(cx - R), x1 = Math.ceil(cx + R); xi <= x1; xi++) {
+      const dx = xi + 0.5 - cx, dy = y + 0.5 - cy, dist = Math.sqrt(dx * dx + dy * dy), cov = Math.min(1, rp - dist + 0.5); if (cov <= 0) continue;
+      const i = y * W + wrap(xi), w = cov * a;
+      if (c && w > 0) { CB[i * 3] += (c[0] - CB[i * 3]) * w; CB[i * 3 + 1] += (c[1] - CB[i * 3 + 1]) * w; CB[i * 3 + 2] += (c[2] - CB[i * 3 + 2]) * w; }
+      if (m) { const q = 1 - m * cov; if (q < SB[i]) SB[i] = q; }
+      if (h) { const hv = h * (dome ? Math.sqrt(Math.max(0, 1 - dist * dist / (rp * rp + 1e-6))) : cov); if (h > 0 ? hv > HB[i] : hv < HB[i]) HB[i] = hv; } } };
+  const path = (pts, r, c, a, h, m, dash, off) => { // 沿著折線一路點過去；dash＝[實, 虛]（車線）；off＝往線的法線方向偏移
+    let t = 0; off = off || 0;
+    for (let q = 0; q + 1 < pts.length; q++) { const s0 = pts[q][0], d0 = pts[q][1], s1 = pts[q + 1][0], d1 = pts[q + 1][1], L = Math.hypot(s1 - s0, d1 - d0); if (L < 1e-6) continue;
+      const nx = -(d1 - d0) / L, ny = (s1 - s0) / L, n = Math.max(1, Math.ceil(L / 0.05));
+      for (let e = 0; e < n; e++) { const u = e / n; if (dash && (t + u * L) % (dash[0] + dash[1]) > dash[0]) continue; dot(s0 + (s1 - s0) * u + nx * off, d0 + (d1 - d0) * u + ny * off, r, c, a, h, m); }
+      t += L; } };
+  const stitch = (pts, off, col) => { path(pts, 0.075, null, 0, 0, 0.32, [0.34, 0.12], (off || 0) + 0.04); path(pts, 0.056, col || TH, 0.95, 0.75, 0, [0.34, 0.12], off || 0); }; // 車線：一針一針凸起來，旁邊一點陰影
+  const seam = (pts, deep) => { path(pts, 0.13, null, 0, 0.35, 0, null, 0.24); path(pts, 0.13, null, 0, 0.35, 0, null, -0.24); path(pts, deep ? 0.11 : 0.08, null, 0, -0.9, deep ? 0.45 : 0.3); }; // 縫線：中間凹一條、兩邊布被擠得鼓一點
+  const area = (s0, s1, d0, d1, fn) => { const y0 = Math.max(0, Math.floor(d0 * PY)), y1 = Math.min(H - 1, Math.ceil(d1 * PY)), xa = Math.floor(s0 * PX), xb = Math.ceil(s1 * PX);
+    for (let y = y0; y <= y1; y++) { const d = (y + 0.5) / PY; for (let xi = xa; xi <= xb; xi++) { const x = wrap(xi); fn(y * W + x, (xi + 0.5) / PX, d, x, y); } } };
+  const V = (s, d0, d1) => [[s, d0], [s, d1]], HL = (d, s0, s1) => [[s0, d], [s1, d]];
+  const bz = (a, b, c, e, n) => { const r = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; r.push([u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * e[0], u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * e[1]]); } return r; };
+  const lighten = (i, k) => { CB[i * 3] *= k; CB[i * 3 + 1] *= k; CB[i * 3 + 2] *= k; };
+  const metal = denim ? [168, 118, 72] : [176, 178, 184], q4 = P / 4, P2 = P / 2, Dh = top - T.yH, dB = 3.6;
+  const button = (s, d, r, col, holes) => { dot(s, d, r, col.map(v => v * 0.72), 1, 1.6, 0, true); dot(s, d, r * 0.8, col, 1, 0, 0); path(bz([s - r * 0.62, d], [s - r * 0.62, d - r * 0.85], [s + r * 0.62, d - r * 0.85], [s + r * 0.62, d], 8), 0.05, col.map(v => Math.min(255, v * 1.3 + 30)), 0.7); // 鈕扣：外圈暗、上緣反光
+    if (holes) for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) dot(s + a * r * 0.25, d + b * r * 0.25, r * 0.11, col.map(v => v * 0.35), 1, -0.8); };
+  const zip = (s, d0, d1) => { path(V(s, d0, d1), 0.12, null, 0, -1.1, 0.42); area(s - 0.2, s + 0.2, d0 + 0.25, d0 + 1.45, (i, ss, d) => { const e = Math.min(1, (0.2 - Math.abs(ss - s)) * PX, (d - d0 - 0.25) * PY, (d0 + 1.45 - d) * PY); if (e <= 0) return; CB[i * 3] += (metal[0] - CB[i * 3]) * e; CB[i * 3 + 1] += (metal[1] - CB[i * 3 + 1]) * e; CB[i * 3 + 2] += (metal[2] - CB[i * 3 + 2]) * e; HB[i] = Math.max(HB[i], 1.3 * e); }); dot(s, d0 + 1.25, 0.09, metal.map(v => v * 0.4), 1, -0.6); }; // 隱形拉鍊＋拉片
+  // 3) 腰帶（洋裝沒有，只有一條腰線）
+  if (!dress) {
+    area(0, P, 0, dB + 0.1, (i, s, d) => { const e = Math.max(0, Math.min(1, (d - 0.15) / 0.3, (dB - d) / 0.2 + 0.5)); HB[i] += 0.9 * e; if (d < 0.5) lighten(i, 1.06 - 0.12 * Math.max(0, d - 0.25)); }); // 上緣折過來，亮一點
+    if (sk.k !== 'pencil' && sk.k !== 'maxi') { stitch(HL(0.55, 0, P)); stitch(HL(dB - 0.4, 0, P)); }
+    if (sk.k === 'maxi') { for (const d of [0.95, 1.8, 2.65]) stitch(HL(d, 0, P), 0, c1.map(v => v * 0.7)); area(0, P, 0.2, dB, (i, s, d) => { const g = Math.sin(s * 10.5 + vn(s * 2, d * 3) * 3); HB[i] += 0.5 * g; lighten(i, 1 + 0.05 * g); }); } // 長裙：鬆緊帶（三道車線、皺皺的）
   }
-  ctx.putImageData(im, 0, 0); const t = texOf(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  seam(HL(dB, 0, P), true); area(0, P, dB, dB + 1.6, (i, s, d) => { const q = 1 - 0.17 * Math.exp(-(d - dB) / 0.4); if (q < SB[i]) SB[i] = q; }); // 腰帶下緣的陰影
+  // 4) 側邊接縫（百褶裙的藏在褶子裡）
+  if (!NP && sk.k !== 'midi') for (const s of [q4, 3 * q4]) seam(V(s, dB, Dh));
+  // 5) 各款式的細節
+  if (denim) { // 牛仔：皮帶環、銅扣、門襟 J 形車線、前口袋、鉚釘、後育克、後口袋、刷色
+    for (const s of [7.2, -7.2, q4 - 1.2, -(q4 - 1.2), P2 - 5.5, P2 + 5.5, P2]) { area(s - 0.55, s + 0.55, -0.05, dB + 0.5, (i, ss, d) => { const e = Math.min(1, (0.55 - Math.abs(((ss - s) % P + P * 1.5) % P - P2)) * PX * 0.5, (dB + 0.5 - d) * PY * 0.5); if (e <= 0) return; HB[i] = Math.max(HB[i], 1.5 * e); lighten(i, 1 + 0.05 * e); }); path(V(s - 0.56, 0, dB + 0.5), 0.05, null, 0, 0, 0.35); path(V(s + 0.56, 0, dB + 0.5), 0.05, null, 0, 0, 0.35); for (const d of [0.35, dB + 0.2]) path(HL(d, s - 0.45, s + 0.45), 0.08, TH, 1, 1.4); }
+    button(0, dB / 2 + 0.05, 0.75, [178, 132, 86], false); dot(-0.22, dB / 2 - 0.2, 0.14, [240, 220, 190], 0.55);
+    const fly = [[3, dB], [3, dB + 8]].concat(bz([3, dB + 8], [3, dB + 9.7], [1.7, dB + 10.7], [0.15, dB + 10.9], 12).slice(1)); stitch(fly); stitch(fly, -0.38); seam(V(0.15, dB, dB + 10.9));
+    if (Dh > dB + 12) { seam(V(0, dB + 10.9, Dh)); stitch(V(0.35, dB + 10.9, Dh)); stitch(V(0.7, dB + 10.9, Dh)); }
+    for (const sg of [1, -1]) { const pk = bz([sg * 7.2, dB], [sg * 7.7, dB + 4.6], [sg * (q4 - 5), dB + 6.2], [sg * (q4 - 0.7), dB + 6.4], 26); seam(pk); stitch(pk, 0.32 * sg); stitch(pk, 0.66 * sg);
+      for (const [s, d] of [[sg * 7.25, dB + 0.45], [sg * (q4 - 0.95), dB + 6.15]]) { dot(s, d, 0.21, [150, 104, 64], 1, 1.3, 0, true); dot(s - 0.06, d - 0.06, 0.07, [235, 200, 160], 0.7); } }
+    const yk = [[q4, dB + 3], [P2, dB + 6], [3 * q4, dB + 3]]; seam(yk); stitch(yk, 0.35); stitch(yk, 0.7);
+    const pt = dB + 7, ph = Math.min(10.5, Dh - pt - 4.5), tip = ph + 2;
+    if (ph > 5) for (const sg of [1, -1]) { const cx = P2 + sg * 7.6, w2 = 5.6, out = [[cx - w2, pt], [cx - w2, pt + ph], [cx, pt + tip], [cx + w2, pt + ph], [cx + w2, pt]];
+      area(cx - w2, cx + w2, pt, pt + tip, (i, s, d) => { const ax = Math.abs(s - cx), lim = d < pt + ph ? w2 : w2 * (1 - (d - pt - ph) / 2); if (ax > lim) return; HB[i] += 0.45; lighten(i, 0.97); });
+      path(out, 0.07, null, 0, -0.6, 0.38); const e1 = 0.28, e2 = 0.6; for (const e of [e1, e2]) stitch([[cx - w2 + e, pt + 1.3], [cx - w2 + e, pt + ph - e * 0.4], [cx, pt + tip - e * 1.15], [cx + w2 - e, pt + ph - e * 0.4], [cx + w2 - e, pt + 1.3]]);
+      stitch(HL(pt + 0.95, cx - w2 + 0.15, cx + w2 - 0.15)); stitch(HL(pt + 1.3, cx - w2 + 0.15, cx + w2 - 0.15)); for (const s of [cx - w2 + 0.3, cx + w2 - 0.3]) path(V(s, pt + 0.1, pt + 0.9), 0.08, TH, 1, 1.3); }
+    seam(V(P2, dB + 6, Dh)); stitch(V(P2 + 0.35, dB + 6, Dh)); stitch(V(P2 + 0.7, dB + 6, Dh));
+    area(0, P, dB, Dh, (i, s, d) => { const sf = s > P2 ? s - P : s, sb = s - P2; lighten(i, 1 + 0.16 * Math.exp(-(sf * sf) / 50 - (d - dB - 8) * (d - dB - 8) / 40) + 0.1 * Math.exp(-(sb * sb) / 90 - (d - dB - 13) * (d - dB - 13) / 50) + 0.07 * Math.max(0, 1 - (Dh - d) / 3)); }); // 刷色：前面、屁股、裙襬淡一點
+  } else if (NP) { // 百褶：每一褶上面車死一段、褶子裡面暗一點、腰帶側邊一顆扣子
+    const pw = P / NP; for (let m = 0; m < NP; m++) stitch(V(m * pw + 0.2, dB, dB + 7));
+    area(0, P, dB, Dh, (i, s, d) => { const dIn = Math.abs(fr(s / pw) - 0.5) * pw, dOut = Math.min(fr(s / pw), 1 - fr(s / pw)) * pw, op = Math.min(1, Math.max(0, (d - dB - 5) / (Dh - dB - 5))), q = 1 - 0.15 * Math.exp(-dIn * dIn / 0.3) * (0.35 + 0.65 * op); if (q < SB[i]) SB[i] = q; lighten(i, 1 + 0.04 * Math.exp(-dOut * dOut / 0.08)); HB[i] -= 0.35 * Math.exp(-dIn * dIn / 0.15); });
+    if (!dress) button(q4, dB / 2 + 0.05, 0.5, c1.map(v => v * 0.8), true);
+  } else if (sk.k === 'pencil') { // 窄裙：前後的褶子（尖的）、後中心拉鍊、後開衩
+    for (const [s, len] of [[8.5, 9], [-8.5, 9], [P2 - 7.5, 12], [P2 + 7.5, 12]]) for (let e = 0; e <= 40; e++) { const u = e / 40, r = 0.11 * (1 - u) + 0.02; dot(s, dB + u * len, r, null, 0, -0.9 * (1 - u * 0.8), 0.35 * (1 - u)); }
+    seam(V(P2, dB, Dh)); if (!dress) zip(P2, 0.2, 17); else zip(P2, 0, 12);
+    const vt = Math.min(14, (Dh - dB) * 0.33); area(P2 - 0.6, P2 + 0.22, Dh - vt, Dh, (i, s, d) => { const g = Math.min(1, (d - Dh + vt) / 3), q = 1 - 0.3 * g * Math.max(0, Math.min(1, (P2 + 0.22 - s) / 0.6)); if (q < SB[i]) SB[i] = q; });
+    path(V(P2 + 0.22, Dh - vt, Dh), 0.06, null, 0, -1, 0.6); stitch([[P2 + 0.22, Dh - vt], [P2 + 2.2, Dh - vt - 1.6]]); stitch(V(P2 + 2.2, Dh - vt - 1.6, Dh - 3.6));
+    area(0, P, Dh - 3.7, Dh - 3.3, (i) => { HB[i] += 0.25; }); // 內折的裙襬（暗縫，看不到車線，只有一點厚度）
+  } else if (sk.k === 'midi') { // 傘裙：六片布拼的（直的接縫）、左側隱形拉鍊、腰帶扣子
+    for (let m = 0; m < 6; m++) seam(V(P * (1 + 2 * m) / 12, dB, Dh)); zip(q4, dB, dB + 18); if (!dress) button(q4, dB / 2 + 0.05, 0.5, c1.map(v => v * 0.75), true);
+  } else if (sk.k === 'maxi') { // 長裙：兩層拼接、拼接下面抽皺
+    for (const fr0 of [0.36, 0.68]) { const d0 = dB + (Dh - dB) * fr0; area(0, P, d0 - 0.6, d0 + 7, (i, s, d) => { if (d < d0) { const q = 1 - 0.12 * (1 - (d0 - d) / 0.6); if (q < SB[i]) SB[i] = q; return; } const e = Math.exp(-(d - d0) / 2.6), g = Math.sin(s * 4.3 + vn(s * 0.8, 3 + fr0) * 4); HB[i] += 0.9 * g * e; lighten(i, 1 + 0.07 * g * e); }); seam(HL(d0, 0, P), true); stitch(HL(d0 + 0.4, 0, P), 0, c1.map(v => v * 0.8)); }
+    area(0, P, dB, dB + 6, (i, s, d) => { const e = Math.exp(-(d - dB) / 2.4), g = Math.sin(s * 3.1 + vn(s * 0.6, 9) * 4); HB[i] += 0.8 * g * e; lighten(i, 1 + 0.06 * g * e); });
+  } else { // 短裙、超短裙：後中心拉鍊
+    seam(V(P2, dB, Dh)); zip(P2, dress ? 0 : 0.2, dress ? 12 : 13);
+  }
+  // 6) 裙襬：牛仔超短裙是鬚邊，窄裙是暗縫，其他是內折＋車線
+  if (denim && sk.k === 'micro') area(0, P, Dh - 1.1, Dh + 0.2, (i, s, d, x) => { const ln = 0.3 + 0.75 * hh2(x, 13), u = Dh - d; HB[i] += (hh2(x, 7) - 0.5) * 0.9 * Math.max(0, 1 - u / 1.1); if (u < ln && hh2(x >> 1, 5) > 0.3) { const w = 0.8 * (1 - Math.max(0, u) / ln); CB[i * 3] += (226 - CB[i * 3]) * w; CB[i * 3 + 1] += (222 - CB[i * 3 + 1]) * w; CB[i * 3 + 2] += (210 - CB[i * 3 + 2]) * w; } });
+  else if (sk.k !== 'pencil') { const hw = sk.k === 'maxi' ? 0.9 : denim ? 1.6 : 2.1; area(0, P, Dh - hw - 0.3, Dh + 0.2, (i, s, d) => { HB[i] += 0.4 * Math.max(0, Math.min(1, (d - Dh + hw + 0.3) / 0.3)); }); if (denim) { stitch(HL(Dh - 1.05, 0, P)); stitch(HL(Dh - 1.4, 0, P)); } else stitch(HL(Dh - hw + 0.35, 0, P)); }
+  area(0, P, Dh - 0.25, Dh + 0.3, (i, s, d) => { const q = 0.85 + 0.15 * Math.max(0, Math.min(1, (Dh - d) / 0.25)); if (q < SB[i]) SB[i] = q; }); // 裙襬邊緣
+  // 7) 輸出：顏色貼圖＋法線貼圖（高度差算斜率）
+  const cv = canvasOf(W, H), ctx = cv.getContext('2d'), im = ctx.createImageData(W, H), d = im.data, nc = canvasOf(W, H), nx = nc.getContext('2d'), ni = nx.createImageData(W, H), nd = ni.data, NS = 0.9;
+  for (let y = 0, i = 0; y < H; y++) { const yu = Math.max(0, y - 1) * W, yd = Math.min(H - 1, y + 1) * W; for (let x = 0; x < W; x++, i++) {
+    const q = SB[i]; d[i * 4] = CB[i * 3] * q; d[i * 4 + 1] = CB[i * 3 + 1] * q; d[i * 4 + 2] = CB[i * 3 + 2] * q; d[i * 4 + 3] = 255;
+    const ax = -(HB[y * W + (x + 1) % W] - HB[y * W + (x + W - 1) % W]) * 0.5 * NS, ay = (HB[yd + x] - HB[yu + x]) * 0.5 * NS, il = 1 / Math.sqrt(ax * ax + ay * ay + 1);
+    nd[i * 4] = (ax * il * 0.5 + 0.5) * 255; nd[i * 4 + 1] = (ay * il * 0.5 + 0.5) * 255; nd[i * 4 + 2] = (il * 0.5 + 0.5) * 255; nd[i * 4 + 3] = 255; } }
+  ctx.putImageData(im, 0, 0); nx.putImageData(ni, 0, 0);
+  const t = texOf(cv), nt = new THREE.CanvasTexture(nc); t.wrapS = nt.wrapS = THREE.RepeatWrapping; nt.anisotropy = 4; nt.needsUpdate = true;
+  return { map: t, nmap: nt };
 }
+LK.skirtTex = skirtTex;
 /* 裙子的網格（B 的網格座標，跟身體一樣綁在骨架上）：照下半身的外形（每個高度、每個方向往外量）做，大腿動的時候裙子跟著擺 */
-function skirtGeo(B, pos, cnt, sk, posA, wA, wB) { // posA：外套的點；wA：外套頂點的骨頭權重（裙子在外套裡面的部分照外套動，才不會穿出來）
-  const K = SKIRT[sk.k] || SKIRT.mini, bm = B.bindM, bi = B.bindInv, p = new V3(), NP = K.pleats || 0, NA = NP ? NP * 4 : 72;
+function skirtGeo(B, pos, cnt, sk, posA, wA, wB, tuck) { // tuck：上衣塞進裙子 { cut 上衣剪到哪、ty 從哪開始往內收、tk 收多少 } // posA：外套的點；wA：外套頂點的骨頭權重（裙子在外套裡面的部分照外套動，才不會穿出來）
+  const K = SKIRT[sk.k] || SKIRT.mini, bm = B.bindM, bi = B.bindInv, p = new V3(), NP = K.pleats || 0, NA = NP ? NP * 4 : K.fold ? 96 : 72;
   const yT = K.top, yH = K.hem, yC = 96, yK = Math.max(yH, 50); // yC：從這個高度往下，裙子慢慢跟著大腿擺（屁股那一圈也要跟一點，不然走路時後腿的屁股會凸出來）
   // 下半身的點（綁定座標）：三角形裡面也取點（只用頂點的話，大三角形那一帶會量不到，裙子凹進去）
   const a0 = new V3(), a1 = new V3(), a2 = new V3(), samp = (P, n0) => { const pts = [];
@@ -545,8 +691,12 @@ function skirtGeo(B, pos, cnt, sk, posA, wA, wB) { // posA：外套的點；wA�
     if (i === 0 || i === 1) r += 0.45; // 腰帶比裙身凸一點
     R[i * NA + k] = r;
   } }
+  const push = y => tuck && y > tuck.cut ? tuck.tk * Math.max(0, Math.min(1, (tuck.ty - y) / 3)) : 0; // 上衣塞進裙子的那一截往內收了：腰帶也貼著收（不然從背後上面看，腰帶跟上衣中間有一圈黑縫）
+  if (tuck) for (let i = 0; i < NR; i++) { const pu = push(ys[i]); if (pu > 0) for (let k = 0; k < NA; k++) R[i * NA + k] = Math.min(R[i * NA + k], rAt(ys[i], k) - pu + 0.7); }
   for (let i = 2; i < NR; i++) for (let k = 0; k < NA; k++) { const up = R[(i - 1) * NA + k] - (i === 2 ? 0.45 : 0) - 0.08 * (ys[i - 1] - ys[i]); if (R[i * NA + k] < up) R[i * NA + k] = up; } // 腰帶下面不往內縮（上衣比較寬時從腰帶直直垂下）
   for (let it = 0; it < 3; it++) for (let i = 0; i < NR; i++) { const row = R.slice(i * NA, i * NA + NA); for (let k = 0; k < NA; k++) R[i * NA + k] = Math.max(row[k], (row[(k + NA - 1) % NA] + row[k] * 2 + row[(k + 1) % NA]) / 4); } // 左右抹平（不往內縮）
+  if (!NP && K.fold) { const nf = K.nf || 10, ph = [hh2(nf, 3) * 6.283, hh2(nf, 7) * 6.283, hh2(nf, 11) * 6.283], amp = new Float32Array(NA), st = sk.p === 'denim' ? 0.45 : 1; for (let k = 0; k < NA; k++) amp[k] = 0.7 + 0.6 * vn(k / NA * nf * 1.3, 4.5); /* 裙襬的波浪：從臀部往下越來越深，深淺、間距不太規則（牛仔布硬，波浪淺） */
+    for (let i = 2; i < NR; i++) { const below = yHip + 3 - ys[i]; if (below <= 0) continue; const A = Math.min(K.fold, below * Math.max(0.12, K.flare) * 0.4) * st * Math.min(1, below / 10); for (let k = 0; k < NA; k++) { const th = k / NA * 6.2832, tw = th + 0.09 * Math.sin(3 * th + ph[2]), w = (0.75 * Math.sin(nf * tw + ph[0]) + 0.25 * Math.sin((2 * nf + 1) * tw + ph[1])) * amp[k], j = i * NA + k; R[j] = Math.max(rAt(ys[i], k) + 0.9, R[j] + A * w); } } }
   if (NP) for (let i = 2; i < NR; i++) { const a = Math.min(1, (yT - 3 - ys[i]) / (yT - 3 - yH)) * 0.075; for (let k = 0; k < NA; k++) { const ph = (k % 4) / 4, z = ph < 0.5 ? 1 - ph * 4 : -1 + (ph - 0.5) * 4; R[i * NA + k] *= 1 + a * z * 0.5 + a * 0.5; } } // 百褶：一褶一褶的鋸齒
   const CL = new Uint8Array(NR * NA); // 在外套裡面的那幾圈
   if (rJ) for (let i = 0; i < NR; i++) { const y = ys[i], b0 = Math.floor((y - yb0) / DY); for (let k = 0; k < NA; k++) { const rI = rAt(y, k), j = i * NA + k; for (let bb = b0 - 1; bb <= b0 + 1; bb++) { if (bb < 0 || bb >= NB) continue; const v = rJ[bb * NA + k], jm = LK.jm != null ? LK.jm : 1.5; if (v > 0) CL[j] = 1; if (v > 0 && v > rI - 1) { const lim = Math.max(v - jm, Math.min(v - 0.45, rI + 0.4)); if (R[j] > lim) R[j] = lim; } } } } /* CL：這一圈這個方向有外套蓋著 → 照外套的權重動，不每格算 */
@@ -577,10 +727,11 @@ function skirtGeo(B, pos, cnt, sk, posA, wA, wB) { // posA：外套的點；wA�
     const top = Object.keys(acc).map(Number).sort((x, z) => acc[z] - acc[x]).slice(0, 4); let sum = 0; top.forEach(b => sum += acc[b]); for (let c = 0; c < 4; c++) { I[o4 + c] = c < top.length ? top[c] : 0; W[o4 + c] = c < top.length ? acc[top[c]] / sum : 0; } };
   const AI = new Uint16Array(NRT * (NA + 1) * 4), AW = new Float32Array(NRT * (NA + 1) * 4), AH = new Float32Array(NRT * (NA + 1)); let nAH = 0; // 外套下襬下面那一段：每格算的形狀再往「外套下襬怎麼動」拉（比例 AH），從下襬出來的地方不會穿過外套
   let perim = 0; { const i = 1; for (let k = 0; k < NA; k++) { const a = R[i * NA + k], b2 = R[i * NA + (k + 1) % NA]; perim += Math.hypot(a * ca[k] - b2 * ca[(k + 1) % NA], a * sa[k] - b2 * sa[(k + 1) % NA]); } }
+  const tTop = yT + 1, tLc = tTop - yH + 0.3; // 貼圖：u＝從正前方往左繞一圈 0→1，v＝從腰（上面 1）往下到裙襬（0）
   for (let i = 0; i < NRT; i++) { const ii = Math.max(0, Math.min(i - 1, NR - 1)), y = i === 0 ? ys[0] - 0.4 : i <= NR ? ys[i - 1] : yH + hemIn, sh = i <= NR ? 1 : 0.985;
-    for (let k = 0; k <= NA; k++) { const kk = k % NA, r = i === 0 ? Math.max(R[kk] - 2.5, rAt(ys[0], kk) - 0.8) : R[ii * NA + kk] * sh, v = i * (NA + 1) + k;
+    for (let k = 0; k <= NA; k++) { const kk = k % NA, r = i === 0 ? Math.max(R[kk] - 2.5, rAt(ys[0], kk) - push(ys[0]) - 0.8) : R[ii * NA + kk] * sh, v = i * (NA + 1) + k;
       p.set(r * ca[kk], y, cz + r * sa[kk]); const q = p.clone().applyMatrix4(bi); P2[v * 3] = q.x; P2[v * 3 + 1] = q.y; P2[v * 3 + 2] = q.z;
-      UVs[v * 2] = k / NA * perim / 20; UVs[v * 2 + 1] = (yT - y) / 20;
+      UVs[v * 2] = k / NA; UVs[v * 2 + 1] = 1 - (tTop - y) / tLc;
       const rq = Math.max(0, Math.min(1, (yC - y) / (LK.tr != null ? LK.tr : 8))), t = y >= yK ? Math.pow(Math.max(0, Math.min(1, (yC - y) / (yC - yK))), LK.tp || 0.45) * rq * rq * (3 - 2 * rq) * (yK > yH ? 1 : K.follow) : 1 - (1 - K.follow) * Math.min(1, (yK - y) / Math.max(1, yK - yH)), side = Math.max(0, Math.min(1, 0.5 + (r * ca[kk]) / ((LK.sd || 0.4) * Math.max(8, hip[kk])))), sm2 = side * side * (3 - 2 * side);
       const cw = y < yK + 5 && cL !== undefined ? Math.min(1, (yK + 5 - y) / 20) * Math.max(0, -sa[kk]) * (LK.cw != null ? LK.cw : 0.7) : 0; // 膝蓋以下的後片也跟小腿（跑步往後踢時把裙子往後頂）
       SI[v * 4] = VB; SW[v * 4] = 1; SI[v * 4 + 1] = SI[v * 4 + 2] = SI[v * 4 + 3] = 0; SW[v * 4 + 1] = SW[v * 4 + 2] = SW[v * 4 + 3] = 0; // 綁在虛擬骨頭上，形狀每格算
@@ -597,7 +748,7 @@ function skirtGeo(B, pos, cnt, sk, posA, wA, wB) { // posA：外套的點；wA�
   const idx = []; for (let i = 0; i < NRT - 1; i++) for (let k = 0; k < NA; k++) { const a = i * (NA + 1) + k, b2 = a + 1, c = a + NA + 1, d = c + 1; if (i === NR) idx.push(a, b2, c, b2, d, c); else idx.push(a, c, b2, b2, c, d); } // 法線朝外；最後一段是往內折的裙襬
   let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P2, 3)); g.setAttribute('uv', new THREE.BufferAttribute(UVs, 2)); g.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4)); g.setIndex(idx);
   if (NP) { g = g.toNonIndexed(); g.computeVertexNormals(); } else { g.computeVertexNormals(); g = g.toNonIndexed(); } // 百褶要有稜角
-  g.userData.dyn = { idx: Uint32Array.from(idx), U: NRT * (NA + 1), NA, DB, DN, DW, CP, legs, pleat: !!NP, o: 0, AH: nAH ? AH : null, AI, AW, cz };
+  g.userData.dyn = { idx: Uint32Array.from(idx), U: NRT * (NA + 1), NA, DB, DN, DW, CP, legs, pleat: !!NP, o: 0, AH: nAH ? AH : null, AI, AW, cz, tex: { P: perim, top: tTop, Lc: tLc, yH, NP } };
   return g;
 }
 /* 頭：A 的臉＋C 的頭皮頭髮（同樣的 UV 排版，直接逐像素合成） */
@@ -721,21 +872,21 @@ function hairOcc(A, C) {
   return O;
 }
 /* 影子乘到頭部貼圖（像素陣列，w×h，y 往下）上 */
-function shadePix(d, w, h, O) {
-  const sh = O.sh, Z = zones(), dk = OCC_K.dark;
+function shadePix(d, w, h, O, HC) { // HC：頭髮來源的 headStats。畫在貼圖上的頭髮少壓暗：瀏海底下畫的頭髮本來就暗，再壓一半會變成一條黑帶（從下面看瀏海時會露出來）
+  const sh = O.sh, Z = zones(), dk = OCC_K.dark, hs = HC ? HC.sc : null;
   for (let y = 0; y < h; y++) {
     const fy = (y + 0.5) / h * ON - 0.5, y0 = Math.max(0, Math.min(ON - 1, Math.floor(fy))), y1 = Math.min(ON - 1, y0 + 1), ty = Math.max(0, Math.min(1, fy - y0)), zr = Math.floor((y + 0.5) / h * 512) * 512;
     for (let x = 0; x < w; x++) {
-      if (Z[zr + Math.floor((x + 0.5) / w * 512)] === 2) continue; // 眼睛、牙齒
+      const zj = zr + Math.floor((x + 0.5) / w * 512), zz = Z[zj]; if (zz === 2) continue; // 眼睛、牙齒
       const fx = (x + 0.5) / w * ON - 0.5, x0 = Math.max(0, Math.min(ON - 1, Math.floor(fx))), x1 = Math.min(ON - 1, x0 + 1), tx = Math.max(0, Math.min(1, fx - x0));
       const s = (sh[y0 * ON + x0] * (1 - tx) + sh[y0 * ON + x1] * tx) * (1 - ty) + (sh[y1 * ON + x0] * (1 - tx) + sh[y1 * ON + x1] * tx) * ty; if (s < 0.01) continue;
-      const i = (y * w + x) * 4, k = s * dk; d[i] *= 1 - k * 0.82; d[i + 1] *= 1 - k; d[i + 2] *= 1 - k * 1.05; // 皮膚的影子偏紅（透光）
+      const hr = hs && (zz === 0 || zz === 3) ? hs[zj] / 250 : 0, i = (y * w + x) * 4, k = s * dk * (1 - 0.75 * hr); d[i] *= 1 - k * 0.82; d[i + 1] *= 1 - k; d[i + 2] *= 1 - k * 1.05; // 皮膚的影子偏紅（透光）
     }
   }
 }
 function shadeTex(tex, A, C) { // 合成好的頭部貼圖（canvas）直接改
   const cv = tex && tex.image; if (!cv || !cv.getContext) return tex;
-  const x = cv.getContext('2d', { willReadFrequently: true }), D = x.getImageData(0, 0, cv.width, cv.height); shadePix(D.data, cv.width, cv.height, hairOcc(A, C)); x.putImageData(D, 0, 0); tex.needsUpdate = true;
+  const x = cv.getContext('2d', { willReadFrequently: true }), D = x.getImageData(0, 0, cv.width, cv.height); shadePix(D.data, cv.width, cv.height, hairOcc(A, C), headStats(C)); x.putImageData(D, 0, 0); tex.needsUpdate = true;
   return tex;
 }
 /* 原本的真人模型（玩家沒自訂、路人、警察）：自己的頭髮影子直接畫進共用的頭部貼圖（I.img.head 保留原圖，換臉、換髮型時從原圖重算） */
@@ -743,7 +894,7 @@ const SHADED = LK.shaded = new Set();
 function ownShade(I) {
   const t = I.tex.head; if (!t || SHADED.has(I.name)) return; SHADED.add(I.name);
   const s = G.touch && G.touch.on ? 512 : I.img.head.naturalWidth, cv = canvasOf(s, s), x = cv.getContext('2d', { willReadFrequently: true });
-  x.drawImage(I.img.head, 0, 0, s, s); const D = x.getImageData(0, 0, s, s); shadePix(D.data, s, s, hairOcc(I, I)); x.putImageData(D, 0, 0);
+  x.drawImage(I.img.head, 0, 0, s, s); const D = x.getImageData(0, 0, s, s); shadePix(D.data, s, s, hairOcc(I, I), headStats(I)); x.putImageData(D, 0, 0);
   t.image = cv; t.needsUpdate = true;
 }
 let shadeT = 0;
@@ -858,7 +1009,8 @@ function buildGeo(B, A, C, opt) {
     const lp = [], la = over ? [] : null, lv = over ? [] : null, lpv = over ? [] : null, tc = over ? triCat(B) : null;
     for (const [s0, s1, tl] of low) for (let v = s0; v < s1; v++) { if (tl && v % 3 === s0 % 3) { const t = tl[(v - s0) / 3]; if (tc[t] >= 3 && (!legUV(B, t) || triTop(B, t))) { for (let q = v; q < v + 3; q++) { la.push(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]); lv.push(q); } v += 2; continue; } } lp.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); if (lpv) lpv.push(v); }
     const wb = [], wv = [], yT0 = (SKIRT[opt.sk.k] || SKIRT.mini).top; for (const [s0, s1] of low) for (let v = s0; v < s1; v++) { p.fromArray(pos, v * 3).applyMatrix4(B.bindM); if (Math.abs(p.y - yT0) < 4) { wb.push(p.x, p.y, p.z); wv.push(v); } }
-    const sg = skirtGeo(B, lp, lp.length / 3, opt.sk, la, lv ? { v: lv, pv: lpv, si, sw } : null, wv.length ? { b: wb, v: wv, n: wv.length, si, sw } : null), A2 = sg.attributes, n2 = A2.position.count, T = o + n2, cat = (X, Y, k) => { const r = new X.constructor(T * k); r.set(X.subarray(0, o * k)); r.set(Y, o * k); return r; };
+    const tkI = cutY && !LK.noTuck ? { cut: cutY, ty: yT0 + (LK.ty != null ? LK.ty : 2.5), tk: LK.tk != null ? LK.tk : 2.5 } : null;
+    const sg = skirtGeo(B, lp, lp.length / 3, opt.sk, la, lv ? { v: lv, pv: lpv, si, sw } : null, wv.length ? { b: wb, v: wv, n: wv.length, si, sw } : null, tkI), A2 = sg.attributes, n2 = A2.position.count, T = o + n2, cat = (X, Y, k) => { const r = new X.constructor(T * k); r.set(X.subarray(0, o * k)); r.set(Y, o * k); return r; };
     if (cutY && !LK.noTuck) { const tcB = triCat(B), ty = yT0 + (LK.ty != null ? LK.ty : 2.5), czS = sg.userData.dyn.cz || 0, tk = LK.tk != null ? LK.tk : 2.5; for (let n = 0; n < bBody.length; n++) { const t = bBody[n]; if (tcB[t] < 3 || !triTop(B, t)) continue; for (let k = 0; k < 3; k++) { const v = n * 3 + k; p.fromArray(pos, v * 3).applyMatrix4(B.bindM); const f = Math.min(1, (ty - p.y) / 3); if (f <= 0) continue; const dx = -p.x, dz = czS - p.z, l = Math.hypot(dx, dz) || 1, d = tk * f; q.set(p.x + dx / l * d, p.y, p.z + dz / l * d).applyMatrix4(B.bindInv); pos[v * 3] = q.x; pos[v * 3 + 1] = q.y; pos[v * 3 + 2] = q.z; } } } // 上衣塞進裙子的那一截往內收（裙子照原本的上衣量好了；背後下襬的大三角形不會從裙頭露出來）
     aP = cat(pos, A2.position.array, 3); aN = cat(nrm, A2.normal.array, 3); aU = cat(uv, A2.uv.array, 2); aI = cat(si, A2.skinIndex.array, 4); aW = cat(sw, A2.skinWeight.array, 4); geo.addGroup(o, n2, 7); geo.userData.dyn = Object.assign(sg.userData.dyn, { o }); sg.dispose();
   }
@@ -870,7 +1022,7 @@ function buildGeo(B, A, C, opt) {
 
 /* ---------- 組一個模型（同樣的組合會重複用） ---------- */
 LK.keyOf = rb => [rb.body, rb.face, rb.cut, rb.hair, rb.skin, rb.shirt, rb.pants].join('|') + (rb.shoe != null || rb.hat || rb.glass ? '|' + [rb.shoe, rb.hat, rb.hatC, rb.pom ? 1 : '', rb.glass].join('|') : '')
-  + (rb.legs || rb.sk || rb.tp || rb.bp || rb.tights != null ? '|' + JSON.stringify([rb.legs || 0, rb.sk || 0, rb.tp || 0, rb.bp || 0, rb.tights == null ? 0 : rb.tights, rb.tuck == null ? 0 : rb.tuck ? 1 : 2]) : ''); // 服飾店的衣服：腿、裙子、花樣、褲襪
+  + (rb.legs || rb.sk || rb.tp || rb.bp || rb.tights != null || rb.neck ? '|' + JSON.stringify([rb.legs || 0, rb.sk || 0, rb.tp || 0, rb.bp || 0, rb.tights == null ? 0 : rb.tights, rb.tuck == null ? 0 : rb.tuck ? 1 : 2, rb.neck || 0]) : ''); // 服飾店的衣服：腿、裙子、花樣、褲襪、領口
 const SKLEG = { Female_Adult_03: 1, Female_Adult_09: 1 }, SKOVER = { Business_Female_01: 1, Female_Adult_09: 1, Female_Adult_12: 1 }; // SKOVER：上衣是外套類，不塞進裙子
 LK.tuckOf = rb => rb.tuck != null ? !!rb.tuck : !SKOVER[rb.body];
 // 窄管黑褲＋平底鞋：穿裙子時把褲子換成光腿或褲襪
@@ -884,14 +1036,15 @@ LK.build = function (rb) {
   const hairC = nn(rb.hair), skinC = nn(rb.skin), HA = headStats(A), HB = headStats(B);
   const gain = skinC !== null ? rgb(skinC).map((t, k) => t / HB.skin.rgb[k]) : (A === B ? null : HA.skin.rgb.map((t, k) => t / HB.skin.rgb[k]));
   const made = [], P0 = LK.prof, tk = (k, t) => { const n = performance.now(); P0[k] = Math.round(n - t); return n; }; let tt = tk('stats', t0); const mk = t => { if (t && t.isCanvasTexture) made.push(t); return t; };
-  const tBody = mk(bodyTex(B, gain, nn(rb.shirt), nn(rb.pants), false, nn(rb.shoe), { tp: rb.tp || null, bp: Lg ? null : rb.bp || null, tights: Lg ? null : nn(rb.tights), bare: !Lg && !!sk, skc: sk ? sk.c : null })); tt = tk('body', tt);
+  const tBody = mk(bodyTex(B, gain, nn(rb.shirt), nn(rb.pants), false, nn(rb.shoe), { tp: rb.tp || null, bp: Lg ? null : rb.bp || null, tights: Lg ? null : nn(rb.tights), bare: !Lg && !!sk, skc: sk ? sk.c : null, neck: rb.neck || null })); tt = tk('body', tt);
   let tLegs = null; if (Lg) { const HL = headStats(Lg), tgt = skinC !== null ? rgb(skinC) : HA.skin.rgb; tLegs = mk(bodyTex(Lg, tgt.map((t, k) => t / HL.skin.rgb[k]), null, nn(rb.pants), false, nn(rb.shoe), { bp: rb.bp || null, tights: nn(rb.tights), bare: !!sk, skc: sk ? sk.c : null })); } // 別人的腿：膚色跟臉一樣
-  const tSkirt = sk ? mk(skirtTex(sk)) : null; tt = tk('dress', tt); let tFace = faceTex(A, C, hairC, skinC); if (tFace && tFace.isCanvasTexture) shadeTex(tFace, A, C); mk(tFace); tt = tk('face', tt); // 頭髮落在額頭上的影子（沒換色時用的是原本的貼圖，已經畫好了）
+  let tFace = faceTex(A, C, hairC, skinC); if (tFace && tFace.isCanvasTexture) shadeTex(tFace, A, C); mk(tFace); tt = tk('face', tt); // 頭髮落在額頭上的影子（沒換色時用的是原本的貼圖，已經畫好了）
   const tHairH = C.cls.indexOf(3) >= 0 ? mk(hairTex(C, 'head', hairC)) : tFace, tHairO = C.img.op ? mk(hairTex(C, 'op', hairC)) : null; tt = tk('hair', tt);
   const lam = (map, op) => op ? PP().hairMat(map) : new THREE.MeshLambertMaterial({ map }); // 半透明頭髮、睫毛：people.js 的頭髮材質（髮尾柔邊、髮絲高光）
   const tBib = A !== B ? mk(gainTex(B, gain || [1, 1, 1])) : tFace; // 跟身體的皮膚同一個增益，坦克背心、V 領露出來的地方才不會一塊一塊
-  const mats = [lam(tBody), lam(tFace), lam(tHairH), lam(tHairO || tHairH, true), lam(A.tex.op || tFace, true), lam(tBib), lam(tLegs || tBody), tSkirt ? new THREE.MeshLambertMaterial({ map: tSkirt, side: THREE.DoubleSide }) : lam(tBody)];
+  const mats = [lam(tBody), lam(tFace), lam(tHairH), lam(tHairO || tHairH, true), lam(A.tex.op || tFace, true), lam(tBib), lam(tLegs || tBody), lam(tBody)];
   tt = tk('bib', tt); const geo = buildGeo(B, A, C, { Lg, sk, cutY: sk && LK.tuckOf(rb) ? SKIRT[sk.k].top - 1.5 : 0 }); tt = tk('geo', tt);
+  if (sk && geo.userData.dyn && geo.userData.dyn.tex) { const dressy = rb.shirt != null && rb.shirt === sk.c && (rb.tp ? rb.tp.p : null) === (sk.p || null), st = skirtTex(sk, geo.userData.dyn.tex, dressy); mk(st.map); mk(st.nmap); mats[7] = new THREE.MeshLambertMaterial({ map: st.map, normalMap: st.nmap, side: THREE.DoubleSide }); tt = tk('dress', tt); } // 裙子的布：照做好的裙子量（腰圍、長度）整圈畫；上下同色同花樣當成洋裝（腰上沒有腰帶）
   const fbx = THREE.SkeletonUtils.clone(B.av.fbx); let sm = null; fbx.traverse(o => { if (o.isSkinnedMesh) sm = o; });
   sm.geometry = geo; sm.material = mats; sm.frustumCulled = false; sm.castShadow = true;
   if (sk) skirtRig(B, fbx, sm, geo); // 裙子：每格照腿算形狀

@@ -70,7 +70,7 @@ function mannequinGeo() { // 模特兒：車床旋轉的身體（橢圓斷面）
   });
 }
 function mqSkirt(k) { // 模特兒穿的裙子（車床旋轉，前後扁一點）
-  const H = { mini: [0.205, 0.76], pleat: [0.235, 0.68], pencil: [0.172, 0.6], midi: [0.275, 0.46], maxi: [0.265, 0.2] }[k] || [0.205, 0.76];
+  const H = { mini: [0.205, 0.76], micro: [0.2, 0.82], micropl: [0.225, 0.83], pleat: [0.235, 0.68], pencil: [0.172, 0.6], midi: [0.275, 0.46], maxi: [0.265, 0.2] }[k] || [0.205, 0.76];
   return tpl('mqsk_' + k, () => { const g = new THREE.LatheGeometry([[H[0], H[1]], [0.18, 0.97], [0.146, 1.09], [0.13, 1.1]].map(p => new THREE.Vector2(p[0], p[1])), 26); g.scale(1, 1, 0.72); return g; });
 }
 const LONGSL = { Female_Adult_09: 1, Female_Adult_12: 1, Business_Female_01: 1, Male_Adult_03: 1, Business_Male_01: 1, Male_Adult_06: 1, Male_Adult_12: 1, Delivery_Male_01: 1 }; // 長袖的款式（模特兒手臂也是布）
@@ -281,6 +281,8 @@ const TPLS = [], TV = {}, VAR = BQ.VAR = {};
 const O = (id, g, tags, price, vs, fn) => { const t = { id, g, tags, price, vs, n: vs.length }; TPLS.push(t); TV[id] = t; vs.forEach((v, i) => { const [name, rb] = fn(v), vid = id + ':' + i; for (const k in rb) if (rb[k] === undefined) delete rb[k]; VAR[vid] = { k: 'o', v: vid, t: id, g, tags, name, price, rb }; }); };
 // ---- 女生：洋裝 ----
 O('fcd', 'f', ['dress'], 690, ['red', 'black', 'white', 'pink', 'navy', 'yellow', 'mint'], c => [nm(c) + '細肩洋裝', { body: FA3, shirt: cv(c), sk: SK('mini', c) }]);
+O('fld', 'f', ['dress', 'street'], 790, ['black', 'red', 'wine', 'white', 'navy', 'pink'], c => [nm(c) + '低胸超短洋裝', { body: FA3, shirt: cv(c), neck: 'sw', sk: SK('micro', c) }]);
+O('flx', 'f', ['dress'], 990, ['black', 'wine', 'red', 'navy'], c => [nm(c) + '低胸長洋裝', { body: FA3, shirt: cv(c), neck: 'sw', sk: SK('maxi', c) }]);
 O('fcm', 'f', ['dress'], 890, ['wine', 'black', 'navy', 'mint', 'lav'], c => [nm(c) + '細肩長洋裝', { body: FA3, shirt: cv(c), sk: SK('maxi', c) }]);
 O('ffl', 'f', ['dress'], 990, [['cream', 'rose', 'yellow', 'midi', '米白'], ['navy', 'white', 'yellow', 'maxi', '藏青'], ['pink', 'white', 'yellow', 'mini', '粉紅'], ['black', 'rose', 'yellow', 'midi', '黑底'], ['yellow', 'white', 'orange', 'maxi', '黃色']],
   ([c, c2, c3, k, n]) => [n + '碎花' + (k === 'maxi' ? '長洋裝' : k === 'mini' ? '短洋裝' : '洋裝'), { body: FA3, shirt: cv(c), tp: PT('floral', c2, c3), sk: SK(k, c, 'floral', c2, c3) }]);
@@ -292,6 +294,9 @@ O('flp', 'f', ['dress', 'street'], 1090, [['gold', '金色'], ['grey', '灰色']
 O('fsc', 'f', ['skirt'], 890, [['navy', 'dgreen', 'yellow', '藍綠'], ['red', 'black', 'white', '紅黑'], ['grey', 'navy', 'white', '灰藍'], ['camel', 'brown', 'cream', '駝色'], ['dgreen', 'navy', 'red', '墨綠']],
   ([c, c2, c3, n]) => ['白襯衫＋' + n + '格紋百褶裙', { body: FA1, shirt: C.white, sk: SK('pleat', c, 'plaid', c2, c3) }]);
 O('fcdm', 'f', ['skirt', 'street'], 690, ['white', 'black', 'pink', 'yellow', 'red'], c => [nm(c) + '背心＋牛仔短裙', { body: FA3, shirt: cv(c), sk: SK('mini', 'denim', 'denim') }]);
+O('flmc', 'f', ['skirt', 'street'], 790, [['black', SK('micro', 'denim', 'denim'), '牛仔鬚邊超短裙'], ['red', SK('micro', 'black'), '黑色超短裙'], ['white', SK('micropl', 'black'), '黑色超短百褶裙'], ['pink', SK('micropl', 'white'), '白色超短百褶裙']], ([c, s, n]) => [nm(c) + '低胸背心＋' + n, { body: FA3, shirt: cv(c), neck: 'sw', sk: s }]);
+O('fvkm', 'f', ['skirt', 'knit', 'street'], 1190, [['black', SK('micropl', 'red', 'plaid', 'black', 'white'), '紅黑格紋超短百褶裙'], ['cream', SK('micro', 'camel'), '駝色超短裙'], ['wine', SK('micro', 'black'), '黑色超短裙'], ['grey', SK('micropl', 'navy', 'plaid', 'dgreen', 'yellow'), '藍綠格紋超短百褶裙']], ([c, s, n]) => [nm(c) + '深V針織背心＋' + n, { body: FA3, shirt: cv(c), tp: PT('knit'), neck: 'v', sk: s }]);
+O('fsvm', 'f', ['skirt', 'street', 'office'], 990, [['white', 'black'], ['black', 'wine'], ['sky', 'navy']], ([c, b]) => [nm(c) + '深V襯衫＋' + nm(b) + '超短裙', { body: FA1, shirt: cv(c), neck: 'v', sk: SK('micro', b) }]);
 O('fcp', 'f', ['skirt'], 690, ['white', 'pink', 'lav', 'sky'], c => [nm(c) + '背心＋黑色百褶裙', { body: FA3, shirt: cv(c), sk: SK('pleat', 'black') }]);
 O('fos', 'f', ['skirt', 'office'], 890, [['white', 'black'], ['sky', 'navy'], ['pink', 'grey'], ['cream', 'khaki'], ['white', 'navy', 'pin']],
   ([c, c2, p]) => [(p ? '細條紋' : nm(c)) + '襯衫＋' + nm(c2) + '窄裙', { body: FA1, shirt: cv(c), tp: p ? PT('pin', c2) : undefined, sk: SK('pencil', c2) }]);
@@ -362,9 +367,13 @@ const TOP = (...a) => S('t', ...a), BOT = (...a) => S('u', ...a);
 // ---- 女生上衣 ----
 TOP('ftk', 'f', ['casual', 'street', 'sport', 'dress', 'skirt'], 290, [null, 'white', 'black', 'red', 'pink', 'mint', 'yellow', 'sky', 'lav', 'navy'], c => [c ? nm(c) + '細肩背心' : '紫色綁帶背心', { body: FA3, shirt: cv(c) }]);
 TOP('ftkp', 'f', ['casual', 'street', 'dress', 'skirt'], 390, [['white', 'stripe', 'navy', null, '藍白條紋'], ['cream', 'floral', 'rose', 'yellow', '碎花'], ['navy', 'dot', 'white', null, '點點'], ['gold', 'leopard', 'black', 'brown', '豹紋']], ([c, p, c2, c3, n]) => [n + '細肩背心', { body: FA3, shirt: cv(c), tp: PT(p, c2, c3) }]);
+TOP('ftkl', 'f', ['casual', 'street', 'dress', 'skirt'], 390, ['black', 'red', 'white', 'wine', 'pink', 'navy', 'gold'], c => [nm(c) + '低胸細肩背心', { body: FA3, shirt: cv(c), neck: 'sw' }]);
+TOP('ftku', 'f', ['casual', 'street', 'sport'], 350, ['white', 'black', 'grey', 'mint', 'lav'], c => [nm(c) + '低圓領背心', { body: FA3, shirt: cv(c), neck: 'u' }]);
 TOP('fsh', 'f', ['office', 'shirt', 'casual', 'skirt'], 490, [null, 'white', 'sky', 'lblue', 'khaki', 'black', 'lav'], c => [c ? nm(c) + '襯衫' : '粉紅短袖襯衫', { body: FA1, shirt: cv(c) }]);
 TOP('fshp', 'f', ['office', 'shirt', 'casual', 'skirt', 'street'], 590, [['sky', 'pin', 'navy', '細條紋'], ['white', 'check', 'red', '紅格子'], ['cream', 'floral', 'rose', '碎花'], ['navy', 'dot', 'white', '點點']], ([c, p, c2, n]) => [n + '襯衫', { body: FA1, shirt: cv(c), tp: PT(p, c2, 'yellow') }]);
+TOP('fshv', 'f', ['shirt', 'street', 'skirt'], 590, ['white', 'black', 'wine', 'sky', 'pink'], c => [nm(c) + '深V襯衫', { body: FA1, shirt: cv(c), neck: 'v' }]);
 TOP('fkn', 'f', ['knit', 'office', 'skirt', 'casual'], 790, [null, 'cream', 'grey', 'pink', 'navy', 'beige', 'lav'], c => [c ? nm(c) + '針織開襟衫' : '咖啡色針織開襟衫', c ? { body: FA9, shirt: cv(c), tp: PT('knit') } : { body: FA9 }]);
+TOP('fknv', 'f', ['knit', 'skirt', 'street'], 890, ['black', 'cream', 'wine', 'grey', 'pink'], c => [nm(c) + '深V針織背心', { body: FA3, shirt: cv(c), tp: PT('knit'), neck: 'v' }]);
 TOP('fho', 'f', ['street', 'sport', 'casual'], 690, [null, 'grey', 'pink', 'lav', 'mint', 'white', 'navy', 'red'], c => [c ? nm(c) + '帽T' : '黑色螢光綠帽T', { body: FA12, shirt: cv(c) }]);
 TOP('fhoc', 'f', ['street'], 790, [['olive', 'khaki', 'brown', '綠'], ['grey', 'dgrey', 'white', '灰']], ([c, c2, c3, n]) => [n + '迷彩帽T', { body: FA12, shirt: cv(c), tp: PT('camo', c2, c3) }]);
 TOP('fbz', 'f', ['suit', 'office'], 1690, [null, 'grey', 'navy', 'ivory', 'wine', 'khaki'], c => [c ? nm(c) + '西裝外套' : '黑色西裝外套', { body: FB, shirt: cv(c) }]);
@@ -378,9 +387,14 @@ BOT('ftp', 'f', ['sport', 'street'], 690, ['navy', 'black', 'red', 'grey', 'pink
 // ---- 女生裙子 ----
 BOT('fmn', 'f', ['skirt', 'street', 'dress'], 490, ['black', 'white', 'red', 'pink', 'navy', 'camel'], c => [nm(c) + '短裙', { sk: SK('mini', c) }]);
 BOT('fmnp', 'f', ['skirt', 'street'], 590, [['denim', 'denim', null, null, '牛仔短裙'], ['gold', 'leopard', 'black', 'brown', '豹紋短裙'], ['olive', 'camo', 'khaki', 'brown', '迷彩短裙']], ([c, p, c2, c3, n]) => [n, { sk: SK('mini', c, p, c2, c3) }]);
+BOT('fmc', 'f', ['skirt', 'street', 'dress'], 490, ['black', 'white', 'red', 'pink', 'camel', 'wine'], c => [nm(c) + '超短裙', { sk: SK('micro', c) }]);
+BOT('fmcp', 'f', ['skirt', 'street'], 590, [['denim', 'denim', null, null, '牛仔鬚邊超短裙'], ['gold', 'leopard', 'black', 'brown', '豹紋超短裙'], ['red', 'plaid', 'black', 'white', '紅黑格紋超短裙']], ([c, p, c2, c3, n]) => [n, { sk: SK('micro', c, p, c2, c3) }]);
+BOT('fmct', 'f', ['skirt', 'street'], 690, [['black', 'black', '黑色'], ['wine', 'black', '酒紅'], ['grey', 'black', '灰色']], ([c, t, n]) => [n + '超短裙＋黑褲襪', { sk: SK('micro', c), tights: cv(t) }]);
 BOT('fpl', 'f', ['skirt', 'street', 'sport'], 690, ['black', 'grey', 'navy', 'white'], c => [nm(c) + '百褶裙', { sk: SK('pleat', c) }]);
 BOT('fplp', 'f', ['skirt', 'street'], 790, [['navy', 'dgreen', 'yellow', '藍綠'], ['red', 'black', 'white', '紅黑'], ['camel', 'brown', 'cream', '駝色']], ([c, c2, c3, n]) => [n + '格紋百褶裙', { sk: SK('pleat', c, 'plaid', c2, c3) }]);
 BOT('fplt', 'f', ['skirt', 'street'], 890, [['black', '黑百褶裙'], ['grey', '灰百褶裙']], ([c, n]) => [n + '＋黑褲襪', { sk: SK('pleat', c), tights: C.black }]);
+BOT('fmpl', 'f', ['skirt', 'street', 'sport'], 590, ['black', 'white', 'pink', 'navy', 'grey'], c => [nm(c) + '超短百褶裙', { sk: SK('micropl', c) }]);
+BOT('fmplp', 'f', ['skirt', 'street'], 690, [['navy', 'dgreen', 'yellow', '藍綠'], ['red', 'black', 'white', '紅黑'], ['grey', 'navy', 'white', '灰藍']], ([c, c2, c3, n]) => [n + '格紋超短百褶裙', { sk: SK('micropl', c, 'plaid', c2, c3) }]);
 BOT('fpc', 'f', ['skirt', 'office', 'suit'], 690, ['black', 'grey', 'navy', 'khaki', 'wine'], c => [nm(c) + '窄裙', { sk: SK('pencil', c) }]);
 BOT('fpct', 'f', ['office', 'suit'], 790, [['black', 'black'], ['grey', 'black'], ['navy', 'dgrey']], ([c, t]) => [nm(c) + '窄裙＋褲襪', { sk: SK('pencil', c), tights: cv(t) }]);
 BOT('fmd', 'f', ['skirt', 'dress', 'knit'], 790, ['khaki', 'navy', 'rose', 'cream', 'black'], c => [nm(c) + '傘裙', { sk: SK('midi', c) }]);
@@ -454,16 +468,16 @@ function baseRb() { // 現在穿的（沒有自訂過就照角色原本的）
 }
 const ward = () => { const p = P0(), c = charOf(), w = (p.look && p.look.ward) || []; return new Set(w.concat(c ? ['b:' + c.av] : [])); }; // 衣櫃：買過的東西
 /* 一件商品 → 套到外觀上（試穿、穿上都用） */
-const GK = ['legs', 'sk', 'tp', 'bp', 'tights', 'tuck', 'oid']; // 整套衣服的欄位（換一套時先清掉）
+const GK = ['legs', 'sk', 'tp', 'bp', 'tights', 'tuck', 'oid', 'neck']; // 整套衣服的欄位（換一套時先清掉）
 /* 上半身、下半身各是什麼（比對用）：上衣＝身體模型＋顏色＋花樣；下半身＝裙子（＋褲襪）或是腿的模型＋顏色＋花樣 */
 const n0 = x => x == null ? null : x, cl = o => JSON.parse(JSON.stringify(o));
 const ptN = t => t ? [t.p, n0(t.c2), n0(t.c3)] : null, skN = k => k ? [k.k, n0(k.c), k.p || null, n0(k.c2), n0(k.c3)] : null;
-const topOf = rb => JSON.stringify([rb.body, n0(rb.shirt), ptN(rb.tp)]);
+const topOf = rb => JSON.stringify([rb.body, n0(rb.shirt), ptN(rb.tp), rb.neck || null]); // 領口（低胸、深V）也算上衣的一部分
 const botOf = rb => JSON.stringify(rb.sk ? ['sk', skN(rb.sk), n0(rb.tights)] : ['lg', rb.legs || rb.body, n0(rb.pants), ptN(rb.bp), n0(rb.tights)]);
 BQ.topOf = topOf; BQ.botOf = botOf;
 function setTop(rb, src) { // 只換上衣：下半身照舊（原本的褲子是身體模型自己的腿 → 先記成「別人的腿」，換了身體也還在）
   if (!rb.sk && !rb.legs) rb.legs = rb.body;
-  rb.body = src.body; rb.shirt = n0(src.shirt); if (src.tp) rb.tp = cl(src.tp); else delete rb.tp;
+  rb.body = src.body; rb.shirt = n0(src.shirt); if (src.tp) rb.tp = cl(src.tp); else delete rb.tp; if (src.neck) rb.neck = src.neck; else delete rb.neck;
   delete rb.tuck; delete rb.oid; if (rb.legs === rb.body) delete rb.legs;
 }
 function setBot(rb, src) { // 只換褲子／裙子：上衣照舊
