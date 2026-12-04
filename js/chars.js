@@ -97,6 +97,7 @@ T.showPause = function () {
   $('go').style.display = ''; $('go').textContent = '點擊畫面繼續';
   T.menu.innerHTML = '';
   const sv = el('button', '', '儲存遊戲<small>存到存檔 ' + (G.slot || '-') + '（每 20 秒也會自動存）</small>'); sv.onclick = e => { e.stopPropagation(); const ok = G.save(); sv.innerHTML = ok ? '已儲存 ✔<small>' + G.life.dateStr() + ' ' + G.life.hhmm() + '・' + esc(G.world.areaName(G.player.x, G.player.z)) + '</small>' : '存檔失敗（瀏覽器不允許儲存）'; }; T.menu.appendChild(sv);
+  if (G.setQuality) { const qb = el('button', '', ''), qtx = () => { const q = G.quality, s = G.renderer.getDrawingBufferSize(new THREE.Vector2()); qb.innerHTML = '畫質：' + G.QN[q] + '<small>' + ['最省電、最不卡（解析度較低、沒有陰影）', '原本的設定（卡的時候會自動降低）', '畫面更清楚、陰影一直開著', '最清楚（超取樣、精細陰影），比較吃效能'][q] + '・畫面 ' + s.x + '×' + s.y + '・點一下換</small>'; }; qtx(); qb.onclick = e => { e.stopPropagation(); G.setQuality((G.quality + 1) % 4); qtx(); }; T.menu.appendChild(qb); } /* 畫質：省電 → 標準 → 高 → 最高 */
   const bt = el('button', '', '回到標題畫面<small>會先自動存檔</small>'); bt.onclick = e => { e.stopPropagation(); G.save(); location.reload(); }; T.menu.appendChild(bt);
 };
 

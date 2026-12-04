@@ -1,5 +1,6 @@
 'use strict';
 THREE.ColorManagement.legacyMode = false; // 色碼視為 sRGB，內部以線性空間運算
+try { const q = +localStorage.getItem('zn_quality'); if (q >= 2) THREE.Texture.DEFAULT_ANISOTROPY = q >= 3 ? 8 : 4; } catch (e) { /* 讀不到設定就用預設 */ } /* 畫質高、最高：地面、牆面斜著看也清楚（main.js 的 G.setQuality） */
 /* 桃園風雲：中壢之夜 — 核心工具（全域狀態、數學、幾何合批、輸入、音效） */
 
 const G = {

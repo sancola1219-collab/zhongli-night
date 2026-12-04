@@ -885,16 +885,32 @@ function frame(now) {
   if (G.fpv) G.fpv.render(renderer, camera);
   Input.endFrame();
 }
-/* 畫面持續低於約 30fps 時：先關陰影，再降解析度 */
+/* 畫質（暫停選單）：0 省電、1 標準（原本的設定）、2 高、3 最高。調的是解析度倍數、陰影、貼圖斜看的清晰度；選了高、最高就不會被自動降回去。記在 localStorage */
+const QN = G.QN = ['省電', '標準', '高', '最高'];
+G.quality = (() => { try { const q = localStorage.getItem('zn_quality'); return q === null ? 1 : U.clamp(q | 0, 0, 3); } catch (e) { return 1; } })();
+function qualityPR(q) { const d = window.devicePixelRatio || 1; return G.touch && G.touch.on ? [0.75, 1, Math.min(d, 1.5), Math.min(d, 2.25)][q] : [Math.min(d, 1) * 0.8, Math.min(d, 1.5), U.clamp(d, 1.5, 2), U.clamp(d * 1.5, 2, 3)][q]; } /* 電腦：高＝至少 1.5 倍、最高＝螢幕的 1.5 倍（超取樣，邊緣更細）；手機：標準 1 倍、高 1.5、最高 2.25 */
+G.setQuality = function (q, quiet) {
+  q = U.clamp(q | 0, 0, 3); G.quality = q; try { localStorage.setItem('zn_quality', String(q)); } catch (e) { /* 不能存就算了 */ }
+  const tc = G.touch && G.touch.on; G.prLow = false; renderer.setPixelRatio(qualityPR(q)); resize(); G.qT = 0; G.avgDt = 0.02; G.qWarn = false;
+  sun.castShadow = q === 0 ? false : q === 1 ? !tc : true; G.userShadow = q >= 2 ? true : q === 0 || tc ? false : undefined; /* 標準：跟原本一樣（電腦開、手機關，卡的時候自動關） */
+  const ms = q >= 3 ? 4096 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } /* 最高：陰影貼圖 4096，影子邊緣更細 */
+  const an = q >= 3 ? 8 : q === 2 ? 4 : 1; THREE.Texture.DEFAULT_ANISOTROPY = an;
+  const seen = new Set(); scene.traverse(o => { const ms2 = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null; if (!ms2) return; for (const m of ms2) for (const k of ['map', 'normalMap', 'emissiveMap', 'bumpMap', 'alphaMap', 'roughnessMap']) { const t = m[k]; if (!t || seen.has(t) || t.isRenderTargetTexture || !t.image) continue; seen.add(t); if (t.userData.an0 === undefined) t.userData.an0 = t.anisotropy; const w = Math.max(t.userData.an0, an); if (t.anisotropy !== w) { t.anisotropy = w; t.needsUpdate = true; } } }); /* 已經做好的貼圖也換（原本就設高的不降） */
+  if (!quiet) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); UI.sub('畫質：' + QN[q] + '（畫面 ' + s.x + '×' + s.y + '、陰影' + (sun.castShadow ? (q >= 3 ? '精細' : '開') : '關') + '）', 3); }
+};
+/* 畫面持續低於約 30fps 時：先關陰影，再降解析度（只有標準以下；高、最高是玩家自己選的，只提醒一次） */
 function autoQuality(dt) {
   G.avgDt = U.lerp(G.avgDt || 0.016, dt, 0.04);
   G.qT = (G.qT || 0) + dt;
   if (G.qT < 6 || G.avgDt < 0.034) return;
+  if (G.quality >= 2) { G.qT = 0; G.avgDt = 0.02; if (!G.qWarn) { G.qWarn = true; UI.sub('畫面有點卡：可以在暫停選單把畫質調低。', 5); } return; }
   if (sun.castShadow && !G.userShadow) { sun.castShadow = false; G.qT = 0; G.avgDt = 0.02; UI.sub('畫面有點卡，已自動關閉陰影（按 O 可以再打開）。', 5); }
-  else if (renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); resize(); G.qT = 0; G.avgDt = 0.02; UI.sub('已自動降低解析度以維持流暢。', 4); }
+  else if (renderer.getPixelRatio() > 1) { G.prLow = true; renderer.setPixelRatio(1); resize(); G.qT = 0; G.avgDt = 0.02; UI.sub('已自動降低解析度以維持流暢。', 4); }
 }
+G.autoQuality = autoQuality; /* 測試用 */
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
+  const pr = G.prLow ? Math.min(1, qualityPR(G.quality)) : qualityPR(G.quality); if (Math.abs(renderer.getPixelRatio() - pr) > 0.01) renderer.setPixelRatio(pr); /* 視窗移到另一個螢幕（縮放比例不同）也照畫質重新算 */
   renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
 }
 function lock() { if (G.touch && G.touch.on) return; try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 沒有滑鼠鎖定也能玩（方向鍵轉視角） */ } }
@@ -915,7 +931,7 @@ G.pause = pause; G.resume = resume; G.lock = lock;
 function init() {
   canvas = document.getElementById('c');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(G.touch && G.touch.on ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); // 手機：解析度 1 倍（高解析螢幕畫 3 倍太吃力）
+  renderer.setPixelRatio(qualityPR(G.quality)); // 畫質（暫停選單）：標準＝手機 1 倍（高解析螢幕畫 3 倍太吃力）、電腦最多 1.5 倍
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, 1, 0.4, G.touch && G.touch.on ? 760 : 900); // 手機也要比天空球（720）遠，不然天空會被切出黑洞
   GX.init(renderer, scene, camera); sun = GX.sun;
@@ -941,6 +957,7 @@ function init() {
   });
   updateSky(0); syncPlayer(0); updateCamera(0.016);
   if (G.touch && G.touch.on) { G.touch.init(); sun.castShadow = false; G.userShadow = false; } // 手機：預設不開陰影
+  G.setQuality(G.quality, true); /* 存下來的畫質（標準就是上面原本的設定） */
   if (G.title) G.title.init();
   requestAnimationFrame(frame);
 }
