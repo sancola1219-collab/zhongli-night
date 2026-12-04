@@ -552,7 +552,7 @@ BQ.on = false; BQ.tab = 'b'; BQ.zoom = 0;
 BQ.open = function (room) {
   if (!G.ent.isOpen('clothes')) { UI.sub(room.name + '已經打烊了（11:00～22:00）。', 2.5); return; }
   if (BQ.on) return; css(); let el = $('bqsel'); if (!el) { el = document.createElement('div'); el.id = 'bqsel'; el.className = 'ui'; document.body.appendChild(el); el.addEventListener('keydown', e => e.stopPropagation()); }
-  const p = P0(), K = KIND[BQ.kindOf(room)]; BQ.on = true; BQ.room = room; BQ.worn = baseRb(); BQ.try = Object.assign({}, BQ.worn); BQ.sel = null; BQ.tab = 'b';
+  const p = P0(), K = KIND[BQ.kindOf(room)]; BQ.on = true; BQ.room = room; BQ.worn = baseRb(); BQ.try = Object.assign({}, BQ.worn); BQ.sel = null; BQ.loading = false; BQ.tab = 'b';
   BQ.msg = BQ.forG(room) ? K.hi : '店員：我們是' + K.label + '，' + (genderOf() === 'f' ? '女生' : '男生') + '的衣服要到別家喔（帽子、眼鏡、鞋子可以看看）。';
   BQ.fp = G.fpv && G.fpv.on; if (BQ.fp) G.fpv.on = false; // 試穿時看第三人稱
   const s = room.bq; if (s) { p.x = s.spot[0]; p.z = s.spot[1]; p.yaw = s.face; } p.speed = 0; p.vy = 0;
@@ -567,7 +567,7 @@ BQ.close = function () {
   if (BQ.fp && G.fpv) G.fpv.on = true; G.busy = !!(UI.D || UI.M || UI.T); p.speed = 0;
   UI.sub('（點一下畫面就能繼續走動）', 2);
 };
-function tryOn(it) { BQ.sel = it; BQ.try = wear(BQ.try, it); putOn(BQ.try); BQ.msg = '試穿中：' + it.name + '…'; BQ.render(); }
+function tryOn(it) { BQ.sel = it; BQ.try = wear(BQ.try, it); putOn(BQ.try); BQ.msg = '試穿中：' + it.name + '…'; BQ.loading = true; BQ.render(); }
 /* 這件上衣／下半身是不是已經有了：角色原本的、衣櫃裡買過的單件、整套裡的那一件都算 */
 function owns(w, k, sig) {
   const f = k === 't' ? topOf : botOf, c = charOf(); if (c && f({ body: c.av }) === sig) return true;
@@ -625,7 +625,8 @@ BQ.cam = function (camera, dt) {
   const p = P0(), s = BQ.room.bq; G.busy = true; p.speed = 0;
   if (s) { p.x = s.spot[0]; p.z = s.spot[1]; p.yaw = s.face; }
   if (Input.hit('Escape')) { BQ.close(); return false; }
-  if (BQ.msg && /試穿中/.test(BQ.msg) && p.h && p.h.sk && p.h.avFix === p.h.sk.av.name && p.h.avFix.indexOf('LK:') === 0) { BQ.msg = '試穿中：' + (BQ.sel ? BQ.sel.name : '') + '（' + (BQ.sel && (BQ.sel.price === 0 || ward().has(idOf(BQ.sel))) ? '衣櫃裡有，可以直接穿上' : '$' + (BQ.sel ? BQ.sel.price : 0)) + '）'; BQ.render(); }
+  if (BQ.loading && p.h && p.h.sk && p.h.avFix === p.h.sk.av.name && (p.h.avFix === 'LK:' + LK().keyOf(BQ.try) || p.h.avFix.indexOf('LK:') !== 0 && !LK().keyOf(BQ.try).indexOf(p.h.avFix))) { /* 試穿的衣服換好了：只換一次提示文字（不要整個面板重畫——每格重畫的話，滑鼠按下和放開落在不同的按鈕上，電腦上怎麼點都沒反應） */
+    BQ.loading = false; BQ.msg = '試穿中：' + (BQ.sel ? BQ.sel.name : '') + '（' + (BQ.sel && (BQ.sel.price === 0 || ward().has(idOf(BQ.sel))) ? '衣櫃裡有，可以直接穿上' : '$' + (BQ.sel ? BQ.sel.price : 0)) + '）'; const me = document.querySelector('#bqsel .bq-msg'); if (me) me.textContent = BQ.msg; else BQ.render(); }
   BQ.zf += ((BQ.zoom ? 1 : 0) - BQ.zf) * Math.min(1, dt * 5); const z = BQ.zf;
   const land = window.innerWidth > window.innerHeight * 1.1, hy = p.h && p.h.sk ? p.h.sk.av.headY : 1.5;
   const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), rx = fz, rz = -fx, dist = U.lerp(2.3, 1.05, z), off = land ? U.lerp(0.62, 0.32, z) : 0;

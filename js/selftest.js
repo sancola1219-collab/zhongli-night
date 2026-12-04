@@ -591,6 +591,14 @@ window.SelfTest = function () {
       G.boutique.close(); const closed = !G.boutique.on && !G.busy; G.slot = slot;
       ok('服飾店：走進去有吊衣桿、模特兒、試衣間等擺設，試穿看得到、買了才穿上、扣錢、記在外觀和衣櫃裡', opened && tried && paid && closed && G.boutique.isOn(rb, G.boutique.sel) && (p.look.ward || []).length > 0 && v > 20000, '擺設 ' + v + ' 個頂點，買了 ' + (G.boutique.sel ? G.boutique.sel.name : '?') + ' $' + price);
       p.look = look0; E.relook(p.h, p.look); } else ok('服飾店：走進去、試穿、購買', false, '找不到服飾店'); }
+  { fresh(); G.clock = 15; const BQ = G.boutique, LKm = G.looks, sh = W.rooms.filter(r => r.type === 'clothes' && BQ && BQ.forG && BQ.forG(r)).sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; /* 電腦上點服飾店：試穿的衣服換好以後面板不會每格重畫（重畫的話滑鼠按下、放開落在不同的按鈕上，點什麼都沒反應） */
+    if (sh && BQ && LKm) { T.tp(sh.x, sh.z, 0); W.ensure(p.x, p.z); G.sim(0.3); if (!sh.fm) sh.furnish(); const look0 = p.look; G.roomMenu(sh); BQ.tab = 'p'; BQ.render();
+      const cat = BQ.catalog('p'), ix = cat.findIndex(it => it.price > 0 && !it.rb.sk && LKm.ready(BQ.wear(Object.assign({}, BQ.try), it))), its = document.querySelectorAll('#bqsel .bq-it'); if (ix >= 0 && its[ix]) its[ix].click();
+      const av = ix >= 0 ? LKm.build(BQ.try) : null; if (av) { p.h.avFix = av.name; G.people.release(p.h); p.h.av = null; } /* 照 LK.apply 的做法先同步換好（測試是同步跑的，等不到 setTimeout） */
+      G.sim(0.5); const loaded = !!(p.h.sk && p.h.sk.av.name === 'LK:' + LKm.keyOf(BQ.try)), msgOk = /\$|衣櫃/.test(BQ.msg || '') && !BQ.loading;
+      let n = 0; const r0 = BQ.render; BQ.render = function () { n++; return r0.apply(this, arguments); }; const btn = document.querySelector('#bqsel .bq-out'); G.sim(1); BQ.render = r0;
+      const kept = !!(btn && btn.isConnected); BQ.close(); p.look = look0; E.relook(p.h, p.look);
+      ok('服飾店（電腦）：試穿換好以後面板不會一直重畫，按鈕按下到放開都還在，點得到', loaded && msgOk && n === 0 && kept && !BQ.on, (cat[ix] ? cat[ix].name : '找不到能試穿的') + '、換好 ' + loaded + '、提示 ' + (BQ.msg || '').slice(0, 24) + '、一秒內重畫 ' + n + ' 次、按鈕還在 ' + kept); } else ok('服飾店（電腦）：試穿後點得到', false, '找不到服飾店'); }
   { fresh(); G.clock = 15; T.tp(ST.x, ST.z, 0); W.ensure(p.x, p.z); G.sim(0.3); const BQ = G.boutique; // 服飾店很多間、每家至少 20 套、女裝多樣、裙子跟著腿動
     if (BQ && BQ.cat) { const all = W.rooms.filter(r => r.type === 'clothes'), near = all.filter(r => U.dist(r.x, r.z, ST.x, ST.z) < 250), kinds = new Set(near.map(r => BQ.kindOf(r)));
       let few = 0, nc = 0; const sig = new Set(), fi = new Map(); for (const r of all) for (const g of ['f', 'm']) { if (!BQ.forG(r, g)) continue; const c = BQ.cat(r, g); nc++; if (c.length < 20) few++; sig.add(g + c.map(i => i.name).join('|')); if (g === 'f') for (const i of c) fi.set(i.name, i); }
