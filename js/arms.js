@@ -209,97 +209,11 @@ MD.weaponGeo = function (id) { // 新槍掉在地上：用真的模型（橫躺�
   return (WGC[id] = b.geo());
 };
 
-/* ================= 特效：火球、煙、衝擊波、碎片、焦痕 ================= */
-let FXR = null;
-function tex(draw, n) { const c = document.createElement('canvas'); c.width = c.height = n || 128; draw(c.getContext('2d'), c.width); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
-function fxInit() {
-  if (FXR) return FXR; const scene = G.scene;
-  const fire = tex((x, n) => { const h = n / 2; let g = x.createRadialGradient(h, h, 0, h, h, h); g.addColorStop(0, 'rgba(255,255,235,1)'); g.addColorStop(0.22, 'rgba(255,226,140,.95)'); g.addColorStop(0.5, 'rgba(255,130,40,.62)'); g.addColorStop(0.78, 'rgba(170,50,10,.22)'); g.addColorStop(1, 'rgba(80,20,0,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n);
-    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, r = Math.random() * h * 0.6, px = h + Math.cos(a) * r, py = h + Math.sin(a) * r, rr = 6 + Math.random() * 16; g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(255,240,180,' + (0.2 + Math.random() * 0.3).toFixed(2) + ')'); g.addColorStop(1, 'rgba(255,120,20,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); } });
-  const smoke = tex((x, n) => { const h = n / 2; // 一團一團的煙（菜花狀）：很多小圓，邊緣暗、中間亮，才有立體感
-    for (let i = 0; i < 46; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * h * 0.55, px = h + Math.cos(a) * r, py = h + Math.sin(a) * r, rr = h * (0.14 + Math.random() * 0.2), v = 120 + Math.random() * 120 | 0, d = v * 0.55 | 0, g = x.createRadialGradient(px - rr * 0.25, py - rr * 0.3, 0, px, py, rr);
-      g.addColorStop(0, 'rgba(' + v + ',' + v + ',' + v + ',.5)'); g.addColorStop(0.65, 'rgba(' + d + ',' + d + ',' + d + ',.32)'); g.addColorStop(1, 'rgba(' + d + ',' + d + ',' + d + ',0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }
-    const im = x.getImageData(0, 0, n, n), d = im.data; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const r = Math.hypot(i - h, j - h) / h, k = (j * n + i) * 4; d[k + 3] *= Math.max(0, 1 - r * r) ; } x.putImageData(im, 0, 0); });
-  const flare = tex((x, n) => { const h = n / 2, g = x.createRadialGradient(h, h, 0, h, h, h); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.15, 'rgba(255,240,200,.9)'); g.addColorStop(0.4, 'rgba(255,170,80,.35)'); g.addColorStop(1, 'rgba(255,120,40,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n);
-    x.globalCompositeOperation = 'lighter'; for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28 + Math.random() * 0.3; x.strokeStyle = 'rgba(255,230,180,.35)'; x.lineWidth = 2 + Math.random() * 3; x.beginPath(); x.moveTo(h, h); x.lineTo(h + Math.cos(a) * h * (0.6 + Math.random() * 0.4), h + Math.sin(a) * h * (0.6 + Math.random() * 0.4)); x.stroke(); } });
-  const scorch = tex((x, n) => { const h = n / 2; for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, r = Math.random() * h * 0.55, px = h + Math.cos(a) * r, py = h + Math.sin(a) * r, rr = h * (0.15 + Math.random() * 0.35), g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(12,10,8,.55)'); g.addColorStop(1, 'rgba(20,16,12,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }
-    for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28; x.strokeStyle = 'rgba(10,8,6,.5)'; x.lineWidth = 1 + Math.random() * 2.5; x.beginPath(); x.moveTo(h + Math.cos(a) * h * 0.3, h + Math.sin(a) * h * 0.3); x.lineTo(h + Math.cos(a) * h * (0.75 + Math.random() * 0.22), h + Math.sin(a) * h * (0.75 + Math.random() * 0.22)); x.stroke(); } }, 256);
-  const mk = (map, add, n) => { const a = []; for (let i = 0; i < n; i++) { const m = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, fog: !add }); const s = new THREE.Sprite(m); s.visible = false; s.frustumCulled = false; s.renderOrder = add ? 6 : 5; scene.add(s); a.push({ s, live: false }); } return a; };
-  const debG = [new THREE.DodecahedronGeometry(0.13, 0), new THREE.BoxGeometry(0.22, 0.08, 0.16), new THREE.TetrahedronGeometry(0.16, 0)], debM = new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.9, metalness: 0.1 }), debH = new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 0.8, metalness: 0.4, emissive: 0x441100 });
-  const deb = []; for (let i = 0; i < 36; i++) { const m = new THREE.Mesh(debG[i % 3], i % 4 === 0 ? debH : debM); m.visible = false; m.castShadow = false; scene.add(m); deb.push({ m, live: false }); }
-  const rings = []; for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffe2b0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m); rings.push({ m, live: false }); }
-  const scM = new THREE.MeshBasicMaterial({ map: scorch, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, opacity: 0.9 }), scs = [];
-  for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), scM.clone()); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 1; scene.add(m); scs.push({ m, live: false, t: 0 }); }
-  const light = new THREE.PointLight(0xffa04a, 0, 45, 1.6); light.position.set(0, -999, 0); scene.add(light); // 一直留在場景裡（不要每次爆炸新增光源：會讓所有材質重新編譯而卡一下）
-  FXR = { fire: mk(fire, true, 56), smoke: mk(smoke, false, 110), flare: mk(flare, true, 8), deb, rings, scs, light, li: 0, lt: 0, ptc: [], fi: 0, si: 0, gi: 0, di: 0, ri: 0, ci: 0 };
-  return FXR;
-}
-const C0 = new THREE.Color(), C1 = new THREE.Color();
-/* 一顆粒子：pool 裡輪流拿 */
-function puff(kind, o) {
-  const R = fxInit(), pool = R[kind], key = kind === 'fire' ? 'fi' : kind === 'smoke' ? 'si' : 'gi', it = pool[R[key] = (R[key] + 1) % pool.length];
-  it.live = true; it.kind = kind; Object.assign(it, { t: 0, delay: 0, vx: 0, vy: 0, vz: 0, drag: 1.2, grav: 0, s0: 1, s1: 2, a0: 1, a1: 0, c0: 0xffffff, c1: 0xffffff, vr: 0, fadeIn: 0 }, o);
-  it.s.position.set(o.x, o.y, o.z); it.s.material.rotation = Math.random() * 6.28; it.s.visible = it.delay <= 0; it.s.scale.setScalar(it.s0);
-  return it;
-}
-function tickFx(dt) {
-  const R = FXR; if (!R) return;
-  for (const k of ['fire', 'smoke', 'flare']) for (const it of R[k]) {
-    if (!it.live) continue;
-    if (it.delay > 0) { it.delay -= dt; if (it.delay > 0) continue; it.s.visible = true; }
-    it.t += dt; const u = it.t / it.life; if (u >= 1) { it.live = false; it.s.visible = false; continue; }
-    const dr = Math.exp(-it.drag * dt); it.vx *= dr; it.vz *= dr; it.vy = it.vy * dr - it.grav * dt;
-    const s = it.s; s.position.x += it.vx * dt; s.position.y += it.vy * dt; s.position.z += it.vz * dt;
-    const e = 1 - Math.pow(1 - u, 2.2); s.scale.setScalar(it.s0 + (it.s1 - it.s0) * e);
-    const fi = it.fadeIn > 0 ? Math.min(1, u / it.fadeIn) : 1; s.material.opacity = (it.a0 + (it.a1 - it.a0) * u) * fi;
-    C0.setHex(it.c0); C1.setHex(it.c1); s.material.color.copy(C0).lerp(C1, Math.min(1, u * 1.4)); s.material.rotation += it.vr * dt;
-  }
-  for (const d of R.deb) {
-    if (!d.live) continue; d.t += dt;
-    if (!d.rest) { d.vy -= 15 * dt; d.m.position.x += d.vx * dt; d.m.position.y += d.vy * dt; d.m.position.z += d.vz * dt; d.m.rotation.x += d.wx * dt; d.m.rotation.z += d.wz * dt;
-      const gy = W.groundY(d.m.position.x, d.m.position.z) + 0.05; if (d.m.position.y < gy) { d.m.position.y = gy; if (d.vy < -3) { d.vy *= -0.3; d.vx *= 0.5; d.vz *= 0.5; } else d.rest = true; } }
-    if (d.t > 9) { d.live = false; d.m.visible = false; }
-  }
-  for (const r of R.rings) { if (!r.live) continue; r.t += dt; const u = r.t / 0.42; if (u >= 1) { r.live = false; r.m.visible = false; continue; } r.m.scale.setScalar(0.6 + r.R * 2.6 * (1 - Math.pow(1 - u, 2))); r.m.material.opacity = 0.55 * (1 - u); }
-  for (const c of R.scs) { if (!c.live) continue; c.t += dt; if (c.t > 45) { c.m.material.opacity = Math.max(0, 0.9 - (c.t - 45) / 8); if (c.t > 53) { c.live = false; c.m.visible = false; } } }
-  if (R.lt > 0) { R.lt -= dt; R.light.intensity = Math.max(0, R.lt / 0.55) * R.li; if (R.lt <= 0) { R.light.intensity = 0; R.light.position.y = -999; } }
-}
-/* 爆炸的樣子：R＝威力半徑（公尺） */
-function fxBoom(x, y, z, R) {
-  const F = fxInit(), s = R / 7, gy = W.groundY(x, z), low = y - gy < 3;
-  F.light.position.set(x, y + 1.5, z); F.li = 9 * Math.min(1.6, s); F.lt = 0.55; F.light.intensity = F.li; F.light.distance = 26 + R * 4;
-  puff('flare', { x, y: y + 0.4, z, life: 0.2, s0: 3 * s, s1: 16 * s, a0: 1, a1: 0, drag: 0 });
-  for (let i = 0; i < 16; i++) { // 火球：白黃 → 橘 → 暗紅，往外往上衝
-    const a = Math.random() * 6.28, up = U.rand(0.15, 1), sp = U.rand(3, 10) * s;
-    puff('fire', { x: x + U.rand(-0.6, 0.6) * s, y: y + U.rand(0, 0.8) * s, z: z + U.rand(-0.6, 0.6) * s, vx: Math.cos(a) * sp * (1 - up * 0.6), vy: up * sp * 1.1 + 1, vz: Math.sin(a) * sp * (1 - up * 0.6), drag: 3.2, life: U.rand(0.45, 0.95), s0: U.rand(1.2, 2.2) * s, s1: U.rand(3.6, 6.4) * s, a0: i < 4 ? 0.9 : 0.62, a1: 0, c0: i < 4 ? 0xfff2cc : 0xffb050, c1: 0xc0300a, vr: U.rand(-2, 2), delay: i < 6 ? 0 : U.rand(0, 0.08) });
-  }
-  for (let i = 0; i < 18; i++) { // 濃煙：先黑後灰，慢慢升高、變大、變淡（有幾團往上衝成煙柱）
-    const a = Math.random() * 6.28, col = i < 5, r = U.rand(0, 1.4) * s;
-    puff('smoke', { x: x + Math.cos(a) * r, y: y + U.rand(0.2, 1.4) * s, z: z + Math.sin(a) * r, vx: Math.cos(a) * U.rand(0.4, 2.2) * s, vy: col ? U.rand(3.5, 6) : U.rand(1, 2.8), vz: Math.sin(a) * U.rand(0.4, 2.2) * s, drag: col ? 0.45 : 0.9, life: U.rand(3.2, 6.5), s0: U.rand(2.4, 3.8) * s, s1: U.rand(8, 13) * s, a0: 0.78, a1: 0, c0: 0x1c1a18, c1: 0x8a8682, vr: U.rand(-0.4, 0.4), delay: U.rand(0.04, 0.35), fadeIn: 0.06 });
-  }
-  if (low) {
-    for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28 + Math.random() * 0.4; puff('smoke', { x: x + Math.cos(a) * 0.8, y: gy + 0.35, z: z + Math.sin(a) * 0.8, vx: Math.cos(a) * U.rand(8, 12) * s, vy: U.rand(0.2, 0.8), vz: Math.sin(a) * U.rand(8, 12) * s, drag: 2.6, life: U.rand(1.4, 2.4), s0: 1.2 * s, s1: U.rand(4, 6) * s, a0: 0.5, a1: 0, c0: 0x9a8b74, c1: 0xb5aa98, delay: 0.03 }); } // 地面揚塵
-    const rg = F.rings[F.ri = (F.ri + 1) % F.rings.length]; rg.live = true; rg.t = 0; rg.R = R; rg.m.position.set(x, gy + 0.15, z); rg.m.visible = true; // 衝擊波
-    const sc = F.scs[F.ci = (F.ci + 1) % F.scs.length]; sc.live = true; sc.t = 0; sc.m.position.set(x, gy + 0.03, z); sc.m.scale.setScalar(R * 1.15); sc.m.rotation.z = Math.random() * 6.28; sc.m.material.opacity = 0.9; sc.m.visible = true; // 焦痕
-  }
-  for (let i = 0; i < 12; i++) { const d = F.deb[F.di = (F.di + 1) % F.deb.length], a = Math.random() * 6.28, sp = U.rand(4, 11) * Math.min(1.4, s); d.live = true; d.rest = false; d.t = 0; d.m.visible = true; d.m.position.set(x, y + 0.3, z); d.vx = Math.cos(a) * sp; d.vz = Math.sin(a) * sp; d.vy = U.rand(5, 13) * Math.min(1.3, s); d.wx = U.rand(-9, 9); d.wz = U.rand(-9, 9); d.m.scale.setScalar(U.rand(0.6, 1.5)); }
-  FX.part(x, y + 0.5, z, 'spark', 26, 11); FX.part(x, y + 0.6, z, 'fire', 8, 5);
-  const p = P(), dd = U.dist(x, z, p.x, p.z), vol = Sfx.vol(x, z);
-  Sfx.boom(vol * 1.8 + 0.15); Sfx.noise(1.8, (vol + 0.05) * 0.3, 3500, 'highpass'); setTimeout(() => Sfx.noise(1.6, (vol * 0.5 + 0.08) * 0.5, 160), 120); // 爆炸＋碎片劈啪＋低頻轟隆
-  G.shake = Math.max(G.shake, Math.min(1.6, 1.6 * s / (1 + dd / 14)));
-  A.booms++;
-}
+/* ================= 特效：火球、煙、衝擊波、碎片、焦痕（實作在 vfx.js：GPU 粒子、貼花、分層爆炸） ================= */
+const puff = (kind, o) => G.vfx ? G.vfx.puff(kind, o) : null;
+function fxBoom(x, y, z, R, o) { if (G.vfx) G.vfx.boom(x, y, z, R, o); A.booms++; }
 A.fxBoom = fxBoom; A.puff = puff; A.toss = toss;
-/* 遊戲裡原本的煙、火是小方塊：改成柔和的煙團、火焰（車子冒煙、起火、爆炸都會用到） */
-const basePart = FX.part;
-FX.part = function (x, y, z, kind, n, spd) {
-  if (!G.scene || (kind !== 'smoke' && kind !== 'fire')) return basePart.apply(this, arguments);
-  for (let i = 0; i < n; i++) {
-    if (kind === 'smoke') puff('smoke', { x: x + U.rand(-0.3, 0.3), y, z: z + U.rand(-0.3, 0.3), vx: U.rand(-1, 1) * spd * 0.5, vy: U.rand(0.8, 2.0), vz: U.rand(-1, 1) * spd * 0.5, drag: 0.8, life: U.rand(1.4, 2.6), s0: U.rand(0.5, 0.9), s1: U.rand(2.0, 3.4), a0: 0.5, a1: 0, c0: 0x2c2a28, c1: 0x7a7876, vr: U.rand(-0.5, 0.5), fadeIn: 0.08 });
-    else puff('fire', { x: x + U.rand(-0.25, 0.25), y, z: z + U.rand(-0.25, 0.25), vx: U.rand(-1, 1) * spd * 0.4, vy: U.rand(1, 2.6), vz: U.rand(-1, 1) * spd * 0.4, drag: 1.5, life: U.rand(0.3, 0.6), s0: U.rand(0.5, 0.8), s1: U.rand(1.2, 1.8), a0: 0.75, a1: 0, c0: 0xffd890, c1: 0xc0300a, vr: U.rand(-2, 2) });
-  }
-};
-A.impact = function (x, y, z, wd) { if ((wd.dmg || 0) * (wd.pellets || 1) < 25) return; puff('smoke', { x, y, z, vx: U.rand(-0.4, 0.4), vy: U.rand(0.4, 1.2), vz: U.rand(-0.4, 0.4), life: U.rand(0.35, 0.7), s0: 0.25, s1: wd.dmg > 80 ? 1.6 : 0.9, a0: 0.55, a1: 0, c0: 0xb0a690, c1: 0xc8c0b0, drag: 2 }); };
+A.impact = function (x, y, z, wd) { if ((wd.dmg || 0) * (wd.pellets || 1) < 25) return; puff('dust', { x, y, z, vx: U.rand(-0.4, 0.4), vy: U.rand(0.4, 1.2), vz: U.rand(-0.4, 0.4), life: U.rand(0.35, 0.7), s0: 0.25, s1: wd.dmg > 80 ? 1.6 : 0.9, a0: 0.55, a1: 0, c0: 0xb0a690, c1: 0xc8c0b0, drag: 2 }); };
 
 /* ================= 爆炸的傷害：人被炸飛、車被炸翻、會被通緝 ================= */
 const TOSS = [];
@@ -323,7 +237,7 @@ const baseUW = MD.updateWheels; // 被炸飛、翻過來的車：輪子炸掉了
 MD.updateWheels = function (dt) { const hid = []; for (const v of TOSS) if (v.toss && v.g.visible) { v.g.visible = false; hid.push(v); } baseUW.call(this, dt); for (const v of hid) v.g.visible = true; };
 /* x,y,z 爆炸中心；R 半徑；D 中心傷害；owner 'player' 表示玩家造成的（會被通緝） */
 A.blast = function (x, y, z, R, D, owner, o) {
-  o = o || {}; fxBoom(x, y, z, R);
+  o = o || {}; fxBoom(x, y, z, R, o);
   const p = P(), byP = owner === 'player'; let hitN = 0, hitV = 0;
   for (const n of G.npcs.slice()) {
     if (n.hp <= 0 || n.removed) continue;
@@ -354,6 +268,7 @@ A.blast = function (x, y, z, R, D, owner, o) {
 };
 
 /* ================= 會飛的彈體 ================= */
+function tex(draw, n) { const c = document.createElement('canvas'); c.width = c.height = n || 128; draw(c.getContext('2d'), c.width); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; } /* 尾焰的光暈貼圖 */
 let PG = null;
 function projGeo() {
   if (PG) return PG; const b = n => n;
@@ -422,14 +337,14 @@ function tickProj(dt) {
 }
 function detonate(pj, x, y, z) {
   G.scene.remove(pj.mesh); pj.mesh.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
-  A.lastBoom = { x, y, z, kind: pj.kind, t: G.t, res: A.blast(x, y, z, pj.R, pj.D, pj.owner, { ignore: pj.owner === 'tank' ? null : null }) };
+  A.lastBoom = { x, y, z, kind: pj.kind, t: G.t, res: A.blast(x, y, z, pj.R, pj.D, pj.owner, { kind: pj.kind }) };
 }
 
 /* ================= 每格更新 ================= */
 const baseFxU = FX.update;
 FX.update = function (dt) {
   baseFxU.call(this, dt);
-  tickReload(dt); tickProj(dt); tickFx(dt); tickToss(dt); tickScope();
+  tickReload(dt); tickProj(dt); tickToss(dt); tickScope();
   A.kickP *= Math.exp(-dt * 9); if (A.kickP < 1e-4) A.kickP = 0;
   const p = P(); if (p && A.cur !== p.cur) { if (A.cur && A.cur !== p.cur && P().weapons[A.cur]) A.last = A.cur; A.cur = p.cur; }
   if (selEl && selT > 0) { selT -= dt; if (selT <= 0) selEl.style.opacity = 0; }

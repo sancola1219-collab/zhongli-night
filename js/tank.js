@@ -277,7 +277,7 @@ function fireCoax(v) {
   Sfx.shot('lmg', 0.8); G.crime(PL().wanted === 0 ? 1 : 0.1, v.x, v.z, { loud: true, kind: 'gun' });
 }
 /* 被打的時候：戰車裝甲很厚，玩家幾乎不會受傷（main.js 比這個檔案晚載入，所以第一次更新時才包） */
-function wrapHurt() { const b0 = G.hurtPlayer; if (!b0 || b0.tank) return; G.hurtPlayer = function (d, src) { const p = PL(); if (p.veh && p.veh.spec.turret) d *= 0.08; return b0.call(this, d, src); }; G.hurtPlayer.tank = true; }
+function wrapHurt() { const b0 = G.hurtPlayer; if (!b0 || b0.tank) return; const nf = function (d, src) { const p = PL(); if (p.veh && p.veh.spec.turret) d *= 0.08; return b0.call(this, d, src); }; Object.assign(nf, b0); nf.tank = true; G.hurtPlayer = nf; } /* 保留別的檔案包過的標記（vfx.js 也會包），才不會每格互相一直包 */
 /* 引擎聲：低沉的柴油渦輪＋履帶的喀啦聲 */
 const baseEngine = Sfx.engine;
 Sfx.engine = function (on, ratio, scooter) {

@@ -789,6 +789,51 @@ window.SelfTest = function () {
       ok('效能：國道交流道附近產生區塊時，國道那一步不比原本最慢的步驟慢，占建區塊時間不到兩成', !res.length || ((mx < 60 || mx <= other) && share < 0.2), res.length ? res.length + ' 個地點的中位數：道路／國道單步最久 ' + mx.toFixed(1) + ' ms、其他步驟最久 ' + other.toFixed(1) + ' ms；道路加國道占 ' + Math.round(share * 100) + '%（整批 ' + Math.round(tt) + ' ms）' : '（區塊已經建好，略過）'); }
     } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; K3.KeyW = K3.KeyS = K3.KeyA = K3.KeyD = false; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
   }
+  // 23. 流血與爆炸：血滴順著子彈噴、地上血跡、牆上血漬、傷口、倒地血泊慢慢變大；火箭打車分層爆炸、車殼燒黑繼續燒、油罐車炸得更大、很多爆炸同時也不卡
+  if (G.vfx) {
+    const VF = G.vfx, AR = G.arms, tick = () => { G.tick(1 / 60); Input.endFrame(); };
+    const zone = () => { fresh(); E.clearWanted(); E.clearPolice(); const S = W.spot('park'); T.tp(S.x, S.z, S.yaw); clearAround(p.x, p.z, 70); for (const v of G.vehicles.slice()) if (v !== p.veh && !v.keep && U.dist(v.x, v.z, p.x, p.z) < 70) E.removeVeh(v); G.sim(0.1); return { fx: Math.sin(S.yaw), fz: Math.cos(S.yaw), yaw: S.yaw }; };
+    const arm = id => { p.weapons[id] = true; p.ammo[id] = 100; if (AR) { delete AR.mag[id]; AR.rl = null; AR.kickP = 0; AR.bloomN = 0; } G.setWeapon(id); p.atkCd = 0; };
+    fresh(); E.clearWanted(); E.clearPolice(); G.clock = 12;
+    let wl = null; for (const b of W.blds) { if (b.t === 6 || b.a < 200 || U.dist(b.cx, b.cz, ST.x, ST.z) > 260) continue; const c = b.cp || b.p; for (let i = 0; i < c.length && !wl; i += 2) { const j = (i + 2) % c.length, ex = c[j] - c[i], ez = c[j + 1] - c[i + 1], L = Math.hypot(ex, ez); if (L < 8) continue; const nx = ez / L, nz = -ex / L, mx = (c[i] + c[j]) / 2, mz = (c[i + 1] + c[j + 1]) / 2; if (W.geo.pip(b.p, mx + nx * 0.5, mz + nz * 0.5)) continue; let free = true; for (let k = 1; k <= 10; k++) if (W.hitsSolid(mx + nx * k, mz + nz * k, 0.4)) free = false; if (free) wl = { mx, mz, nx, nz }; } if (wl) break; }
+    if (wl) { /* 靶子站在牆前 1.4 m，玩家在 9 m 外朝牆開槍 */
+      const X = wl.mx + wl.nx * 1.4, Z = wl.mz + wl.nz * 1.4; T.tp(X + wl.nx * 8, Z + wl.nz * 8, Math.atan2(-wl.nx, -wl.nz)); clearAround(X, Z, 30);
+      const n = E.spawnNPC({ type: 'civ', name: '靶', x: X, z: Z, state: 'idle', hp: 400 }); n.noDrop = true; n.h.avFix = 'Male_Adult_01';
+      const hold = () => { n.x = X; n.z = Z; n.state = 'idle'; n.yaw = Math.atan2(wl.nx, wl.nz); n.vx = n.vz = 0; };
+      for (let i = 0; i < 60; i++) { hold(); tick(); }
+      arm('pistol'); const sp0 = VF.decalCount('splat'), wa0 = VF.decalCount('spatter'), bl0 = VF.stats.bleed; let fwd = 0, drops = 0, wall = false, wnd = false, fly = 0;
+      for (const hh of [1.25, 1.5, 0.95]) { hold(); T.aimAt(n, hh); G.sim(0.05); hold(); T.aimAt(n, hh); p.atkCd = 0; if (AR) AR.kickP = 0; T.click(); hold(); tick(); const lb = VF.lastBleed; if (lb && G.t - lb.t < 0.3) { fwd += lb.fwd; drops += lb.drops; wall = wall || lb.wall; wnd = wnd || !!lb.wound; } fly = Math.max(fly, VF.kinds().blood || 0); for (let i = 0; i < 40; i++) { hold(); tick(); } }
+      const spl = VF.decalCount('splat') - sp0, wa = VF.decalCount('spatter') - wa0, wn = (n.h.wounds || []).length, sk = !!(n.h && n.h.sk); /* 人物模型是背景載入的，還沒載完就沒有骨架可以貼傷口（同步跑的測試等不到） */
+      ok('中槍流血：血滴順著子彈方向噴出、落地留下血跡，後面的牆濺上血漬，傷口貼在打中的部位', VF.stats.bleed - bl0 >= 3 && drops >= 15 && fwd / drops > 0.7 && fly >= 8 && spl >= 4 && wall && wa >= 1 && (!sk || (wnd && wn >= 2)), (VF.stats.bleed - bl0) + ' 槍、血滴 ' + drops + ' 顆（' + Math.round(fwd / Math.max(1, drops) * 100) + '% 往前噴）、地上血跡 ' + spl + '、牆上血漬 ' + wa + '、傷口 ' + (sk ? wn : '（人物模型還沒載完，不檢查）'));
+      const old = new Set(VF.decalList('pool')); E.hurtNPC(n, 999, 'player', 'gun', -wl.nx, -wl.nz); G.sim(2.5); const pl = VF.decalList('pool').find(d => !old.has(d) && U.dist(d.x, d.z, n.x, n.z) < 1.6), s1 = pl ? pl.cur : 0; G.sim(10); const s2 = pl ? pl.cur : 0;
+      ok('倒地的人身下流出一灘血，慢慢擴大（血跡在路面上看得到）', n.hp <= 0 && !!pl && s2 > s1 * 1.8 && s2 > 0.9 && pl.y > 0.08, pl ? '2.5 秒 ' + s1.toFixed(2) + ' m → 12.5 秒 ' + s2.toFixed(2) + ' m，高度 ' + pl.y.toFixed(3) : '沒有血泊');
+      E.removeNPC(n);
+    } else ok('中槍流血（找不到測試用的牆）', false);
+    // 火箭打車
+    let a = zone(); const car = E.spawnVehicle('sedan', p.x + a.fx * 24, p.z + a.fz * 24, a.yaw + 1.2); G.sim(0.2); arm('rpg');
+    const sc0 = VF.decalCount('scorch'), b0 = VF.stats.boom; T.aimAt({ x: car.x, y: car.y, z: car.z }, 0.7); G.sim(0.05); T.aimAt({ x: car.x, y: car.y, z: car.z }, 0.7); T.click();
+    let t = 0; while (AR && AR.pj.length && t < 3) { tick(); t += 1 / 60; } tick();
+    const k1 = VF.kinds(), li = Math.max(0, ...VF.lights()), c1 = VF.count(), ring = VF.decalCount('ring'); G.sim(1.5); const k2 = VF.kinds();
+    ok('火箭打到車子分層爆炸：閃光照亮四周、火球、地面塵土衝擊波、碎片、拉長的火星、焦痕，火球燒完變黑煙往上竄（沒有方塊）', car.dead && VF.stats.boom - b0 >= 1 && (k1.flare || 0) >= 2 && (k1.fire || 0) >= 15 && (k1.dust || 0) >= 10 && (k1.spark || 0) >= 20 && c1.debris >= 8 && li > 3 && ring >= 1 && VF.decalCount('scorch') > sc0 && (k2.smoke || 0) > (k2.fire || 0) && G.fx.pool.every(q => !q.m.visible),
+      '火 ' + (k1.fire || 0) + '、閃光 ' + (k1.flare || 0) + '、塵土 ' + (k1.dust || 0) + '、火星 ' + (k1.spark || 0) + '、碎片 ' + c1.debris + '、光 ' + li.toFixed(1) + '；1.5 秒後煙 ' + (k2.smoke || 0) + ' 火 ' + (k2.fire || 0));
+    G.sim(8.5); const fl = VF.flames.filter(f => f.v === car), k3 = VF.kinds();
+    ok('車子炸完車殼燒黑、繼續燒（10 秒後車上還有 3 處冒火冒煙）', car.charred && fl.length >= 3 && fl.every(f => U.dist(f.x, f.z, car.x, car.z) < 4) && (k3.fire || 0) > 5 && (k3.smoke || 0) > 5, '車上的火 ' + fl.length + ' 處、火 ' + (k3.fire || 0) + '、煙 ' + (k3.smoke || 0));
+    // 油罐車比轎車炸得大、燒得久
+    a = zone(); const sd = E.spawnVehicle('sedan', p.x + a.fx * 30 + a.fz * 10, p.z + a.fz * 30 - a.fx * 10, a.yaw), tk = E.spawnVehicle('tanker', p.x + a.fx * 34 - a.fz * 12, p.z + a.fz * 34 + a.fx * 12, a.yaw); G.sim(0.2);
+    VF.boomLog.length = 0; E.explode(sd); tick(); const Rs = Math.max(0, ...VF.boomLog.map(b => b.R)); VF.boomLog.length = 0; E.explode(tk); tick(); const Rt = Math.max(0, ...VF.boomLog.map(b => b.R)), nt = VF.boomLog.length;
+    const ft = VF.flames.filter(f => f.v === tk), fs = VF.flames.filter(f => f.v === sd);
+    ok('油罐車爆炸比轎車大（整條罐子連環炸）、燒的地方多、燒得久', sd.dead && tk.dead && Rt > Rs * 1.8 && nt >= 3 && ft.length > fs.length && Math.min(...ft.map(f => f.dur)) > 40, '爆炸半徑 轎車 ' + Rs.toFixed(1) + ' m／油罐車 ' + Rt.toFixed(1) + ' m（' + nt + ' 次），起火 ' + fs.length + '／' + ft.length + ' 處');
+    // 很多爆炸同時：粒子有上限、遠的減量，不會卡
+    a = zone(); G.sim(2); const tm = n0 => { const r = []; for (let i = 0; i < n0; i++) { const t0 = performance.now(); tick(); T.render(); r.push(performance.now() - t0); } return r; }, avg = r => r.reduce((s, v) => s + v, 0) / r.length, med = r => r.slice().sort((x, y) => x - y)[r.length >> 1];
+    const base = tm(30), live0 = VF.stats.live; VF.stats.peak = 0;
+    for (let i = 0; i < 10; i++) { const x = p.x + a.fx * (16 + (i % 5) * 7) + a.fz * ((i / 5 | 0) * 14 - 7), z = p.z + a.fz * (16 + (i % 5) * 7) - a.fx * ((i / 5 | 0) * 14 - 7); VF.boom(x, W.groundY(x, z) + 0.8, z, 7, { kind: 'rocket' }); }
+    const c10 = VF.count(), first = c10.alpha + c10.add - live0, hot = tm(120), cap = 1900;
+    const nearN = (() => { const q = VF.count(); VF.boom(p.x + a.fx * 20, 1, p.z + a.fz * 20, 7, { kind: 'rocket' }); const r = VF.count(); return r.alpha + r.add - q.alpha - q.add; })(); tick();
+    const farN = (() => { const q = VF.count(); VF.boom(p.x + a.fx * 220, 1, p.z + a.fz * 220, 7, { kind: 'rocket' }); const r = VF.count(); return r.alpha + r.add - q.alpha - q.add; })();
+    ok('10 個爆炸同時：一格最多加 ' + VF.budget + ' 顆粒子、總數有上限、遠處的爆炸粒子少很多，畫面不卡', first <= VF.budget + 40 && VF.stats.peak <= cap && farN < nearN * 0.4 && med(hot) - med(base) < 8,
+      '第一格加 ' + first + ' 顆、最多同時 ' + VF.stats.peak + ' 顆；每格中位數 ' + med(base).toFixed(1) + ' → ' + med(hot).toFixed(1) + ' ms（平均 ' + avg(base).toFixed(1) + ' → ' + avg(hot).toFixed(1) + '）；近 ' + nearN + '／遠 ' + farN + ' 顆');
+    fresh(); E.clearWanted(); E.clearPolice(); for (const w of ['rpg']) delete p.weapons[w]; G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
+  }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false;
   const fails = out.filter(q => q[0] === '✘').length;
