@@ -654,6 +654,13 @@ const VSPEC = {
   police:  { len: 4.5,  wid: 1.8,  max: 43, acc: 15, turn: 2.2,  hp: 150, r: 1.12, name: '警車' },
   truck:   { len: 4.7,  wid: 1.72, max: 27, acc: 8,  turn: 1.9,  hp: 140, r: 1.1,  name: '小發財貨車' },
   sports:  { len: 4.4,  wid: 1.92, max: 54, acc: 19, turn: 2.3,  hp: 95,  r: 1.16, name: '跑車' },
+  // 跑車（模型在 sportscars.js）：grip 越大越不會甩尾；肌肉車、改裝車比較會滑
+  super:    { len: 4.6,  wid: 2.0,  max: 64, acc: 25, turn: 2.5,  hp: 95,  r: 1.2,  name: '雷鋒超跑',     sport: true, grip: 9 },
+  gt:       { len: 4.76, wid: 1.94, max: 60, acc: 20, turn: 2.35, hp: 110, r: 1.17, name: '長征 GT',      sport: true, grip: 8 },
+  roadster: { len: 4.0,  wid: 1.76, max: 52, acc: 17, turn: 2.75, hp: 85,  r: 1.06, name: '風箏敞篷跑車', sport: true, grip: 8.5 },
+  muscle:   { len: 4.9,  wid: 1.96, max: 57, acc: 22, turn: 2.0,  hp: 120, r: 1.2,  name: '蠻牛肌肉車',   sport: true, grip: 5.2 },
+  tuner:    { len: 4.44, wid: 1.94, max: 55, acc: 19, turn: 2.6,  hp: 100, r: 1.16, name: '疾風改裝車',   sport: true, grip: 5.8 },
+  ev:       { len: 4.7,  wid: 1.98, max: 62, acc: 28, turn: 2.4,  hp: 100, r: 1.2,  name: '流光電動超跑', sport: true, grip: 9 },
   scooter: { len: 1.85, wid: 0.7,  max: 27, acc: 13, turn: 2.9,  hp: 55,  r: 0.55, name: '機車' },
   // 大型車：mass 碰撞時的重量、brk 煞車減速度、cam 開車時鏡頭距離（聯結車掛拖車時再拉遠）
   bus:     { len: 11.2, wid: 2.5,  max: 22, acc: 3.2, turn: 0.62, hp: 340, r: 1.25, name: '公車',   big: true, mass: 6, brk: 10, cam: 15,   camY: 3.2 },
@@ -670,8 +677,8 @@ const SCOL = [0xd8342a, 0x2f7fd0, 0xf1c40f, 0xecf0f1, 0x2ecc71, 0x34495e, 0xff8f
 const LIGHT_GEO = () => E._lg || (E._lg = new THREE.BoxGeometry(0.44, 0.08, 0.26));
 E.spawnVehicle = function (type, x, z, yaw, o) {
   o = o || {}; const spec = VSPEC[type], big = !!spec.big, bopt = {};
-  const color = o.color !== undefined ? o.color : big ? MD.bigPaint(type, bopt) : type === 'taxi' ? 0xf2c40f : type === 'police' ? 0xf4f4f4 : type === 'truck' ? 0x2a5fa8 : type === 'scooter' ? U.pick(SCOL) : type === 'sports' ? U.pick([0xc0182a, 0xf39c12, 0x1abc9c, 0xf4f4f4]) : U.pick(CCOL);
-  const gopt = big ? Object.assign(bopt, o.gopt || {}) : { cargo: type === 'truck' ? U.randi(0, 3) : 0, box: o.box };
+  const color = o.color !== undefined ? o.color : big ? MD.bigPaint(type, bopt) : spec.sport ? MD.sportPaint(type, bopt) : type === 'taxi' ? 0xf2c40f : type === 'police' ? 0xf4f4f4 : type === 'truck' ? 0x2a5fa8 : type === 'scooter' ? U.pick(SCOL) : type === 'sports' ? U.pick([0xc0182a, 0xf39c12, 0x1abc9c, 0xf4f4f4]) : U.pick(CCOL);
+  const gopt = (big || spec.sport) ? Object.assign(bopt, o.gopt || {}) : { cargo: type === 'truck' ? U.randi(0, 3) : 0, box: o.box };
   const g = new THREE.Mesh(MD.vehGeo(type, color, gopt), G.mat.pbr); g.castShadow = true; g.rotation.order = 'YXZ';
   const v = {
     type, spec, x, z, y: W.groundY(x, z), yaw, vdir: yaw, speed: 0, steer: 0, hp: spec.hp,
@@ -768,7 +775,7 @@ E.physDrive = function (v, thr, st, hb, dt) {
   v.yaw -= v.steer * tr * U.clamp(v.speed / 5, -1, 1) * dt;
   if (piv) { v.x = prx - Math.sin(v.yaw) * s.ra; v.z = prz - Math.cos(v.yaw) * s.ra; }
   const wet = (G.rain || 0) > 0.3 ? 0.6 : 1;
-  v.vdir = U.angLerp(v.vdir, v.yaw, (hb ? (big ? 2.6 : 1.8) : v.type === 'scooter' ? 12 : big ? 10 : 7) * (asst && !hb ? 2.4 : 1) * (asst ? Math.max(wet, 0.85) : wet) * dt);
+  v.vdir = U.angLerp(v.vdir, v.yaw, (hb ? (big ? 2.6 : 1.8) : v.type === 'scooter' ? 12 : big ? 10 : (s.grip || 7)) * (asst && !hb ? 2.4 : 1) * (asst ? Math.max(wet, 0.85) : wet) * dt);
   v.x += Math.sin(v.vdir) * v.speed * dt; v.z += Math.cos(v.vdir) * v.speed * dt;
   staticCollide(v);
   if (piv) { v.rx = v.x + Math.sin(v.yaw) * s.ra; v.rz = v.z + Math.cos(v.yaw) * s.ra; v.fx = undefined; }
@@ -885,6 +892,8 @@ E.spawnTraffic = function (far) {
   const p = G.player;
   const r = Math.random(); let type = r < 0.38 ? 'scooter' : r < 0.55 ? 'sedan' : r < 0.63 ? 'hatch' : r < 0.705 ? 'suv' : r < 0.76 ? 'van' : r < 0.84 ? 'taxi' : r < 0.885 ? 'truck' : r < 0.9 ? 'sports' : r < 0.93 ? 'bus' : r < 0.955 ? 'semi' : r < 0.978 ? 'dump' : 'tanker'; // 大型車約一成（公車常停站、待得久，比例少給一點）
   if (type === 'bus' && (G.clock < 5.5 || G.clock >= 23.5)) type = 'semi'; // 半夜沒有公車，跑夜車的聯結車比較多
+  { const sg = W.anchors && W.anchors.sogo, nearSogo = !!sg && U.dist(p.x, p.z, sg.cx, sg.cz) < 450, night = G.clock >= 19 || G.clock < 5, nearHw = !!W.nearestEdge(p.x, p.z, 80, e => e.c <= 2, 'any'); /* 跑車：平常約一成，晚上、SOGO 附近、國道與高架附近多一點 */
+    if (type === 'sports' || Math.random() < 0.075 * (night ? 1.3 : 1) * (nearSogo ? 1.5 : 1) * (nearHw ? 1.4 : 1)) type = Math.random() < 0.12 ? 'sports' : U.pick(MD.SPORTS || ['sports']); }
   let v = null;
   if (VSPEC[type].big) for (let t = 0; t < 4 && !v; t++) { // 大馬路上車多：多找幾個有空位的地方
     const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => bigRoad(type, e) && e.len > 30 && !e.market); if (!ne) break;
@@ -892,12 +901,15 @@ E.spawnTraffic = function (far) {
   }
   if (!v) {
     if (VSPEC[type].big) type = 'sedan';
-    const ne = randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 7 && e.len > 12 && !e.market); if (!ne) return null;
-    let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd;
-    const box = (type === 'scooter' && Math.random() < 0.22) ? U.pick([0xe91e63, 0x2ecc71, 0xf39c12]) : undefined;
-    v = makeAIOn(type, ne.e, fwd, ne.s, { box }); if (!v) return null;
+    for (let t = 0; t < (VSPEC[type].sport ? 4 : 1) && !v; t++) { /* 跑車多半在大馬路上；那裡車多，多找幾個有空位的地方 */
+      const ne = (VSPEC[type].sport && t < 3 && randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 4 && e.len > 20 && !e.market)) || randomEdgeNear(p.x, p.z, far || 0, 230, e => e.c <= 7 && e.len > 12 && !e.market); if (!ne) return null;
+      let fwd = Math.random() < 0.5; if (!allowed(ne.e, fwd)) fwd = !fwd;
+      const box = (type === 'scooter' && Math.random() < 0.22) ? U.pick([0xe91e63, 0x2ecc71, 0xf39c12]) : undefined;
+      v = makeAIOn(type, ne.e, fwd, ne.s, { box });
+    }
+    if (!v) return null;
   }
-  v.ai.cruise = VSPEC[type].big ? U.rand(8, 10.5) : U.rand(10, 14);
+  v.ai.cruise = VSPEC[type].big ? U.rand(8, 10.5) : VSPEC[type].sport ? U.rand(12, 16) : U.rand(10, 14);
   if (type === 'scooter') addRider(v);
   return v;
 };

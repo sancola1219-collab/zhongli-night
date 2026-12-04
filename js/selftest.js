@@ -423,6 +423,43 @@ window.SelfTest = function () {
     } finally { if (G.weather) G.weather.set('clear'); GR.clearTrample(); }
   }
 
+  // 20. 跑車：雷鋒超跑、長征 GT、風箏敞篷、蠻牛肌肉車、疾風改裝車、流光電動超跑
+  { const MD = G.models, NT = E.N_TRAFFIC, NC = E.N_CIV, SP = MD.SPORTS || [];
+    try {
+    // 模型：近看細緻、遠處簡化，每種輪框不一樣
+    const vc = {}, styles = {}; let lodOK = true; for (const t of SP) { const o = {}, c = MD.sportPaint(t, o), hi = MD.vehGeo(t, c, o).attributes.position.count, lo = MD.vehGeo(t, c, Object.assign({ lod: 1 }, o)).attributes.position.count; vc[t] = hi; if (lo > hi * 0.7) lodOK = false; styles[MD.sportRim(t)] = 1; }
+    ok('六種原創跑車都有細緻模型（遠處換簡化版），輪框各不相同', SP.length >= 6 && SP.every(t => vc[t] > 6000) && lodOK && Object.keys(styles).length >= 6, SP.map(t => MD.sportName(t) + ' ' + Math.round(vc[t] / 1000) + 'k').join('、') + ' 頂點');
+    // 車流裡有跑車：在清空的路上連續產生 600 台車來算比例（只看路上那幾十台太少，運氣差時會差很多），再確認路上真的看得到
+    const draws = (x, z, hour) => { fresh(); E.N_TRAFFIC = 0; T.tp(x, z); G.clock = hour; for (const v of G.vehicles.slice()) if (v.ai && !v.ai.police && !v.keep && !v.mission) E.removeVeh(v); let n = 0, s = 0; const ks = {}; for (let k = 0; k < 600; k++) { const v = E.spawnTraffic(0); if (!v) continue; n++; if (v.spec.sport || v.type === 'sports') { s++; ks[v.spec.name] = 1; } E.removeVeh(v); } return { r: s / Math.max(1, n), n, ks: Object.keys(ks) }; };
+    const day = draws(ST.x, ST.z, 14), sg = draws(SG.cx, SG.cz, 22);
+    E.N_TRAFFIC = NT; T.tp(ST.x, ST.z); G.clock = 14; E.repopulate(); let seen = 0, tot = 0; for (let k = 0; k < 4; k++) { G.sim(5); G.clock = 14; for (const v of G.vehicles) if (v.ai && !v.ai.police) { tot++; if (v.spec.sport || v.type === 'sports') seen++; } }
+    ok('車流裡大約一成是跑車，晚上 SOGO 附近更多', day.r > 0.05 && day.r < 0.16 && sg.r > day.r && sg.r < 0.3 && seen > 0, '新產生的車：白天車站 ' + (day.r * 100).toFixed(1) + '%（' + day.n + ' 台）、晚上 SOGO ' + (sg.r * 100).toFixed(1) + '%（' + sg.ks.join('、') + '）；車站路上實際 ' + Math.round(seen / Math.max(1, tot) * 100) + '%');
+    // 開起來不一樣：加速、極速、轉彎
+    let road = null; for (const e of W.edges) { if (e.c > 4 || e.len < 260 || e.o) continue; const a0 = W.edgePt(e, 0, 0), a1 = W.edgePt(e, e.len, 0); if (U.dist(a0.x, a0.z, a1.x, a1.z) > e.len * 0.985 && U.dist(a0.x, a0.z, ST.x, ST.z) < 2500) { road = e; break; } }
+    const drive = (type, analog) => {
+      fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; const q = W.edgePt(road, 20, 0), yaw = Math.atan2(q.dx, q.dz); T.tp(q.x, q.z); clearAround(q.x, q.z, 300); G.god = true;
+      const v = E.spawnVehicle(type, q.x, q.z, yaw, { fuel: 1 }); T.place(v, q.x, q.z, yaw); p.x = v.x + Math.cos(yaw) * 2.4; p.z = v.z - Math.sin(yaw) * 2.4; T.tap('KeyF'); const inV = p.veh === v;
+      let t = 0; Input.keys.KeyW = true; while (v.speed < 27.8 && t < 20) { G.sim(1 / 30); t += 1 / 30; } const t100 = t; let vmax = v.speed; for (let i = 0; i < 60; i++) { G.sim(1 / 30); vmax = Math.max(vmax, v.speed); } Input.keys.KeyW = false;
+      Input.keys.KeyS = true; t = 0; while (v.speed > 19.4 && t < 10) { G.sim(1 / 30); t += 1 / 30; } Input.keys.KeyS = false; let slip = 0;
+      if (analog) Input.axis = { x: 0.8, y: -0.3, on: true }; else Input.keys.KeyD = true; for (let i = 0; i < 30; i++) { G.sim(1 / 30); slip = Math.max(slip, Math.abs(U.angDiff(v.yaw, v.vdir))); } Input.keys.KeyD = false; Input.axis = { x: 0, y: 0, on: false };
+      G.exitVehicle(true); E.removeVeh(v); return { inV, t100, vmax, slip };
+    };
+    const base = drive('sedan'), dv = {}; for (const t of SP) dv[t] = drive(t);
+    const t100s = SP.map(t => dv[t].t100.toFixed(1)), distinct = new Set(t100s).size;
+    ok('玩家開跑車：每種的加速、極速都比一般車強而且各不相同（F 上車）', SP.every(t => dv[t].inV && dv[t].t100 < base.t100 * 0.6 && dv[t].vmax > base.vmax * 1.15) && distinct >= 4,
+      '0→100 公里：轎車 ' + base.t100.toFixed(1) + ' 秒；' + SP.map(t => MD.sportName(t).slice(0, 2) + ' ' + dv[t].t100.toFixed(1)).join('、'));
+    const m1 = drive('muscle', true), s1 = drive('super', true);
+    ok('手機搖桿開跑車也好控制（抓地輔助）；鍵盤開肌肉車比超跑容易甩尾', m1.slip < 0.07 && s1.slip < 0.07 && dv.muscle.slip > dv.super.slip, '搖桿側滑 ' + (m1.slip * 57.3).toFixed(1) + '°／' + (s1.slip * 57.3).toFixed(1) + '°；鍵盤 肌肉車 ' + (dv.muscle.slip * 57.3).toFixed(1) + '°、超跑 ' + (dv.super.slip * 57.3).toFixed(1) + '°');
+    // 可以搶路上的跑車；引擎聲換成那台車的音色
+    fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; { const q = W.edgePt(road, 120, 0); T.tp(q.x, q.z); clearAround(q.x, q.z, 200); }
+    const off = Math.max(1.4, Math.min(road.w / 4, 3.4)), q2 = W.edgePt(road, 130, off), av = E.spawnVehicle('tuner', q2.x, q2.z, Math.atan2(q2.dx, q2.dz), { fuel: 1 }); av.ai = { e: road, fwd: true, s: 130, off, cruise: 0.01, next: null, stuck: 0, mode: 'lane' }; G.sim(0.3);
+    const n0 = G.npcs.length; T.tp(av.x + Math.cos(av.yaw) * 2.3, av.z - Math.sin(av.yaw) * 2.3); G.sim(0.1); const pr = UI._c._p || ''; T.tap('KeyF'); const stolen = p.veh === av && G.npcs.length > n0;
+    let wave = '（沒有音效裝置，略過）'; try { Sfx.init(); if (Sfx.ctx && Sfx.eo) { Sfx.engine(true, 0.5, false); const w1 = Sfx.eo.type; G.exitVehicle(true); Sfx.engine(false, 0); wave = w1 + '→' + Sfx.eo.type; } } catch (e2) { wave = '（' + e2.message + '）'; }
+    ok('可以搶路上的跑車，引擎聲換成那台車的音色', /搶疾風/.test(pr) && stolen && (wave[0] === '（' || wave === 'square→sawtooth'), pr.replace('[F] ', '') + '　音色 ' + wave);
+    if (p.veh) G.exitVehicle(true); E.removeVeh(av);
+    } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; Input.keys.KeyW = Input.keys.KeyS = Input.keys.KeyD = false; Input.axis = { x: 0, y: 0, on: false }; G.god = false; if (p.veh) G.exitVehicle(true); G.clock = 15; T.tp(ST.x, ST.z); E.repopulate(); }
+  }
+
   // 12. 角色與存檔（第 9 格）
   fresh(); const keep = { char: p.char, pname: p.pname, look: p.look };
   const ch = G.CHARS[2]; G.newGame(ch, '測試員', 9); TestKit(); const s9 = G.readSlot(9);
