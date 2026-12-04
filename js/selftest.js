@@ -605,6 +605,27 @@ window.SelfTest = function () {
         good = !!bone && grp.has(7) && (G.looks.skirtN || 0) - n0 >= 2 && mv > 0.5; res = it.name + '：' + (bone ? '有' : '沒有') + '裙子骨頭、跑步時裙襬動了 ' + mv.toFixed(1) + ' 公分'; } }
       ok('試穿長裙：裙子是另外做的布，跑步時跟著腿擺動（不是黏在腿上的褲管）', good, res); }
     else ok('服飾店很多間', false, '沒有 boutique.js'); }
+  { const BQ = G.boutique, LKx = G.looks; // 服飾店的單件：上衣、褲裙換的是衣服本身（長褲能換成裙子），換上衣時下半身照舊、換褲裙時上衣照舊
+    if (BQ && BQ.sepCat && LKx) {
+      const shops = W.rooms.filter(r => r.type === 'clothes'), wsh = shops.find(r => BQ.kindOf(r) === 'women'), msh = shops.find(r => BQ.kindOf(r) === 'men');
+      const ft = wsh ? BQ.sepCat(wsh, 'f', 't') : [], fu = wsh ? BQ.sepCat(wsh, 'f', 'u') : [], mt = msh ? BQ.sepCat(msh, 'm', 't') : [], mu = msh ? BQ.sepCat(msh, 'm', 'u') : [];
+      const bodies = new Set(ft.map(q => q.rb.body)), skirts = fu.filter(q => q.rb.sk).length, legs = new Set(fu.filter(q => !q.rb.sk).map(q => q.rb.legs)), mbodies = new Set(mt.map(q => q.rb.body)), mlegs = new Set(mu.map(q => q.rb.legs));
+      ok('服飾店的上衣、褲裙是一件件不同的衣服（不是只換顏色）：背心、襯衫、針織衫、帽T、西裝外套；牛仔褲、長褲、短褲、西裝褲、各種裙子', bodies.size >= 4 && skirts >= 4 && legs.size >= 3 && mbodies.size >= 4 && mlegs.size >= 3,
+        '女裝店上衣 ' + ft.length + ' 件（' + bodies.size + ' 種）、褲裙 ' + fu.length + ' 件（裙子 ' + skirts + '、褲子 ' + legs.size + ' 種）；男裝店上衣 ' + mbodies.size + ' 種、褲子 ' + mlegs.size + ' 種');
+      const TUv = Object.values(BQ.TU), W0 = { body: 'Female_Adult_03', face: 'Female_Adult_03', cut: 'Female_Adult_03' }, sk = fu.find(q => q.rb.sk) || TUv.find(q => q.rb.sk), jean = TUv.find(q => q.k === 'u' && q.rb.legs === 'Female_Adult_01'), bz = TUv.find(q => q.k === 't' && q.rb.body === 'Business_Female_01');
+      const r1 = BQ.wear(W0, sk), r2 = BQ.wear(r1, bz), r3 = BQ.wear(r2, jean);
+      const seq = !!r1.sk && r1.body === W0.body && r2.body === bz.rb.body && !!r2.sk && !r3.sk && r3.legs === 'Female_Adult_01' && r3.body === bz.rb.body && BQ.isOn(r3, bz) && BQ.isOn(r3, jean) && !BQ.isOn(r3, sk);
+      const grp = rb => { const a = LKx.build(Object.assign({}, rb)); if (!a) return null; let m = null; a.fbx.traverse(o => { if (o.isSkinnedMesh && (!m || o.geometry.groups.length > m.geometry.groups.length)) m = o; }); return m ? new Set(m.geometry.groups.map(x => x.materialIndex)) : null; };
+      const gs = grp(r1), gm = grp(BQ.wear(BQ.wear({ body: 'Male_Adult_09', face: 'Male_Adult_09', cut: 'Male_Adult_09' }, BQ.TU['t:msu:1']), BQ.TU['u:msr:0']));
+      ok('換穿單件：小雯的長褲換成裙子 → 換西裝外套（裙子還在）→ 換牛仔褲（外套還在）；男生西裝外套配短褲，腿換成短褲那個模型的', seq && !!gs && gs.has(7) && !!gm && gm.has(6),
+        (seq ? '順序對' : '順序錯') + '、裙子' + (gs ? (gs.has(7) ? '有' : '沒有') + '裙子的布' : '組不出來（模型還沒載完）') + '、西裝配短褲' + (gm ? (gm.has(6) ? '換了腿' : '沒換腿') : '組不出來'));
+    } else ok('服飾店的單件', false, '沒有 sepCat'); }
+  { // 點商店、對話的選項不會出拳；選單剛關掉的那一下點擊也不算（不然點「離開」就打到旁邊的店員、被抓）
+    const el = document.createElement('div'); el.className = 'ui'; document.body.appendChild(el); const busy0 = G.busy, off0 = G.busyOff; G.busy = false;
+    const md = t => { Input.mpressed[0] = false; t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); const r = !!Input.mpressed[0]; Input.mpressed[0] = false; Input.mb[0] = false; return r; };
+    const onUi = md(el); G.busyOff = performance.now(); const justAfter = md(document.body); G.busyOff = performance.now() - 1000; const later = md(document.body); G.busy = busy0; G.busyOff = off0; el.remove();
+    ok('點商店、對話的選項不會打到路人；選單剛關掉的那一下點擊也不算出拳', !onUi && !justAfter && later, '點選項 ' + (onUi ? '出拳了' : '沒出拳') + '、剛關選單 ' + (justAfter ? '出拳了' : '沒出拳') + '、過一秒再點 ' + (later ? '出拳' : '沒反應'));
+  }
   fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
   // 17. 黑市（醫院旁）、新槍械、火箭爆炸、戰車、開山刀、警察升級裝備
   { const AR = G.arms, TK = G.tank, PO = G.police, guns = WORDER.filter(w => !WEAPONS[w].melee);

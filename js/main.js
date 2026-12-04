@@ -839,6 +839,7 @@ function frame(now) {
   if (!G.paused && dt < 0.5) autoQuality(dt);
   dt = Math.min(dt, 0.05);
   G.frameN = (G.frameN || 0) + 1; renderer.shadowMap.needsUpdate = G.frameN % 2 === 0;
+  if (G.busy || G.paused || UI.mapOpen) G.busyOff = performance.now(); // 選單、暫停剛關掉的那一下滑鼠點擊不算攻擊（core.js 的 mousedown 會看）
   if (UI.mapOpen && G.started) { if (Input.hit('KeyM') || Input.hit('Escape')) UI.toggleMap(false); } // 看大地圖時遊戲暫停
   else if (!G.paused) tick(dt);
   else if (!G.started && !G.freezeCam) {

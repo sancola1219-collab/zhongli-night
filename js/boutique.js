@@ -1,6 +1,7 @@
 'use strict';
 /* 服飾店：店裡細緻的擺設（掛著衣服的吊衣桿、圓形衣架、模特兒、試衣間、立鏡、折好的衣服、鞋牆、帽子展示桌、櫃台）、
-   試穿與購買（款式、上衣／褲子／鞋子顏色、帽子、眼鏡），買過的放在衣櫃裡可以隨時換回來。
+   試穿與購買（整套、單件上衣、褲子／裙子、鞋子、帽子、眼鏡），買過的放在衣櫃裡可以隨時換回來。
+   單件上衣換的是上半身的衣服本身（背心換襯衫、帽T、西裝外套…），褲裙換的是下半身（長褲換短褲、裙子），可以跟現在穿的任何一件搭。
    cityb.js 的 furnish() 遇到服飾店呼叫 G.boutique.furnish(ctx)；跟店員買東西的選單包住 G.roomMenu；試穿時的鏡頭由 main.js 的 updateCamera 問 G.boutique.cam()。 */
 (function () {
 const BQ = G.boutique = {};
@@ -353,6 +354,75 @@ BQ.cat = function (room, g) {
   items.sort((a, b) => TPLS.indexOf(TV[a.t]) - TPLS.indexOf(TV[b.t]) || a.v.localeCompare(b.v)); // 同一類的排在一起
   return (CAT[key] = items);
 };
+/* ===================== 單件：上衣、褲子／裙子（跟現在穿的任何一件搭；換的是衣服本身，不是只換顏色） =====================
+   上衣＝換上半身的真人模型（背心、襯衫、針織衫、帽T、西裝外套…）＋顏色＋花樣；褲裙＝換腿（牛仔褲、長褲、短褲、西裝褲、運動褲）或改穿裙子。 */
+const TU = BQ.TU = {}, STPL = BQ.STPL = [];
+const S = (k, id, g, tags, price, vs, fn) => { const t = { k, id, g, tags, price, n: vs.length }; STPL.push(t); vs.forEach((v, i) => { const [name, rb] = fn(v), vid = id + ':' + i; for (const q in rb) if (rb[q] === undefined) delete rb[q]; TU[k + ':' + vid] = { k, v: vid, t: id, g, tags, name, price, rb }; }); };
+const TOP = (...a) => S('t', ...a), BOT = (...a) => S('u', ...a);
+// ---- 女生上衣 ----
+TOP('ftk', 'f', ['casual', 'street', 'sport', 'dress', 'skirt'], 290, [null, 'white', 'black', 'red', 'pink', 'mint', 'yellow', 'sky', 'lav', 'navy'], c => [c ? nm(c) + '細肩背心' : '紫色綁帶背心', { body: FA3, shirt: cv(c) }]);
+TOP('ftkp', 'f', ['casual', 'street', 'dress', 'skirt'], 390, [['white', 'stripe', 'navy', null, '藍白條紋'], ['cream', 'floral', 'rose', 'yellow', '碎花'], ['navy', 'dot', 'white', null, '點點'], ['gold', 'leopard', 'black', 'brown', '豹紋']], ([c, p, c2, c3, n]) => [n + '細肩背心', { body: FA3, shirt: cv(c), tp: PT(p, c2, c3) }]);
+TOP('fsh', 'f', ['office', 'shirt', 'casual', 'skirt'], 490, [null, 'white', 'sky', 'lblue', 'khaki', 'black', 'lav'], c => [c ? nm(c) + '襯衫' : '粉紅短袖襯衫', { body: FA1, shirt: cv(c) }]);
+TOP('fshp', 'f', ['office', 'shirt', 'casual', 'skirt', 'street'], 590, [['sky', 'pin', 'navy', '細條紋'], ['white', 'check', 'red', '紅格子'], ['cream', 'floral', 'rose', '碎花'], ['navy', 'dot', 'white', '點點']], ([c, p, c2, n]) => [n + '襯衫', { body: FA1, shirt: cv(c), tp: PT(p, c2, 'yellow') }]);
+TOP('fkn', 'f', ['knit', 'office', 'skirt', 'casual'], 790, [null, 'cream', 'grey', 'pink', 'navy', 'beige', 'lav'], c => [c ? nm(c) + '針織開襟衫' : '咖啡色針織開襟衫', c ? { body: FA9, shirt: cv(c), tp: PT('knit') } : { body: FA9 }]);
+TOP('fho', 'f', ['street', 'sport', 'casual'], 690, [null, 'grey', 'pink', 'lav', 'mint', 'white', 'navy', 'red'], c => [c ? nm(c) + '帽T' : '黑色螢光綠帽T', { body: FA12, shirt: cv(c) }]);
+TOP('fhoc', 'f', ['street'], 790, [['olive', 'khaki', 'brown', '綠'], ['grey', 'dgrey', 'white', '灰']], ([c, c2, c3, n]) => [n + '迷彩帽T', { body: FA12, shirt: cv(c), tp: PT('camo', c2, c3) }]);
+TOP('fbz', 'f', ['suit', 'office'], 1690, [null, 'grey', 'navy', 'ivory', 'wine', 'khaki'], c => [c ? nm(c) + '西裝外套' : '黑色西裝外套', { body: FB, shirt: cv(c) }]);
+// ---- 女生褲子 ----
+BOT('fjn', 'f', ['casual', 'street', 'pants'], 690, [null, 'denim', 'black'], c => [c === 'denim' ? '深藍牛仔褲' : c ? '黑色牛仔褲' : '淺色牛仔褲', { legs: FA1, pants: cv(c) }]);
+BOT('fsl', 'f', ['casual', 'office', 'sport', 'pants'], 590, [null, 'white', 'khaki', 'navy', 'grey', 'wine', 'beige'], c => [(c ? nm(c) : '黑色') + '合身長褲', { legs: FA3, pants: cv(c) }]);
+BOT('fst', 'f', ['office', 'knit', 'casual', 'pants'], 790, [null, 'khaki', 'grey', 'navy', 'camel'], c => [(c ? nm(c) : '黑色') + '直筒長褲', { legs: FA9, pants: cv(c) }]);
+BOT('fwd', 'f', ['suit', 'office'], 1290, [null, 'grey', 'navy', 'beige', 'ivory'], c => [(c ? nm(c) : '黑色') + '西裝寬褲', { legs: FB, pants: cv(c) }]);
+BOT('fsr', 'f', ['street', 'sport', 'casual', 'pants'], 590, [null, 'black', 'khaki', 'white', 'pink'], c => [c ? nm(c) + '反摺短褲' : '牛仔反摺短褲', { legs: FA12, pants: cv(c) }]);
+BOT('ftp', 'f', ['sport', 'street'], 690, ['navy', 'black', 'red', 'grey', 'pink'], c => [nm(c) + '運動褲', { legs: FA3, pants: cv(c), bp: PT('track', 'white') }]);
+// ---- 女生裙子 ----
+BOT('fmn', 'f', ['skirt', 'street', 'dress'], 490, ['black', 'white', 'red', 'pink', 'navy', 'camel'], c => [nm(c) + '短裙', { sk: SK('mini', c) }]);
+BOT('fmnp', 'f', ['skirt', 'street'], 590, [['denim', 'denim', null, null, '牛仔短裙'], ['gold', 'leopard', 'black', 'brown', '豹紋短裙'], ['olive', 'camo', 'khaki', 'brown', '迷彩短裙']], ([c, p, c2, c3, n]) => [n, { sk: SK('mini', c, p, c2, c3) }]);
+BOT('fpl', 'f', ['skirt', 'street', 'sport'], 690, ['black', 'grey', 'navy', 'white'], c => [nm(c) + '百褶裙', { sk: SK('pleat', c) }]);
+BOT('fplp', 'f', ['skirt', 'street'], 790, [['navy', 'dgreen', 'yellow', '藍綠'], ['red', 'black', 'white', '紅黑'], ['camel', 'brown', 'cream', '駝色']], ([c, c2, c3, n]) => [n + '格紋百褶裙', { sk: SK('pleat', c, 'plaid', c2, c3) }]);
+BOT('fplt', 'f', ['skirt', 'street'], 890, [['black', '黑百褶裙'], ['grey', '灰百褶裙']], ([c, n]) => [n + '＋黑褲襪', { sk: SK('pleat', c), tights: C.black }]);
+BOT('fpc', 'f', ['skirt', 'office', 'suit'], 690, ['black', 'grey', 'navy', 'khaki', 'wine'], c => [nm(c) + '窄裙', { sk: SK('pencil', c) }]);
+BOT('fpct', 'f', ['office', 'suit'], 790, [['black', 'black'], ['grey', 'black'], ['navy', 'dgrey']], ([c, t]) => [nm(c) + '窄裙＋褲襪', { sk: SK('pencil', c), tights: cv(t) }]);
+BOT('fmd', 'f', ['skirt', 'dress', 'knit'], 790, ['khaki', 'navy', 'rose', 'cream', 'black'], c => [nm(c) + '傘裙', { sk: SK('midi', c) }]);
+BOT('fmdp', 'f', ['skirt', 'dress', 'knit'], 890, [['wine', 'dot', 'white', null, '酒紅點點'], ['navy', 'plaid', 'dgreen', 'yellow', '藍綠格紋'], ['dgrey', 'check', 'grey', null, '灰格子']], ([c, p, c2, c3, n]) => [n + '傘裙', { sk: SK('midi', c, p, c2, c3) }]);
+BOT('fmx', 'f', ['skirt', 'dress'], 890, ['black', 'navy', 'wine', 'mint', 'cream'], c => [nm(c) + '長裙', { sk: SK('maxi', c) }]);
+BOT('fmxp', 'f', ['skirt', 'dress', 'knit'], 990, [['navy', 'floral', 'white', 'yellow', '藏青碎花'], ['cream', 'floral', 'rose', 'green', '米白碎花'], ['ldenim', 'denim', null, null, '牛仔']], ([c, p, c2, c3, n]) => [n + '長裙', { sk: SK('maxi', c, p, c2, c3) }]);
+// ---- 男生上衣 ----
+TOP('mte', 'm', ['casual', 'street', 'sport'], 290, [null, 'white', 'black', 'grey', 'red', 'yellow', 'green', 'orange'], c => [c ? nm(c) + 'T恤' : '藏青印花T恤', { body: MA9, shirt: cv(c) }]);
+TOP('mtep', 'm', ['casual', 'street'], 390, [['white', 'stripe', 'navy', null, '藍白條紋'], ['white', 'stripe', 'red', null, '紅白條紋'], ['olive', 'camo', 'khaki', 'brown', '綠迷彩'], ['grey', 'camo', 'dgrey', 'white', '灰迷彩']], ([c, p, c2, c3, n]) => [n + 'T恤', { body: MA9, shirt: cv(c), tp: PT(p, c2, c3) }]);
+TOP('mpo', 'm', ['casual', 'sport'], 590, [null, 'white', 'navy', 'red', 'green', 'yellow'], c => [c ? nm(c) + 'POLO衫' : '條紋POLO衫', { body: MA1, shirt: cv(c) }]);
+TOP('mjy', 'm', ['sport'], 690, [['navy', 'white'], ['red', 'black'], ['green', 'white'], ['yellow', 'navy']], ([c, c2]) => [nm(c) + '球衣', { body: MA1, shirt: cv(c), tp: PT('wide', c2) }]);
+TOP('mhe', 'm', ['casual', 'sport'], 590, [null, 'dgreen', 'wine', 'grey', 'navy', 'black'], c => [c ? nm(c) + '亨利衫' : '紅色亨利衫', { body: MA6, shirt: cv(c) }]);
+TOP('mch', 'm', ['casual', 'street'], 690, [null, 'blue', 'green', 'black'], c => [(c ? CN[c] : '紅') + '格子襯衫', { body: MDL, shirt: cv(c) }]);
+TOP('mchp', 'm', ['street', 'casual'], 790, [['red', 'black', 'white', '紅黑'], ['navy', 'dgreen', 'yellow', '藍綠'], ['grey', 'black', 'red', '灰']], ([c, c2, c3, n]) => [n + '格紋襯衫', { body: MDL, shirt: cv(c), tp: PT('plaid', c2, c3) }]);
+TOP('mos', 'm', ['office'], 790, ['white', 'sky', 'pink', 'grey'], c => [nm(c) + '細格襯衫', { body: MDL, shirt: cv(c) }]);
+TOP('mjk', 'm', ['street'], 1290, [null, 'black', 'khaki', 'dgreen', 'wine'], c => [c ? nm(c) + '外套＋白T' : '牛仔外套＋白T', { body: MA12, shirt: cv(c) }]);
+TOP('mjkc', 'm', ['street'], 1390, [['olive', 'khaki', 'brown', '綠'], ['grey', 'dgrey', 'white', '灰']], ([c, c2, c3, n]) => [n + '迷彩外套＋白T', { body: MA12, shirt: cv(c), tp: PT('camo', c2, c3) }]);
+TOP('mbz', 'm', ['office', 'suit'], 1590, [null, 'navy', 'grey', 'beige', 'black', 'wine'], c => [c ? nm(c) + '西裝外套' : '格紋西裝外套', { body: MA3, shirt: cv(c) }]);
+TOP('msu', 'm', ['suit', 'office'], 1990, [null, 'grey', 'navy', 'beige', 'dgrey'], c => [c ? nm(c) + '西裝外套＋領帶' : '黑西裝外套＋紅領帶', { body: MB, shirt: cv(c) }]);
+// ---- 男生褲子 ----
+BOT('mjn', 'm', ['casual', 'street'], 590, [null, 'denim', 'black'], c => [c === 'denim' ? '深藍牛仔褲' : c ? '黑色牛仔褲' : '淺色牛仔褲', { legs: MA9, pants: cv(c) }]);
+BOT('mjd', 'm', ['casual', 'street'], 690, [null], () => ['深色直筒牛仔褲', { legs: MA6 }]);
+BOT('mjr', 'm', ['street'], 890, [null], () => ['反摺牛仔褲＋工作靴', { legs: MDL }]);
+BOT('mcn', 'm', ['casual', 'office'], 590, ['khaki', 'black', 'grey', 'navy', 'beige'], c => [nm(c) + '休閒長褲', { legs: MA9, pants: cv(c) }]);
+BOT('msr', 'm', ['casual', 'sport', 'street'], 490, [null, 'white', 'navy', 'black', 'grey'], c => [(c ? nm(c) : '卡其') + '短褲', { legs: MA1, pants: cv(c) }]);
+BOT('msp', 'm', ['suit', 'office'], 990, [null, 'grey', 'navy', 'beige', 'dgrey'], c => [(c ? nm(c) : '黑色') + '西裝褲', { legs: MB, pants: cv(c) }]);
+BOT('mtp', 'm', ['sport', 'street'], 590, ['navy', 'black', 'red', 'grey'], c => [nm(c) + '運動褲', { legs: MA9, pants: cv(c), bp: PT('track', 'white') }]);
+/* 這家店賣哪些單件（跟整套一樣：店的種類決定賣哪類，每個款式至少挑一個顏色，同一家每次都一樣） */
+const SCAT = {};
+BQ.sepCat = function (room, g, k) {
+  g = g || genderOf(); const kind = BQ.kindOf(room), K = KIND[kind], seed = Math.round((room.x || 0) * 7 + (room.z || 0) * 13), key = k + kind + g + seed, s0 = k === 't' ? 31 : 41;
+  if (SCAT[key]) return SCAT[key];
+  if (K.g !== '*' && K.g !== g) return (SCAT[key] = []);
+  const ts = STPL.filter(t => t.k === k && t.g === g && (!K.tags || t.tags.some(x => K.tags.indexOf(x) >= 0))).map((t, i) => [hh(seed, i, s0), t]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  if (!ts.length) return (SCAT[key] = []);
+  const total = ts.reduce((n, t) => n + t.n, 0), n = Math.min(total, Math.max(ts.length, 16 + Math.floor(hh(seed, 1, s0 + 1) * 9))), used = new Set(), out = [];
+  for (let q = 0; out.length < n && q < 4000; q++) { const t = ts[q % ts.length], v0 = Math.floor(hh(seed, q, s0 + 2) * t.n);
+    for (let d = 0; d < t.n; d++) { const id = k + ':' + t.id + ':' + ((v0 + d) % t.n); if (!used.has(id)) { used.add(id); out.push(TU[id]); break; } } }
+  const f = K.cheap || 1, items = out.map(v => Object.assign({}, v, { price: Math.max(190, Math.round(v.price * f * (0.88 + 0.24 * hh(seed, shash(v.v), s0 + 3)) / 100) * 100 - 10) }));
+  items.sort((a, b) => STPL.findIndex(t => t.k === k && t.id === a.t) - STPL.findIndex(t => t.k === k && t.id === b.t) || a.v.localeCompare(b.v));
+  return (SCAT[key] = items);
+};
 /* 衣服樣本的顏色（清單上的小圓點、店裡模特兒）：沒換色的用原本模型的顏色 */
 const hex3 = a => (Math.round(a[0]) << 16) | (Math.round(a[1]) << 8) | Math.round(a[2]);
 const stOf = n => { const I = LK() && LK().info && LK().info[n]; return I && I.bs ? I.bs : null; };
@@ -385,31 +455,46 @@ function baseRb() { // 現在穿的（沒有自訂過就照角色原本的）
 const ward = () => { const p = P0(), c = charOf(), w = (p.look && p.look.ward) || []; return new Set(w.concat(c ? ['b:' + c.av] : [])); }; // 衣櫃：買過的東西
 /* 一件商品 → 套到外觀上（試穿、穿上都用） */
 const GK = ['legs', 'sk', 'tp', 'bp', 'tights', 'tuck', 'oid']; // 整套衣服的欄位（換一套時先清掉）
-const orig = (rb, f) => { const o = rb.oid && VAR[rb.oid]; if (!o) return null; return f === 'sk' ? (o.rb.sk ? o.rb.sk.c : null) : (o.rb[f] != null ? o.rb[f] : null); }; // 這套原本的顏色
+/* 上半身、下半身各是什麼（比對用）：上衣＝身體模型＋顏色＋花樣；下半身＝裙子（＋褲襪）或是腿的模型＋顏色＋花樣 */
+const n0 = x => x == null ? null : x, cl = o => JSON.parse(JSON.stringify(o));
+const ptN = t => t ? [t.p, n0(t.c2), n0(t.c3)] : null, skN = k => k ? [k.k, n0(k.c), k.p || null, n0(k.c2), n0(k.c3)] : null;
+const topOf = rb => JSON.stringify([rb.body, n0(rb.shirt), ptN(rb.tp)]);
+const botOf = rb => JSON.stringify(rb.sk ? ['sk', skN(rb.sk), n0(rb.tights)] : ['lg', rb.legs || rb.body, n0(rb.pants), ptN(rb.bp), n0(rb.tights)]);
+BQ.topOf = topOf; BQ.botOf = botOf;
+function setTop(rb, src) { // 只換上衣：下半身照舊（原本的褲子是身體模型自己的腿 → 先記成「別人的腿」，換了身體也還在）
+  if (!rb.sk && !rb.legs) rb.legs = rb.body;
+  rb.body = src.body; rb.shirt = n0(src.shirt); if (src.tp) rb.tp = cl(src.tp); else delete rb.tp;
+  delete rb.tuck; delete rb.oid; if (rb.legs === rb.body) delete rb.legs;
+}
+function setBot(rb, src) { // 只換褲子／裙子：上衣照舊
+  for (const k of ['legs', 'sk', 'bp', 'tights', 'tuck', 'oid']) delete rb[k]; rb.pants = null;
+  if (src.sk) rb.sk = cl(src.sk); else { rb.legs = src.legs || src.body; rb.pants = n0(src.pants); if (src.bp) rb.bp = cl(src.bp); }
+  if (src.tights != null) rb.tights = src.tights; if (rb.legs === rb.body) delete rb.legs;
+}
 function wear(rb, it) {
   rb = Object.assign({}, rb);
   if (it.k === 'o') { for (const k of GK) delete rb[k]; rb.shirt = null; rb.pants = null; Object.assign(rb, JSON.parse(JSON.stringify(it.rb))); rb.oid = it.v; }
   else if (it.k === 'b') { for (const k of GK) delete rb[k]; rb.body = it.v; rb.shirt = null; rb.pants = null; }
-  else if (it.k === 's') rb.shirt = it.v !== null ? it.v : orig(rb, 'shirt');
-  else if (it.k === 'p') { if (rb.sk) { const c = it.v !== null ? it.v : orig(rb, 'sk'); if (c != null) rb.sk = Object.assign({}, rb.sk, { c }); } else rb.pants = it.v !== null ? it.v : orig(rb, 'pants'); } // 穿裙子時換的是裙子的顏色
+  else if (it.k === 't') setTop(rb, it.rb);
+  else if (it.k === 'u') setBot(rb, it.rb);
   else if (it.k === 'f') rb.shoe = it.v;
   else if (it.k === 'h') { if (it.v) { rb.hat = it.v === 'beaniep' ? 'beanie' : it.v; rb.pom = it.v === 'beaniep'; rb.hatC = it.c; } else { rb.hat = null; rb.pom = false; rb.hatC = null; } }
   else if (it.k === 'g') rb.glass = it.v || null;
   return rb;
 }
 const idOf = it => it.k + ':' + (it.v === null || it.v === undefined ? '' : it.v) + (it.k === 'h' && it.v ? ':' + it.c : '');
-const isOn = (rb, it) => it.k === 'o' ? rb.oid === it.v : it.k === 'b' ? rb.body === it.v && !rb.oid
-  : it.k === 's' ? (it.v === null ? rb.shirt == null || rb.shirt === orig(rb, 'shirt') : rb.shirt === it.v)
-  : it.k === 'p' ? (() => { const cur = rb.sk ? rb.sk.c : rb.pants; return it.v === null ? cur == null || cur === orig(rb, rb.sk ? 'sk' : 'pants') : cur === it.v; })()
+const isOn = (rb, it) => it.k === 'o' ? rb.oid === it.v : it.k === 'b' ? !rb.oid && topOf(rb) === topOf({ body: it.v }) && botOf(rb) === botOf({ body: it.v })
+  : it.k === 't' ? topOf(rb) === topOf(it.rb) : it.k === 'u' ? botOf(rb) === botOf(it.rb)
   : it.k === 'f' ? (rb.shoe == null ? null : rb.shoe) === it.v
   : it.k === 'h' ? (it.v ? (rb.hat === (it.v === 'beaniep' ? 'beanie' : it.v) && !!rb.pom === (it.v === 'beaniep') && rb.hatC === it.c) : !rb.hat) : (rb.glass || null) === (it.v || null);
 BQ.isOn = isOn; BQ.wear = wear;
 /* 把外觀（真人模型的 rb）同步到遠處拼裝人物的欄位，然後換上 */
+const SHORTS = { Female_Adult_12: 1, Male_Adult_01: 1 }; // 腿是短褲的模型
 function putOn(rb, ward2, commit) { // commit：真的穿上（寫進 P.look、會存檔）；試穿只換模型，不改存檔用的外觀
   const p = P0(), c = charOf(), L = Object.assign({}, p.look);
   L.rb = rb; if (ward2) L.ward = ward2;
   L.shirt = rb.shirt != null ? rb.shirt : (c ? c.look.shirt : L.shirt); L.pants = rb.sk ? rb.sk.c : rb.pants != null ? rb.pants : (c ? c.look.pants : L.pants); rb.ps = L.shirt; rb.pp = L.pants;
-  L.bottom = rb.sk ? 'skirt' : c && c.look.bottom ? c.look.bottom : L.bottom === 'skirt' ? 'pants' : L.bottom; // 遠處的拼裝人物也穿裙子
+  L.bottom = rb.sk ? 'skirt' : SHORTS[rb.legs || rb.body] ? 'shorts' : 'pants'; // 遠處的拼裝人物也穿裙子、短褲
   if (rb.shoe != null) L.shoe = rb.shoe; L.hat = rb.hat === 'cap' ? 'cap' : rb.hat === 'conical' ? 'conical' : null; L.hatColor = rb.hatC || 0x222222; L.glasses = rb.glass || null;
   if (commit) p.look = L; G.ent.relook(p.h, L);
 }
@@ -419,16 +504,20 @@ function catalog(tab) {
   if (tab === 'w') { // 衣櫃：角色原本的衣服＋買過的整套
     const w = ward(), out = c ? [{ k: 'b', v: c.av, name: '原本的衣服', price: 0 }] : [];
     for (const id of w) { if (id.indexOf('o:') === 0 && VAR[id.slice(2)] && VAR[id.slice(2)].g === g) out.push(VAR[id.slice(2)]); else if (id.indexOf('b:') === 0 && (!c || id.slice(2) !== c.av)) { const o = BQ.OUTFITS[g].find(q => q[0] === id.slice(2)); if (o) out.push({ k: 'b', v: o[0], name: o[1], price: o[2] }); } }
+    for (const id of w) if (TU[id] && TU[id].g === g && TU[id].k === 't') out.push(TU[id]); // 買過的單件：上衣、褲裙
+    for (const id of w) if (TU[id] && TU[id].g === g && TU[id].k === 'u') out.push(TU[id]);
     return out;
   }
-  if (tab === 's') return [{ k: 's', v: null, name: '原本的顏色', price: 0 }].concat(BQ.SHIRT.map(v => ({ k: 's', v, name: cn(v) + '色上衣', price: 250, col: v })));
-  if (tab === 'p') return [{ k: 'p', v: null, name: '原本的顏色', price: 0 }].concat(BQ.PANTS.map(v => ({ k: 'p', v, name: cn(v) + '色褲子／裙子', price: 250, col: v })));
+  if (tab === 's' || tab === 'p') { // 單件：第一個是角色原本的那件（免費換回來）
+    const k = tab === 's' ? 't' : 'u', av = c ? c.av : 'Male_Adult_09', o = k === 't' ? { k, v: 'orig', name: '原本的上衣', price: 0, rb: { body: av, shirt: null } } : { k, v: 'orig', name: '原本的' + (SHORTS[av] ? '短褲' : '褲子'), price: 0, rb: { legs: av, pants: null } };
+    return [o].concat(BQ.room ? BQ.sepCat(BQ.room, g, k) : []);
+  }
   if (tab === 'f') return [{ k: 'f', v: null, name: '原本的鞋子', price: 0 }].concat(BQ.SHOES.map(v => ({ k: 'f', v, name: cn(v) + '色鞋子', price: 390, col: v })));
   if (tab === 'h') { const out = [{ k: 'h', v: null, name: '不戴帽子', price: 0 }]; for (const h of BQ.HATS) for (const col of h[3]) out.push({ k: 'h', v: h[0], c: col, name: (h[0] === 'conical' ? '' : cn(col)) + h[1], price: h[2], col }); return out; }
   return [{ k: 'g', v: null, name: '不戴眼鏡', price: 0 }].concat(BQ.GLASS.map(o => ({ k: 'g', v: o[0], name: o[1], price: o[2] })));
 }
 BQ.catalog = catalog;
-const TABS = [['b', '款式'], ['w', '衣櫃'], ['s', '上衣'], ['p', '褲裙'], ['f', '鞋子'], ['h', '帽子'], ['g', '眼鏡']];
+const TABS = [['b', '整套'], ['s', '上衣'], ['p', '褲裙'], ['w', '衣櫃'], ['f', '鞋子'], ['h', '帽子'], ['g', '眼鏡']];
 
 /* ===================== 試穿面板 ===================== */
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -450,7 +539,7 @@ BQ.open = function (room) {
   if (!G.ent.isOpen('clothes')) { UI.sub(room.name + '已經打烊了（11:00～22:00）。', 2.5); return; }
   if (BQ.on) return; css(); let el = $('bqsel'); if (!el) { el = document.createElement('div'); el.id = 'bqsel'; el.className = 'ui'; document.body.appendChild(el); el.addEventListener('keydown', e => e.stopPropagation()); }
   const p = P0(), K = KIND[BQ.kindOf(room)]; BQ.on = true; BQ.room = room; BQ.worn = baseRb(); BQ.try = Object.assign({}, BQ.worn); BQ.sel = null; BQ.tab = 'b';
-  BQ.msg = BQ.forG(room) ? K.hi : '店員：我們是' + K.label + '，' + (genderOf() === 'f' ? '女生' : '男生') + '的衣服要到別家喔（帽子、眼鏡、鞋子、顏色可以看看）。';
+  BQ.msg = BQ.forG(room) ? K.hi : '店員：我們是' + K.label + '，' + (genderOf() === 'f' ? '女生' : '男生') + '的衣服要到別家喔（帽子、眼鏡、鞋子可以看看）。';
   BQ.fp = G.fpv && G.fpv.on; if (BQ.fp) G.fpv.on = false; // 試穿時看第三人稱
   const s = room.bq; if (s) { p.x = s.spot[0]; p.z = s.spot[1]; p.yaw = s.face; } p.speed = 0; p.vy = 0;
   BQ.seed = p.h.seed; p.h.seed = 0.5; // 站好面對鏡頭（不要播「東張西望」的站姿，那個會轉身）
@@ -465,14 +554,33 @@ BQ.close = function () {
   UI.sub('（點一下畫面就能繼續走動）', 2);
 };
 function tryOn(it) { BQ.sel = it; BQ.try = wear(BQ.try, it); putOn(BQ.try); BQ.msg = '試穿中：' + it.name + '…'; BQ.render(); }
+/* 這件上衣／下半身是不是已經有了：角色原本的、衣櫃裡買過的單件、整套裡的那一件都算 */
+function owns(w, k, sig) {
+  const f = k === 't' ? topOf : botOf, c = charOf(); if (c && f({ body: c.av }) === sig) return true;
+  for (const id of w) { const rb = id.indexOf('o:') === 0 && VAR[id.slice(2)] ? VAR[id.slice(2)].rb : TU[id] && TU[id].k === k ? TU[id].rb : id.indexOf('b:') === 0 ? { body: id.slice(2) } : null; if (rb && f(rb) === sig) return true; }
+  return false;
+}
 function buy() {
   const it = BQ.sel, p = P0(); if (!it) return;
   const w = ward(), id = idOf(it), own = it.price === 0 || w.has(id);
   if (!own) { if (p.money < it.price) { BQ.msg = '錢不夠（還差 $' + (it.price - p.money) + '）。'; BQ.render(); return; } p.money -= it.price; w.add(id); if (typeof Sfx !== 'undefined' && Sfx.tone) Sfx.tone(880, 0.08, 0.15, 'sine'); }
-  // 現在試穿的整套都算穿上（之前試穿、但還沒買的東西退回原本的）
-  let rb = BQ.worn; for (const t of TABS) { const cur = catalog(t[0]).find(x => isOn(BQ.try, x)); if (cur && (cur.price === 0 || w.has(idOf(cur)))) rb = wear(rb, cur); } rb = wear(rb, it); // 整套先、顏色後（換整套會把顏色清掉）
+  // 現在試穿的：上衣、褲裙、鞋子、帽子、眼鏡各自看——已經有的（買過、角色原本的）就穿上，還沒買的退回原本穿的
+  const T = BQ.try; let rb = Object.assign({}, BQ.worn);
+  if (topOf(T) !== topOf(rb) && owns(w, 't', topOf(T))) setTop(rb, T);
+  if (botOf(T) !== botOf(rb) && owns(w, 'u', botOf(T))) setBot(rb, T);
+  for (const t of TABS) if ('fhg'.indexOf(t[0]) >= 0) { const cur = catalog(t[0]).find(x => isOn(T, x)); if (cur && (cur.price === 0 || w.has(idOf(cur)))) rb = wear(rb, cur); }
+  rb = wear(rb, it);
+  if (rb.oid && VAR[rb.oid] && (topOf(VAR[rb.oid].rb) !== topOf(rb) || botOf(VAR[rb.oid].rb) !== botOf(rb))) delete rb.oid; // 已經不是那一整套了
+  if (!rb.oid) for (const i2 of w) { const o = i2.indexOf('o:') === 0 && VAR[i2.slice(2)]; if (o && topOf(o.rb) === topOf(rb) && botOf(o.rb) === botOf(rb)) { rb.oid = o.v; break; } } // 剛好搭成買過的一整套
   BQ.worn = rb; BQ.try = Object.assign({}, rb); putOn(rb, Array.from(w), true); G.save && G.save();
   BQ.msg = (own ? '換上了：' : '買了：') + it.name + (own ? '' : '（-$' + it.price + '）') + '，已經存檔。'; BQ.render();
+}
+const hx = c => '#' + (c >>> 0).toString(16).padStart(6, '0');
+function swOf(it) { // 單件的小圓點：主色（沒換色的用模型原本的顏色），有花樣的半邊是花樣的顏色
+  const r = it.rb, pt = r.sk ? (r.sk.p ? r.sk : null) : it.k === 't' ? r.tp : r.bp;
+  const c1 = it.k === 't' ? (r.shirt != null ? r.shirt : BQ.colsOf({ body: r.body })[0]) : r.sk ? r.sk.c : r.pants != null ? r.pants : BQ.colsOf({ body: r.legs })[1];
+  const c2 = r.tights != null ? r.tights : pt && pt.c2 != null ? pt.c2 : null;
+  return '<i class="bq-sw" style="background:' + (c2 != null ? 'linear-gradient(135deg,' + hx(c1) + ' 55%,' + hx(c2) + ' 55%)' : hx(c1)) + '"></i>';
 }
 BQ.render = function () {
   const el = $('bqsel'); if (!el || !BQ.on) return;
@@ -480,16 +588,17 @@ BQ.render = function () {
   const K = KIND[BQ.kindOf(BQ.room)]; let h = '<div class="bq-h">' + esc(BQ.room.name || '服飾店') + '<em>' + esc(K.label) + (BQ.tab === 'b' && list.length ? '・' + list.length + ' 套' : '') + '</em><span>$' + p.money + '</span></div>';
   h += '<div class="bq-tabs">' + TABS.map(t => '<button class="bq-tab' + (BQ.tab === t[0] ? ' on' : '') + '" data-t="' + t[0] + '">' + t[1] + '</button>').join('') + '</div><div class="bq-list">';
   if (BQ.tab === 'b' && !list.length) h += '<div class="bq-note">這家是' + esc(K.label) + '，沒有賣' + (genderOf() === 'f' ? '女生' : '男生') + '穿的整套衣服。可以到別家服飾店看看，或在這裡買帽子、眼鏡、鞋子。</div>';
+  if ((BQ.tab === 's' || BQ.tab === 'p') && list.length <= 1) h += '<div class="bq-note">這家是' + esc(K.label) + '，沒有賣' + (genderOf() === 'f' ? '女生' : '男生') + '穿的' + (BQ.tab === 's' ? '上衣' : '褲子、裙子') + '。可以換回原本的，或到別家服飾店看看。</div>';
   if (BQ.tab === 'w' && list.length <= 1) h += '<div class="bq-note">衣櫃裡只有原本的衣服。買過的整套衣服會放在這裡，到哪一家服飾店都能免費換穿。</div>';
   list.forEach((it, i) => {
     const own = it.price === 0 || w.has(idOf(it)), worn = isOn(BQ.worn, it), on = BQ.sel && idOf(BQ.sel) === idOf(it);
-    h += '<button class="bq-it' + (on ? ' on' : '') + (worn ? ' wear' : '') + '" data-i="' + i + '">' + (it.k === 'o' ? (cs => '<i class="bq-sw" style="background:linear-gradient(#' + cs[0].toString(16).padStart(6, '0') + ' 50%,#' + cs[1].toString(16).padStart(6, '0') + ' 50%)"></i>')(BQ.colsOf(it.rb)) : it.col !== undefined ? '<i class="bq-sw" style="background:#' + it.col.toString(16).padStart(6, '0') + '"></i>' : '') + '<span>' + esc(it.name) + '<small>' + (worn ? '穿著中' : own ? (it.price ? '<b>衣櫃裡有</b>' : '免費') : '$' + it.price) + '</small></span></button>';
+    h += '<button class="bq-it' + (on ? ' on' : '') + (worn ? ' wear' : '') + '" data-i="' + i + '">' + (it.k === 'o' ? (cs => '<i class="bq-sw" style="background:linear-gradient(#' + cs[0].toString(16).padStart(6, '0') + ' 50%,#' + cs[1].toString(16).padStart(6, '0') + ' 50%)"></i>')(BQ.colsOf(it.rb)) : it.k === 't' || it.k === 'u' ? swOf(it) : it.col !== undefined ? '<i class="bq-sw" style="background:#' + it.col.toString(16).padStart(6, '0') + '"></i>' : '') + '<span>' + esc(it.name) + '<small>' + (worn ? '穿著中' : own ? (it.price ? '<b>衣櫃裡有</b>' : '免費') : '$' + it.price) + '</small></span></button>';
   });
   h += '</div><div class="bq-msg">' + esc(BQ.msg || '') + '</div>';
   const it = BQ.sel, own = it && (it.price === 0 || w.has(idOf(it))), worn = it && isOn(BQ.worn, it);
   h += '<div class="bq-foot"><button class="bq-zoom">' + (BQ.zoom ? '看全身' : '近看') + '</button><button class="bq-buy' + (!it || worn || (!own && p.money < it.price) ? ' no' : '') + '">' + (!it ? '先點一件試穿' : worn ? '已經穿著了' : own ? '穿上' : '購買並穿上 $' + it.price) + '</button><button class="bq-out">離開</button></div>';
   const sc = el.scrollTop; el.innerHTML = h; el.style.display = 'block'; el.scrollTop = sc;
-  el.querySelectorAll('.bq-tab').forEach(b => b.onclick = () => { BQ.tab = b.dataset.t; BQ.zoom = BQ.tab === 'h' || BQ.tab === 'g' ? 1 : BQ.tab === 'f' ? 0 : BQ.zoom; BQ.render(); });
+  el.querySelectorAll('.bq-tab').forEach(b => b.onclick = () => { BQ.tab = b.dataset.t; BQ.zoom = BQ.tab === 'h' || BQ.tab === 'g' ? 1 : BQ.tab === 'f' || BQ.tab === 'p' ? 0 : BQ.zoom; BQ.render(); });
   el.querySelectorAll('.bq-it').forEach(b => b.onclick = () => tryOn(list[+b.dataset.i]));
   el.querySelector('.bq-zoom').onclick = () => { BQ.zoom = BQ.zoom ? 0 : 1; BQ.render(); };
   el.querySelector('.bq-buy').onclick = () => { if (BQ.sel && !isOn(BQ.worn, BQ.sel)) buy(); };

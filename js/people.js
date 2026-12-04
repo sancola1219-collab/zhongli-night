@@ -11,6 +11,60 @@ const CLIPS = { idle: 'm_idle_neutral_01', idle2: 'm_idle_look_around_01', idle3
 const BN = { spine: 'Bip01_Spine1', head: 'Bip01_Head', armL: 'Bip01_L_UpperArm', armR: 'Bip01_R_UpperArm', foreL: 'Bip01_L_Forearm', foreR: 'Bip01_R_Forearm', legL: 'Bip01_L_Thigh', legR: 'Bip01_R_Thigh', shinL: 'Bip01_L_Calf', shinR: 'Bip01_R_Calf', handR: 'Bip01_R_Hand' };
 const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), QT = new THREE.Quaternion(), QA = new THREE.Quaternion(), QR = new THREE.Quaternion(), QX = new THREE.Quaternion(), QY = new THREE.Quaternion(), QZ = new THREE.Quaternion(), EU = new THREE.Euler(), V1 = new THREE.Vector3();
 
+/* ---------- 頭髮材質（主角、路人、自訂髮型都用這個） ----------
+   原本是「透明度 0.45 以下整塊剪掉」的硬邊，加上 Lambert 沒有高光，黑頭髮看起來像一片黑色貼在頭上。改成：
+   1. 髮尾用 alpha-to-coverage（4 倍抗鋸齒的取樣點）照透明度一根根淡出；沒有抗鋸齒的機器照舊剪邊。
+   2. 沿著髮絲方向的高光（Kajiya-Kay）：帶髮色的柔和亮帶，被陰影擋住就沒有（原本還有一道偏白的細亮帶，在瀏海往內捲的折邊會亮成一條白線，拿掉了）。
+   3. 髮絲細節：貼圖跟自己模糊後的版本比亮暗（一根根的明暗），高光的亮度、位置跟著變，才看得出是一絲一絲。 */
+const HAIR_LIGHT = `
+vec3 hairT = vec3( 0.0 ), hairC = vec3( 0.0 ); float hairS = 0.0, hairN = 1.0, hairU = 0.0;
+void RE_Direct_Hair( const in IncidentLight directLight, const in GeometricContext geometry, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+  RE_Direct_Lambert( directLight, geometry, material, reflectedLight );
+  if ( hairS <= 0.0 ) return;
+  vec3 H = normalize( directLight.direction + geometry.viewDir ), N = geometry.normal;
+  float sh = ( hairN - 1.0 ) * 0.07;
+  vec3 T2 = normalize( hairT + N * ( -0.14 + sh ) );
+  float b = dot( T2, H ), s2 = pow( max( 0.0, 1.0 - b * b ), 16.0 );
+  float lit = smoothstep( 0.0, 0.55, dot( N, directLight.direction ) ) * smoothstep( -0.25, 0.25, hairU ); // 朝下的面（瀏海往內捲的折邊、髮尾底下）沒有高光，不然會變成一條白線
+  reflectedLight.directDiffuse += directLight.color * ( lit * hairS ) * ( s2 * hairK.y * hairC );
+}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Hair
+`;
+PP.hairK = new THREE.Vector3(0, 0.12, 0.4); // x 沒用（留著位置）、高光強度、髮絲明暗加強多少（調整用）
+PP.hairify = function (m) {
+  if (m.userData.hair) return m;
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m), gl = G.renderer && G.renderer.getContext(), a2c = !!(gl && gl.getParameter(gl.SAMPLES) > 0);
+  m.userData.hair = true; m.alphaTest = m.alphaTest || 0.45; m.side = THREE.DoubleSide; m.extensions = Object.assign({}, m.extensions, { derivatives: true });
+  if (a2c) { m.alphaToCoverage = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.ZeroFactor; } // 不能是 OPAQUE（three 會把 alpha 設成 1），用「直接蓋上去」的混合
+  m.onBeforeCompile = function (sh, r) {
+    if (prev) prev.call(this, sh, r);
+    sh.uniforms.hairK = { value: PP.hairK };
+    sh.fragmentShader = (a2c ? '#define HAIR_A2C\n' : '') + sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 hairK;')
+      .replace('#include <lights_lambert_pars_fragment>', '#include <lights_lambert_pars_fragment>\n' + HAIR_LIGHT)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  #ifdef USE_MAP
+  { vec4 hb4 = texture2D( map, vUv, 3.0 ); /* 模糊版本會混到旁邊透明的黑底：除以模糊後的不透明度，邊緣的髮尾才不會被當成特別亮 */
+    float hL = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) ), hB = dot( hb4.rgb * diffuse, vec3( 0.299, 0.587, 0.114 ) ) / max( hb4.a, 0.15 ); hairN = clamp( ( hL + 0.003 ) / ( hB + 0.003 ), 0.3, 1.8 ); diffuseColor.rgb *= mix( 1.0, hairN, hairK.z ); }
+  #endif`)
+      .replace('#include <alphatest_fragment>', `#ifdef HAIR_A2C
+  { diffuseColor.a *= clamp( 0.7 + 0.3 * hairN, 0.0, 1.0 ); /* 邊緣附近暗的髮絲先透明：瀏海下緣散成一根根的髮尾，不是一條直線 */
+    float aw = max( fwidth( diffuseColor.a ), 1e-3 ); diffuseColor.a = clamp( ( diffuseColor.a - alphaTest ) / ( aw + 0.2 ) + 0.5, 0.0, 1.0 ); if ( diffuseColor.a < 0.04 ) discard; }
+  #else
+  if ( diffuseColor.a < alphaTest ) discard;
+  #endif`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+  { vec3 upV = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ), t = upV - normal * dot( normal, upV ); float tl = length( t );
+    hairT = t / max( tl, 1e-4 ); hairU = dot( normal, upV ); hairS = smoothstep( 0.12, 0.45, tl ) * pow( hairN, 1.5 ); /* 頭頂（髮絲往四面八方）高光淡掉 */
+    hairC = clamp( diffuseColor.rgb / ( dot( diffuseColor.rgb, vec3( 0.3333 ) ) + 0.03 ) * 0.25, 0.0, 1.0 ); }`);
+  };
+  m.customProgramCacheKey = () => prevKey() + '|hair2' + (a2c ? 'a' : '');
+  m.needsUpdate = true;
+  return m;
+};
+PP.hairMat = map => PP.hairify(new THREE.MeshLambertMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide }));
+
 /* ---------- 載入 ---------- */
 PP.load = function () {
   if (!THREE.FBXLoader || !THREE.SkeletonUtils || location.protocol === 'file:') return;
@@ -31,7 +85,7 @@ function prep(name, fbx, TL) {
   const tex = k => { const t = TL.load('assets/people/' + name + '_' + k + '.png'); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
   mesh.material = [].concat(mesh.material).map(m => {
     const nm = m.name || '';
-    if (/opacity/i.test(nm)) return new THREE.MeshLambertMaterial({ map: tex('opacity'), alphaTest: 0.45, side: THREE.DoubleSide });
+    if (/opacity/i.test(nm)) return PP.hairMat(tex('opacity'));
     return new THREE.MeshLambertMaterial({ map: tex(/head/i.test(nm) ? 'head' : 'body') });
   });
   mesh.frustumCulled = false; mesh.castShadow = true;

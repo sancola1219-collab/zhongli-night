@@ -46,7 +46,7 @@ TC.init = function () {
   stick = $('tcStick'); knob = stick.firstChild;
   for (const b of root.querySelectorAll('button')) { btn[b.id || b.dataset.k] = b; bindBtn(b); }
   // 搖桿、轉視角：按在空白的地方（不是按鈕、不是選單）
-  const isFree = e => !e.target.closest('button, #dialog, #menu, #timing, #bigmap, #overlay, #charsel, #slotsel, input, #prompt');
+  const isFree = e => !e.target.closest('button, #dialog, #menu, #timing, #bigmap, #overlay, #charsel, #slotsel, #bqsel, #wpick, input, #prompt'); // 服飾店試穿清單要能用手指上下滑
   addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' && !/[?&]mobile=1/.test(location.search)) return;
     if (!isFree(e) || !G.started || G.paused) return;

@@ -257,7 +257,12 @@ const Input = {
     addEventListener('mousemove', e => {
       if (document.pointerLockElement === canvas) { this.mdx += e.movementX || 0; this.mdy += e.movementY || 0; }
     });
-    addEventListener('mousedown', e => { if (e.target && e.target.closest && e.target.closest('.tc, #dialog, #menu, #timing, #bigmap, #overlay, #charsel, #slotsel')) return; this.mb[e.button] = true; this.mpressed[e.button] = true; }); // 點介面按鈕不算開槍
+    addEventListener('mousedown', e => {
+      if (e.target && e.target.closest && e.target.closest('.tc, .ui, #dialog, #menu, #timing, #bigmap, #overlay, #charsel, #slotsel, #bqsel, #wpick')) return; // 點介面按鈕（商店、試穿、對話）不算開槍
+      if (e.target === canvas && !(G.touch && G.touch.on) && canvas.requestPointerLock && document.pointerLockElement !== canvas) return; // 滑鼠還沒鎖定：這一下是「點畫面把滑鼠抓回來」，不是出拳
+      if (G.busy || performance.now() - (G.busyOff || -1e9) < 400) return; // 選單、試穿剛關掉的那一下點擊也不算（不然一按離開就打到旁邊的店員）
+      this.mb[e.button] = true; this.mpressed[e.button] = true;
+    });
     addEventListener('mouseup', e => { this.mb[e.button] = false; });
     addEventListener('wheel', e => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
     addEventListener('contextmenu', e => e.preventDefault());
