@@ -626,6 +626,11 @@ window.SelfTest = function () {
     const onUi = md(el); G.busyOff = performance.now(); const justAfter = md(document.body); G.busyOff = performance.now() - 1000; const later = md(document.body); G.busy = busy0; G.busyOff = off0; el.remove();
     ok('點商店、對話的選項不會打到路人；選單剛關掉的那一下點擊也不算出拳', !onUi && !justAfter && later, '點選項 ' + (onUi ? '出拳了' : '沒出拳') + '、剛關選單 ' + (justAfter ? '出拳了' : '沒出拳') + '、過一秒再點 ' + (later ? '出拳' : '沒反應'));
   }
+  { fresh(); if (G.fpv.on) T.tap('KeyV'); const res = []; // 洗澡、洗衣服、打電動、上班這些快轉，畫面暗下來時會把人藏起來；結束後第三人稱要看得到自己（以前要切一次第一人稱才會出現）
+    for (const k of ['shower', 'laundry', 'game']) { G.life.skip({ hours: 0.5, kind: k, title: 't' }); let n = 0; while (p.skip && n < 900) { G.tick(1 / 60); Input.endFrame(); n++; } G.sim(0.2); res.push(k + (p.h.g.visible ? ' 看得到' : ' 不見了')); }
+    T.tap('KeyV'); G.sim(0.1); const fpHid = G.fpv.active() && !p.h.g.visible; T.tap('KeyV'); G.sim(0.1);
+    ok('洗澡、洗衣服、打電動快轉完，第三人稱看得到自己（第一人稱照樣藏起來）', res.every(r => /看得到/.test(r)) && fpHid && p.h.g.visible, res.join('、') + (fpHid ? '' : '、第一人稱沒藏'));
+  }
   fresh(); G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
   // 17. 黑市（醫院旁）、新槍械、火箭爆炸、戰車、開山刀、警察升級裝備
   { const AR = G.arms, TK = G.tank, PO = G.police, guns = WORDER.filter(w => !WEAPONS[w].melee);

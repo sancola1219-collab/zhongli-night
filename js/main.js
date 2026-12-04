@@ -647,6 +647,7 @@ function syncPlayer(dt) {
     }
     return;
   }
+  g.visible = !((G.fpv && G.fpv.active()) || (G.arms && G.arms.scoped && G.arms.scoped())); // 走路時每格照現況決定身體要不要畫（第一人稱、狙擊鏡才藏）：洗澡、洗衣服、打電動、上班、搭公車快轉時畫面暗下來會把人藏起來，以前結束後沒有放回來，要切一次第一人稱才看得到
   if (G.swim && G.swim.sync(g, dt)) return; // 跳河、游泳、爬上岸、爬梯子、走階梯的全身動作（swim.js）
   const mf = moveFeel(dt); P.phase += dt * (P.speed > 0.05 ? Math.max(P.speed * (P.crouch ? 3.4 : 2.3), 6) : 0) + dt * mf.shuffle; // 慢慢走時步子變小但步頻不掉（一起步就跨出第一步、不會腳不動在滑）；原地轉身踩小碎步
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
