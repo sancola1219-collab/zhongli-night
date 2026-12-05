@@ -678,7 +678,7 @@ const VSPEC = {
 };
 /* 大車的前軸 fa、後軸 ra（雙軸取中間）、聯結車鞍座 hitch、拖車插銷 king、車門位置 door：跟 trucks.js 的模型一致 */
 for (const k in VSPEC) { const B = MD.BIG && MD.BIG[k]; if (VSPEC[k].big && B) Object.assign(VSPEC[k], { fa: B.fa, ra: B.ra, hitch: B.hitch, king: B.king, door: B.door || 0 }); }
-E.VSPEC = VSPEC;
+E.VSPEC = VSPEC; E.vidN = 0;
 const CCOL = [0xe6e8ea, 0xa9adb3, 0x1c1c1e, 0x2b4c7e, 0x8b1e1e, 0x4a5a3a, 0xc9b28a, 0x5a6470, 0x3a2a22];
 const SCOL = [0xd8342a, 0x2f7fd0, 0xf1c40f, 0xecf0f1, 0x2ecc71, 0x34495e, 0xff8fb1, 0x1c1c1e, 0x8e44ad];
 const LIGHT_GEO = () => E._lg || (E._lg = new THREE.BoxGeometry(0.44, 0.08, 0.26));
@@ -690,7 +690,7 @@ E.spawnVehicle = function (type, x, z, yaw, o) {
   const v = {
     type, spec, x, z, y: W.groundY(x, z), yaw, vdir: yaw, speed: 0, steer: 0, hp: spec.hp,
     fuel: o.fuel !== undefined ? o.fuel : U.rand(0.45, 1), color, g, driver: null, ai: null,
-    police: type === 'police', dead: false, burn: 0, inp: null, wreckT: 0, home: o.home || null, gopt, spin: 0,
+    police: type === 'police', dead: false, burn: 0, inp: null, wreckT: 0, home: o.home || null, gopt, spin: 0, vid: ++E.vidN, // vid：先後順序（路口讓車、互卡時誰先走）
   };
   if (MD.vehInfo(type).glass) { const gl = new THREE.Mesh(MD.glassGeo(type), G.mat.glass); gl.renderOrder = 2; g.add(gl); v.glass = gl; }
   if (type === 'police') {
@@ -787,28 +787,187 @@ E.physDrive = function (v, thr, st, hb, dt) {
   staticCollide(v);
   if (piv) { v.rx = v.x + Math.sin(v.yaw) * s.ra; v.rz = v.z + Math.cos(v.yaw) * s.ra; v.fx = undefined; }
 };
-function blockedAhead(v) {
-  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), p = G.player, reach = v.spec.big ? 6 + v.speed * 1.5 : 4 + v.speed * 0.9;
-  for (const o of G.vehicles) {
-    if (o === v || o === v.trl || Math.abs((o.y || 0) - (v.y || 0)) > 2.5) continue; // 高架上下兩層不算
-    const dx = o.x - v.x, dz = o.z - v.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
-    const fd = dx * fx + dz * fz; if (fd <= 0 || fd > reach + o.spec.len / 2 + v.spec.len / 2) continue;
-    if (Math.abs(dx * fz - dz * fx) < (v.spec.wid + o.spec.wid) / 2 + 0.25) { blockedAhead.o = o; const oa = (o.tow || o).ai; if (oa && oa.bus && oa.bus.dwell > 0) return 'stop'; return (oa && oa.mode !== 'free') ? 'ai' : 'obst'; } // 拖車算車頭的；停站的公車：後面的車會繞過去
+/* 沿著自己的路線往前 d 公尺（從車身中心算）的車道點：超過這段路就接到下一段（用下一段自己的車道位置） */
+function routePt(v, ai, d, off) {
+  const e = ai.e, s = ai.s + (ai.fwd ? d : -d), len = e.len;
+  if (s >= 0 && s <= len) return W.edgePt(e, s, off * (ai.fwd ? 1 : -1));
+  const n = ai.next; if (!n) return W.edgePt(e, U.clamp(s, 0, len), off * (ai.fwd ? 1 : -1));
+  const over = Math.min(s > len ? s - len : -s, n.e.len);
+  return W.edgePt(n.e, n.fwd ? over : n.e.len - over, (laneOff(v, n.e) + off - ai.off) * (n.fwd ? 1 : -1)); // 正在繞障礙物：下一段路也偏一樣多
+}
+/* 沿著自己接下來的路線（這段路、下一段路）距離 d 的地方：路中心點、行進方向 (fx,fz)、右手邊 (rx,rz)、那段路的車道位置 lo、路寬 w */
+function routeFrame(v, ai, d) {
+  let e = ai.e, fwd = ai.fwd, s = ai.s + (fwd ? d : -d), lo = ai.off;
+  if (s < 0 || s > e.len) { const n = ai.next; if (n && n.e) { const over = Math.min(s > e.len ? s - e.len : -s, n.e.len); e = n.e; fwd = n.fwd; s = fwd ? over : e.len - over; lo = laneOff(v, e); } else s = U.clamp(s, 0, e.len); }
+  const c = W.edgePt(e, s, 0), sg = fwd ? 1 : -1;
+  return { x: c.x, z: c.z, rx: -c.dz * sg, rz: c.dx * sg, fx: c.dx * sg, fz: c.dz * sg, lo, w: e.w, d };
+}
+/* 點 (x,z) 投影到前方路線 PATH（車身中心 → 兩個車道點）：PJ.u 沿路線的距離、PJ.d 離路線多遠；在車身中心後面、超過路線終點回 false */
+const PATH = [0, 0, 0, 0, 0, 0, 0], PJ = { u: 0, d: 0 };
+function pathProj(P, x, z) {
+  let ok = false;
+  for (let k = 0; k < 2; k++) {
+    const ax = P[2 * k], az = P[2 * k + 1], sx = P[2 * k + 2] - ax, sz = P[2 * k + 3] - az, l2 = sx * sx + sz * sz; if (l2 < 1e-6) continue;
+    let t = ((x - ax) * sx + (z - az) * sz) / l2;
+    if (k === 0 && t < 0) return false;
+    if (k === 1 && t > 1 && !ok) return false;
+    t = t < 0 ? 0 : t > 1 ? 1 : t; const qx = ax + sx * t - x, qz = az + sz * t - z, d = Math.sqrt(qx * qx + qz * qz);
+    if (!ok || d < PJ.d) { PJ.d = d; PJ.u = (k ? P[6] : 0) + t * Math.sqrt(l2); ok = true; }
   }
-  if (!p.veh && !p.dead && Math.abs(p.y - (v.y || 0)) < 2.5) {
-    const dx = p.x - v.x, dz = p.z - v.z, fd = dx * fx + dz * fz;
-    if (fd > 0 && fd < reach + 2.5 && Math.abs(dx * fz - dz * fx) < v.spec.wid / 2 + 0.6) return 'obst';
+  return ok;
+}
+const ONE = [0], carEnds = s => s.cends || (s.cends = [-(s.len / 2 - s.wid / 2), 0, s.len / 2 - s.wid / 2]); // 車身沿中線取三點（頭、中、尾）
+/* 人站在路面上才擋車（站在人行道邊、公車站牌下等車的人不算：公車靠站會貼著人行道） */
+const onRoad = (v, ai, n, u) => { const F = routeFrame(v, ai, u); return Math.abs((n.x - F.x) * F.rx + (n.z - F.z) * F.rz) < F.w / 2 + 0.2; };
+/* 前方擋路：沿著自己接下來要走的路線（含轉彎、下一段路）看，不是只看車頭正前方——轉彎時、路口裡橫過來的車也看得到 */
+function blockedAhead(v) {
+  const ai = v.ai, p = G.player, hl = v.spec.len / 2, reach = v.spec.big ? 6 + v.speed * 1.5 : 4 + v.speed * 0.9, Lp = hl + reach + 1;
+  const off = ai.offNow !== undefined ? ai.offNow : ai.off, q1 = routePt(v, ai, Lp * 0.5, off), q2 = routePt(v, ai, Lp, off), P = PATH;
+  P[0] = v.x; P[1] = v.z; P[2] = q1.x; P[3] = q1.z; P[4] = q2.x; P[5] = q2.z; P[6] = Math.hypot(q1.x - v.x, q1.z - v.z);
+  blockedAhead.o = null; const R = Lp + 14, w0 = v.spec.wid / 2 + 0.25, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), ign = ai.ignT > G.t ? ai.ign : null; let best = null, bu = 1e9;
+  for (const o of G.vehicles) {
+    if (o === v || o === v.trl || Math.abs((o.y || 0) - (v.y || 0)) > 2.5 || (ign && (o === ign || o.tow === ign))) continue; // 高架上下兩層不算
+    const dx = o.x - v.x, dz = o.z - v.z; if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
+    const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw);
+    if (ox * fx + oz * fz < -0.5 && o.ai && o.ai.dodge > 0) ai.hugT = G.t + 0.8; // 對向有車正在繞路邊停的車：靠右邊讓它過
+    if (dx * fx + dz * fz < 0 && ox * fx + oz * fz > 0.5) continue; // 跟在後面的車不算
+    const lat = w0 + o.spec.wid / 2, ends = o.spec.big ? bigOffs(o.spec) : carEnds(o.spec); /* 機車也取頭中尾（橫停在路邊的機車會凸進路面） */
+    for (const k of ends) { if (!pathProj(P, o.x + ox * k, o.z + oz * k) || PJ.d >= lat || PJ.u < 0.2) continue; if (PJ.u - hl < reach + o.spec.wid / 2 && PJ.u < bu) { bu = PJ.u; best = o; } }
+  }
+  ai.blkO = null;
+  if (best) {
+    const o = best, own = o.tow || o, oa = own.ai; blockedAhead.o = o; ai.blkO = own;
+    let cyc = false, mn = v.vid; if (oa && oa.mode !== 'free') { let c = own; for (let i = 0; i < 8 && c && c.ai; i++) { if (c.vid < mn) mn = c.vid; const b = c.ai.blkO; if (b === v) { cyc = true; break; } c = b; } }
+    if (cyc && mn === v.vid) { if (!(ai.mut0 > 0)) ai.mut0 = G.t; if (G.t - ai.mut0 > 1) { ai.ign = own; ai.ignT = G.t + 2.5; ai.mut0 = 0; } } else ai.mut0 = 0; // 幾台車繞一圈互相擋住（A 等 B、B 等 C、C 等 A）超過 1 秒：裡面最早來的那台先走，其他繼續等
+    if (oa && oa.bus && oa.bus.dwell > 0) return 'stop'; return (oa && oa.mode !== 'free') ? 'ai' : 'obst'; // 拖車算車頭的；停站的公車：後面的車會繞過去
+  }
+  if (!p.veh && !p.dead && Math.abs(p.y - (v.y || 0)) < 2.5 && Math.abs(p.x - v.x) < R && Math.abs(p.z - v.z) < R) {
+    if (pathProj(P, p.x, p.z) && PJ.u > 0.2 && PJ.u < reach + 2.5 && PJ.d < v.spec.wid / 2 + 0.6 && onRoad(v, ai, p, PJ.u)) { blockedAhead.ped = p; return 'obst'; }
   }
   for (const n of G.npcs) {
     if (n.hp <= 0 || Math.abs((n.y || 0) - (v.y || 0)) > 2.5) continue;
     const dx = n.x - v.x, dz = n.z - v.z; if (Math.abs(dx) > 20 || Math.abs(dz) > 20) continue;
-    const fd = dx * fx + dz * fz;
-    if (fd > 0 && fd < reach + 2 && Math.abs(dx * fz - dz * fx) < v.spec.wid / 2 + 0.5) return 'ped';
+    if (pathProj(P, n.x, n.z) && PJ.u > 0.2 && PJ.u < reach + 2 && PJ.d < v.spec.wid / 2 + 0.5 && onRoad(v, ai, n, PJ.u)) { blockedAhead.ped = n; return 'ped'; }
   }
   return null;
 }
+/* ===== 路口讓車 =====
+   要開進三條路以上交會的路口前先「預約」：自己穿過路口的路線（進路口點 → 路口中心的車道點 → 出路口點）跟正在路口裡（已預約）的車、
+   或在路口前等比較久的車的路線交叉，就在停止線前等；出口那段路塞住、整台車開不出去也不進去（不卡在路口中間）。車尾離開路口才放掉預約。 */
+const ptSeg2 = (px, pz, ax, az, bx, bz) => { const sx = bx - ax, sz = bz - az, l2 = sx * sx + sz * sz; let t = l2 > 1e-9 ? ((px - ax) * sx + (pz - az) * sz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const qx = ax + sx * t - px, qz = az + sz * t - pz; return qx * qx + qz * qz; };
+function segSeg2(ax, az, bx, bz, cx, cz, dx, dz) {
+  const o1 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), o2 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax), o3 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx), o4 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
+  if (o1 * o2 < 0 && o3 * o4 < 0) return 0;
+  return Math.min(ptSeg2(ax, az, cx, cz, dx, dz), ptSeg2(bx, bz, cx, cz, dx, dz), ptSeg2(cx, cz, ax, az, bx, bz), ptSeg2(dx, dz, ax, az, bx, bz));
+}
+function pathsHit(P, Q, tol) { const t2 = tol * tol; for (let i = 0; i + 3 < P.length; i += 2) for (let j = 0; j + 3 < Q.length; j += 2) if (segSeg2(P[i], P[i + 1], P[i + 2], P[i + 3], Q[j], Q[j + 1], Q[j + 2], Q[j + 3]) < t2) return true; return false; }
+function jPath(v, ai, J, n) {
+  const e = ai.e, sg = ai.fwd ? 1 : -1, off = ai.off * sg, back = J.r + v.spec.len / 2 + 1;
+  const a = W.edgePt(e, ai.fwd ? Math.max(0, e.len - back) : Math.min(e.len, back), off), b = W.edgePt(e, ai.fwd ? e.len : 0, off);
+  const o2 = laneOff(v, n.e) * (n.fwd ? 1 : -1), d2 = Math.min(n.e.len, J.r + v.spec.len / 2 + 1), c0 = W.edgePt(n.e, n.fwd ? 0 : n.e.len, o2), c = W.edgePt(n.e, n.fwd ? d2 : n.e.len - d2, o2);
+  return [a.x, a.z, (b.x + c0.x) / 2, (b.z + c0.z) / 2, c.x, c.z];
+}
+/* 預約的路線：已經開到出口那段路的車，只算它現在車身佔的位置（路口很密時，它停在下一個路口的線前，不要還擋著上一個路口） */
+const BODY = [0, 0, 0, 0];
+function rsvPath(r) { const o = r.v, oa = o.ai; if (oa.e !== r.ex || oa.fwd !== r.exFwd) return r.p; const k = o.spec.len / 2 - o.spec.wid / 2 + (o.trl ? o.trl.spec.len : 0), fx = Math.sin(o.yaw), fz = Math.cos(o.yaw); BODY[0] = o.x - fx * k; BODY[1] = o.z - fz * k; BODY[2] = o.x + fx * (o.spec.len / 2 - o.spec.wid / 2); BODY[3] = o.z + fz * (o.spec.len / 2 - o.spec.wid / 2); return BODY; }
+const jLive = r => !r.v.removed && r.v.ai && r.v.ai.mode !== 'free' && r.v.ai.rsv && r.v.ai.rsv.indexOf(r) >= 0;
+function exitRoom(v, ai, J) { // 出口那段路在路口外面有沒有空間停整台車（路段從路口中心算起）；路夠寬時汽車不管機車（機車騎路邊）
+  const n = ai.next, need = J.r + v.spec.len + (v.trl ? v.trl.spec.len : 0) + 1.5, skipSc = v.type !== 'scooter' && n.e.w >= 10;
+  for (const o of G.vehicles) { const oa = o.ai; if (o === v || !oa || oa.e !== n.e || oa.fwd !== n.fwd || oa.mode === 'free' || (skipSc && o.type === 'scooter')) continue; const d = n.fwd ? oa.s : n.e.len - oa.s; if (d - o.spec.len / 2 < need && o.speed < 2.5) return false; }
+  return true;
+}
+function dropRsv(ai, J) { const R = ai.rsv; if (R) for (let i = R.length - 1; i >= 0; i--) if (R[i].J === J) { const a = J.rs, k = a ? a.indexOf(R[i]) : -1; if (k >= 0) a.splice(k, 1); R.splice(i, 1); } }
+function jYield(v, ai, J, rem, tgt, blk) {
+  const R = ai.rsv || (ai.rsv = []), n = ai.next, ds = rem - (J.sig ? J.r + 4.4 : J.r + 2.5) - v.spec.len / 2;
+  for (const r of R) if (r.J === J) { if (blk && ds > 0.5 && v.speed < 0.5) { dropRsv(ai, J); break; } return tgt; } // 已經預約了（還沒進路口就被前面擋住停下來：先放掉，不要讓別的方向的車白等）
+  if (ds > 3 + v.speed * 0.5 + v.speed * v.speed / 14 || (blk && ds > 1)) return tgt; // 還遠、或前面還有車在排
+  const path = jPath(v, ai, J, n), w = v.spec.wid;
+  let full = false, ok = ds < -0.6 || (ai.police && G.player.wanted > 0) || (!!ai.jw && ai.jw.J === J && G.t - ai.jw.t0 > 12); // 已經壓過停止線（來不及停）、出勤的警車、等超過 12 秒（路口很密互相等）：直接進去（前面有車還是會停，不會撞上）
+  if (!ok) {
+    ok = true; const rs = J.rs || (J.rs = []), t0 = ai.jw && ai.jw.J === J ? ai.jw.t0 : G.t;
+    for (let i = rs.length - 1; i >= 0; i--) { const r = rs[i]; if (!jLive(r)) { rs.splice(i, 1); continue; } if (r.en === ai.e && r.enFwd === ai.fwd) continue; /* 同一條車道前後跟著走的車：跟車距離自己會管 */ if (pathsHit(path, rsvPath(r), (w + r.w) / 2 + 0.4)) { ok = false; break; } }
+    const wq = J.wq; if (ok && wq) for (let i = wq.length - 1; i >= 0; i--) { const q = wq[i], qa = q.v.ai; if (q.v === v) continue; if (q.v.removed || !qa || qa.jw !== q) { wq.splice(i, 1); continue; } if (q.t0 < t0 - 0.01 && G.t - q.t0 > 2.5 && !q.full && G.t - q.tl < 0.3 && !(q.en === ai.e && q.enFwd === ai.fwd) && pathsHit(path, q.p, (w + q.w) / 2 + 0.4)) { ok = false; break; } } // 等比較久的車先走（不會一直插隊）
+    if (ok && !exitRoom(v, ai, J)) { ok = false; full = true; }
+  }
+  if (ok) {
+    const r = { v, J, p: path, w, en: ai.e, enFwd: ai.fwd, ex: n.e, exFwd: n.fwd, need: J.r + v.spec.len / 2 + (v.trl ? v.trl.spec.len : 0) + 1.5 };
+    (J.rs || (J.rs = [])).push(r); R.push(r);
+    if (ai.jw) { const k = J.wq ? J.wq.indexOf(ai.jw) : -1; if (k >= 0) J.wq.splice(k, 1); ai.jw = null; }
+    return tgt;
+  }
+  if (!ai.jw || ai.jw.J !== J) { ai.jw = { v, J, p: path, w, en: ai.e, enFwd: ai.fwd, t0: G.t }; (J.wq || (J.wq = [])).push(ai.jw); } else ai.jw.p = path;
+  ai.jw.full = full; ai.jw.tl = G.t; // 出口塞住在等的：別的方向的車不用讓它；tl：最後一次在線前要求（等紅燈、被前車擋住時就不算在排）
+  ai.stuck = 0; ai.jWait = (ai.jWait || 0) + 1;
+  return Math.min(tgt, ds < 0.8 ? 0 : Math.sqrt(2 * 6 * Math.max(0, ds - 0.5)));
+}
+function jRelease(v, ai) { // 車尾離開路口（或改走別條）就放掉預約
+  const R = ai.rsv; if (!R || !R.length) return;
+  for (let i = R.length - 1; i >= 0; i--) {
+    const r = R[i]; let done;
+    if (ai.e === r.ex && ai.fwd === r.exFwd) done = (ai.fwd ? ai.s : ai.e.len - ai.s) > r.need;
+    else done = ai.e !== r.en;
+    if (done) { R.splice(i, 1); const a = r.J.rs, k = a ? a.indexOf(r) : -1; if (k >= 0) a.splice(k, 1); }
+  }
+}
+/* 車道座標：c＝路中心在自己這個位置的點，(rx,rz)＝行進方向的右手邊（跟 ai.off 同一個正負），(fx,fz)＝行進方向 */
+function laneFrame(ai) { const c = W.edgePt(ai.e, ai.s, 0), sg = ai.fwd ? 1 : -1; return { x: c.x, z: c.z, rx: -c.dz * sg, rz: c.dx * sg, fx: c.dx * sg, fz: c.dz * sg }; }
+const passed = (v, o) => (o.x - v.x) * Math.sin(v.yaw) + (o.z - v.z) * Math.cos(v.yaw) < -(o.spec.len / 2 + v.spec.len / 2 + 0.5);
+/* 繞過擋路的東西（路邊停的車、壞掉的車、停站的公車、路人）：只往路中間偏需要的寬度。沿著自己接下來要走的路線（轉彎、下一段路也算）看繞過去的那條線：
+   對向開過來的車（夠近）、旁邊或後面跟很近的同向車、橫過來的車、別的停著的車，有就先不繞（停著等）；車身會超出路面、碰到房子也不繞 */
+const PED_SPEC = { wid: 0.8, len: 0.8 }; // 路人當成 0.8 m 見方的障礙物
+function dodgeShift(v, ai, blk, o) {
+  const S0 = v.spec, hw = S0.wid / 2; let need = 3.2, uo = 3;
+  if (o) {
+    uo = Math.max(0, (o.x - v.x) * Math.sin(v.yaw) + (o.z - v.z) * Math.cos(v.yaw));
+    const F = routeFrame(v, ai, uo), oOff = (o.x - F.x) * F.rx + (o.z - F.z) * F.rz, ca = Math.abs(Math.sin(o.yaw) * F.fx + Math.cos(o.yaw) * F.fz), ext = ca * o.spec.wid / 2 + Math.sqrt(Math.max(0, 1 - ca * ca)) * o.spec.len / 2;
+    need = Math.max(0.6, F.lo - (oOff - ext - hw - 0.45)); // 離障礙物留 0.45 m（看前方的判斷是 0.25 m，留一點餘裕）
+  }
+  if (need > 4.2) return 0; // 要偏太多（擋在路中間）：不繞
+  const pass = uo + (o ? o.spec.len / 2 : 1) + S0.len / 2 + 3, D = pass + 30, FS = [];
+  for (let d = 0; d <= D; d += 6) { const F = routeFrame(v, ai, d), nOff = F.lo - need; if (d <= pass + 6 && (nOff - hw < -F.w / 2 + 0.1 || W.hitsSolid(F.x + F.rx * nOff, F.z + F.rz * nOff, Math.max(0.3, hw - 0.1)))) return 0; FS.push(F); } // 路太窄、會碰到房子
+  const own = o ? (o.tow || o) : null;
+  for (const q of G.vehicles) {
+    if (q === v || q === v.trl || q === o || q.removed || (own && (q === own || q.tow === own)) || Math.abs((q.y || 0) - (v.y || 0)) > 2.5) continue;
+    if (Math.abs(q.x - v.x) > D + 20 || Math.abs(q.z - v.z) > D + 20) continue;
+    let F = FS[0], bd = 1e9; for (const f of FS) { const d2 = (q.x - f.x) * (q.x - f.x) + (q.z - f.z) * (q.z - f.z); if (d2 < bd) { bd = d2; F = f; } }
+    const hd = Math.sin(q.yaw) * F.fx + Math.cos(q.yaw) * F.fz, ca = Math.abs(hd), ext = ca * q.spec.wid / 2 + Math.sqrt(Math.max(0, 1 - ca * ca)) * q.spec.len / 2;
+    const qs = Math.abs(q.speed || 0), stq = qs < 0.3 && !(q.ai && q.ai.mode !== 'free');
+    let lat = (q.x - F.x) * F.rx + (q.z - F.z) * F.rz, mg = stq ? 0.25 : 0.4;
+    if (hd < -0.3 && qs > 0.5 && q.ai && q.ai.mode !== 'free' && q.ai.e && !q.ai.e.mw && !q.ai.e.o) { const h = -(F.w / 2 - 0.1 - q.spec.wid / 2); if (h < lat) { lat = h; mg = 0.25; } } // 對向開過來的車會靠右讓（hugT）
+    if (Math.abs(lat - (F.lo - need)) > ext + hw + mg) continue; // 不在繞過去的那條線上
+    const u = F.d + (q.x - F.x) * F.fx + (q.z - F.z) * F.fz, hl = (q.spec.len + S0.len) / 2;
+    if (stq) { if (u > -hl && u < pass + hl) return 0; } // 那邊也停著車
+    else if (hd < -0.3) { if (u > -hl && u < pass + 8 + qs * 3) return 0; } // 對向來車：繞完之前會碰到
+    else if (hd > 0.3) { if (u > -(hl + 1 + qs * 0.5) && u < hl + 2) return 0; } // 同向：在旁邊、或後面近到煞不住（後面的車看到前面有車會煞車）
+    else if (u > -(S0.len / 2 + 1) && u < pass + 10) return 0; // 橫過來的
+  }
+  return need;
+}
+/* 國道換車道前：目標車道前後有沒有車（後面快速接近的車也算） */
+function laneFree(v, ai, nOff) {
+  const F = laneFrame(ai);
+  for (const q of G.vehicles) {
+    if (q === v || q === v.trl || Math.abs((q.y || 0) - (v.y || 0)) > 2.5) continue;
+    const dx = q.x - v.x, dz = q.z - v.z; if (Math.abs(dx) > 90 || Math.abs(dz) > 90) continue;
+    if (Math.abs((q.x - F.x) * F.rx + (q.z - F.z) * F.rz - nOff) > 2.6) continue;
+    const f = dx * F.fx + dz * F.fz, half = (q.spec.len + v.spec.len) / 2;
+    if (f > -half - 6 - Math.max(0, q.speed - v.speed) * 2.5 && f < half + 4 + Math.max(0, v.speed - q.speed) * 1.5) return false;
+  }
+  return true;
+}
+/* 車身碰到房子、牆（窄巷、房子太靠路邊、路口轉角）：往沒碰到的那一邊偏一點，離開了再慢慢回到車道。
+   只檢查玩家附近 110 公尺內的車、每台每 0.12 秒一次（遠處看不到，不花這個時間） */
+function wallNudge(v, ai, dt) {
+  if ((ai.wnT = (ai.wnT === undefined ? Math.random() * 0.12 : ai.wnT) - dt) > 0) return; ai.wnT = 0.12;
+  const p = G.player; if (Math.abs(v.x - p.x) > 110 || Math.abs(v.z - p.z) > 110) { ai.nud = 0; return; }
+  const s = v.spec, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), rx = -fz, rz = fx, r = s.wid / 2 - 0.05, o = v.type === 'scooter' ? 0 : s.len / 2 - s.wid / 2;
+  const hitAt = sh => W.hitsSolid(v.x + fx * o + rx * sh, v.z + fz * o + rz * sh, r) || (o > 0 && W.hitsSolid(v.x - fx * o + rx * sh, v.z - fz * o + rz * sh, r));
+  const nud = ai.nud || 0;
+  if (hitAt(0)) { const goL = !hitAt(-0.45) || hitAt(0.45); ai.nud = U.clamp(nud + (goL ? 0.3 : -0.3), -1.2, Math.max(0, ai.off) + 0.8); }
+  else if (nud) { const back = Math.sign(nud) * Math.min(Math.abs(nud), 0.2); if (!hitAt(back + Math.sign(nud) * 0.15)) ai.nud = nud - back; }
+}
 /* 車流在路網上：ai = { e 路段, fwd 方向, s 從路段 a 端算起的距離, off 往右偏的車道位置 } */
-const laneOff = (v, e) => { if (e.mw && e.w > 5) { const ln = Math.max(1, Math.round((e.w - 1) / 3.3)), lw = (e.w - 1) / ln, k = v.spec.big ? ln - 1 : Math.floor((v.lane === undefined ? (v.lane = Math.random()) : v.lane) * ln); return -e.w / 2 + 0.5 + (k + 0.5) * lw; } /* 國道：分車道開，大車走外側車道 */ const sc = v.type === 'scooter'; if (e.o) return sc ? Math.max(0, e.w / 2 - 1) : 0; return sc ? Math.max(1.2, e.w / 2 - 0.9) : Math.max(1.4, Math.min(e.w / 4, 3.4)); };
+const laneOff = (v, e) => { if (e.mw && e.w > 5 && e.o) { /* 雙向的匝道照一般道路靠右開（不然兩個方向的車道疊在一起） */ const ln = Math.max(1, Math.round((e.w - 1) / 3.3)), lw = (e.w - 1) / ln, k = v.spec.big ? ln - 1 : Math.floor((v.lane === undefined ? (v.lane = Math.random()) : v.lane) * ln); return -e.w / 2 + 0.5 + (k + 0.5) * lw; } /* 國道：分車道開，大車走外側車道 */ const sc = v.type === 'scooter'; if (e.o) return sc ? Math.max(0, e.w / 2 - 1) : 0; return sc ? Math.max(1.2, e.w / 2 - 0.9) : Math.max(1.4, Math.min(e.w / 4, 3.4)); };
 const edgeDir = (e, fromJ) => { const r = W.roads[e.ri], p = r.p; let i = e.a === fromJ ? e.i0 : e.i1, j = e.a === fromJ ? e.i0 + 1 : e.i1 - 1; const dx = p[2 * j] - p[2 * i], dz = p[2 * j + 1] - p[2 * i + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
 const allowed = (e, fwd) => !e.market && !(e.o === 1 && !fwd) && !(e.o === -1 && fwd); // 夜市路段是行人徒步區：車流不開進去
 /* 在路段盡頭選下一段：多半直走或走大路；警車往目標方向 */
@@ -835,51 +994,84 @@ function laneDrive(v, dt) {
   if (!ai.next) { chooseNext(v); if (v.spec.big && ai.next.e === ai.e && !v.g.visible) { E.removeVeh(v); return; } } // 大車走到死路：沒人看到就收掉（不在原地迴轉）
   let tgt = ai.e.mw === 1 ? 19.5 + ai.cruise * 0.75 : ai.e.mw ? 11 + ai.cruise * 0.5 : ai.cruise * (ai.e.c <= 4 ? 1.15 : ai.e.c <= 5 ? 1 : ai.e.c <= 7 ? 0.72 : 0.5); // 國道主線 90～110 km/h、匝道 60 km/h 左右
   if (v.spec.big && ai.e.mw === 1) tgt = Math.min(tgt, 22 + ai.cruise * 0.15); // 國道上的大車：80～85 km/h
+  jRelease(v, ai);
+  const siren = ai.police && G.player.wanted > 0;
   let blk = blockedAhead(v);
-  if (blk === 'ai' && ai.e.mw) { // 國道：不急煞，跟著前車的速度開；被慢車擋住就換到左邊（或右邊）的車道超車
+  if (blk === 'ai' && ai.e.mw) { // 國道：不急煞，跟著前車的速度開；被慢車擋住就換到左邊（或右邊）的車道超車（那個車道要空著）
     const o = blockedAhead.o.tow || blockedAhead.o; tgt = Math.min(tgt, Math.max(0, o.speed * 0.95 - 0.4)); blk = null; ai.stuck = 0;
     ai.slowT = (ai.slowT || 0) + dt; ai.lcCd = (ai.lcCd || 0) - dt;
-    if (ai.slowT > 1.2 && ai.lcCd <= 0 && !v.spec.big && ai.e.w > 5 && o.speed < tgt + 3) {
+    if (ai.slowT > 1.2 && ai.lcCd <= 0 && !v.spec.big && ai.e.w > 5 && ai.e.o && o.speed < tgt + 3) {
       const ln = Math.max(1, Math.round((ai.e.w - 1) / 3.3)), k = Math.floor((v.lane === undefined ? 0.5 : v.lane) * ln), nk = k > 0 ? k - 1 : k + 1;
-      if (ln > 1 && nk < ln) { ai.lc = ai.lc === undefined ? ai.off : ai.lc; v.lane = (nk + 0.5) / ln; ai.off = laneOff(v, ai.e); ai.lcCd = 5; ai.slowT = 0; }
+      if (ln > 1 && nk < ln) { const l0 = v.lane; v.lane = (nk + 0.5) / ln; const nOff = laneOff(v, ai.e); if (laneFree(v, ai, nOff)) { ai.lc = ai.lc === undefined ? ai.off : ai.lc; ai.off = nOff; ai.lcCd = 5; ai.slowT = 0; } else { v.lane = l0; ai.lcCd = 0.7; } }
     }
   } else ai.slowT = 0;
-  if (blk && !(ai.police && blk === 'ai')) {
-    tgt = 0; ai.stuck += dt;
-    if (ai.stuck > 8) tgt = 2.5;
+  if (blk) {
+    tgt = 0; ai.stuck += dt; const bp = blockedAhead.o, bo = bp ? (bp.tow || bp) : null;
     if (ai.stuck > 1.5 && !ai.honked && blk === 'obst') { if (v.spec.big && Sfx.airHorn) Sfx.airHorn(Sfx.vol(v.x, v.z) * 0.8); else Sfx.horn(Sfx.vol(v.x, v.z) * 0.8); ai.honked = true; }
-    if (ai.stuck > 2.5 && blk !== 'ai' && !(ai.dodge > 0)) ai.dodge = 7;
+    const stat = blk === 'stop' || (!!bo && bo !== G.player.veh && bo.speed < 0.3 && !(bo.ai && bo.ai.mode !== 'free')); // 路邊停的、壞掉的車、停站的公車：不用等，馬上試著繞
+    if (ai.dodge > 0 && blk === 'ai' && bo && Math.sin(bo.yaw) * Math.sin(v.yaw) + Math.cos(bo.yaw) * Math.cos(v.yaw) < -0.3) { if (!ai.dO || ai.dO.removed || (ai.dO.x - v.x) * Math.sin(v.yaw) + (ai.dO.z - v.z) * Math.cos(v.yaw) > (ai.dO.spec.len + v.spec.len) / 2 + 1) ai.dodge = 0; } // 繞的時候對向來車：還沒開到障礙物旁邊就退回自己的車道等（已經在旁邊就繼續偏著，不撞回障礙物）
+    else if (!(ai.dodge > 0) && (blk !== 'ai' || siren) && ai.stuck > (siren ? 0.4 : stat ? 0.3 : 2.5) && (ai.dTry = (ai.dTry || 0) - dt) <= 0) { ai.dTry = 0.3; const pd = bp ? null : blockedAhead.ped, sh = dodgeShift(v, ai, blk, bp || (pd ? { x: pd.x, z: pd.z, yaw: 0, spec: PED_SPEC } : null)); if (sh > 0) { ai.dodge = 7; ai.dSh = sh; ai.dO = bo; } } // 停著的車、停站的公車、路人擋路：對向沒車才繞過去
+    if (ai.dodge > 0 && (blk === 'ped' || bo === ai.dO)) tgt = 2; // 繞過去：慢慢從旁邊開過
+    if (ai.stuck > 40 && Math.abs(v.x - G.player.x) + Math.abs(v.z - G.player.z) > 160 && !v.mission) { E.removeVeh(v); return; } // 遠處卡太久：收掉，換別的地方再生
   } else { ai.stuck = 0; ai.honked = false; }
+  if (ai.dodge > 0 && Math.abs((ai.xsh || 0) + (ai.dSh || 0)) > 0.3) tgt = Math.min(tgt, 4); // 往旁邊偏還沒偏到位：先慢一點
   const rem = ai.fwd ? ai.e.len - ai.s : ai.s, J = W.junctions[ai.fwd ? ai.e.b : ai.e.a];
   if (ai.next.turn && rem < (v.spec.big ? 26 : 18)) tgt = Math.min(tgt, v.spec.big ? 2.8 + rem * 0.22 : 4.5 + rem * 0.35); // 大車轉彎更慢
   if (v.spec.big) tgt = bigHold(v, ai, J, rem, tgt, dt); // 前面路口的出口塞住就停在線前；公車靠站
-  if (J.sig && !(ai.police && G.player.wanted > 0)) { // 紅綠燈
+  let red = false;
+  if (J.sig && !siren) { // 紅綠燈
     const d = edgeDir(ai.e, ai.fwd ? ai.e.b : ai.e.a), lt = W.lightState(W.lightGroup(J, d[0], d[1])), ds = rem - (J.r + 4.4) - v.spec.len / 2;
-    if (lt !== 'g' && ds > -1.2 && ds < 5 + v.speed * 1.3 && (lt === 'r' || ds > 5)) { tgt = 0; ai.stuck = 0; }
+    if (lt !== 'g' && ds > -1.2 && ds < 5 + v.speed * 1.3 && (lt === 'r' || ds > 5)) { tgt = 0; ai.stuck = 0; red = true; if (ai.rsv && ai.rsv.length) dropRsv(ai, J); if (ai.jw) { const k = ai.jw.J.wq ? ai.jw.J.wq.indexOf(ai.jw) : -1; if (k >= 0) ai.jw.J.wq.splice(k, 1); ai.jw = null; } } // 等紅燈：之前的路口預約、排隊都放掉（綠燈再重新排）
   }
+  if (!red && J.gnd && (J.e || []).length >= 3 && ai.next.e) tgt = jYield(v, ai, J, rem, tgt, blk); // 路口讓車：跟路口裡的車、先到的車路線交叉就等
   if (G.train) tgt = G.train.laneStop(v, ai, rem, tgt); // 平交道：警報響、柵欄放下就停在柵欄前（train.js）
   v.speed += U.clamp(tgt - v.speed, -(v.spec.big ? 9 : 24) * dt, (v.spec.big ? 1.5 : 5) * dt); if (v.speed < 0) v.speed = 0; // 大車起步慢、煞車距離長
   ai.s += (ai.fwd ? 1 : -1) * v.speed * dt;
   if (ai.s > ai.e.len || ai.s < 0) { // 進入下一段
     const over = ai.s > ai.e.len ? ai.s - ai.e.len : -ai.s, n = ai.next;
     if (ai.e.mw && n.e.mw && ai.lc === undefined) ai.lc = ai.off; /* 國道之間：車道位置慢慢移過去 */
-    ai.e = n.e; ai.fwd = n.fwd; ai.s = n.fwd ? Math.min(over, n.e.len) : Math.max(0, n.e.len - over); ai.next = null; ai.dodge = 0; ai.off = laneOff(v, ai.e); ai.cameR = !!n.right;
+    ai.e = n.e; ai.fwd = n.fwd; ai.s = n.fwd ? Math.min(over, n.e.len) : Math.max(0, n.e.len - over); ai.next = null; if (!ai.dO) ai.dodge = 0; ai.off = laneOff(v, ai.e); ai.cameR = !!n.right;
   }
-  let off = ai.off; if (ai.dodge > 0) { ai.dodge -= dt; off -= 3.2; tgt = blk ? 1.5 : Math.min(tgt, 6); }
+  let off = ai.off - (ai.nud || 0), xt = 0;
+  if (ai.dodge > 0) { const o = ai.dO; ai.dodge -= dt; xt = -(ai.dSh || 3.2); if (o) { if (o.removed || passed(v, o) || Math.abs((o.x - v.x) * Math.cos(v.yaw) - (o.z - v.z) * Math.sin(v.yaw)) > 8 || U.dist(v.x, v.z, o.x, o.z) > 45) { ai.dodge = Math.min(ai.dodge, 0.6); if (ai.dodge <= 0) ai.dO = null; } else ai.dodge = Math.max(ai.dodge, 0.7); } } // 繞過去：只偏需要的寬度；還沒過障礙物就一直偏著（被前面擋住停在旁邊也不滑回去），過了才回車道
+  else if (ai.hugT > G.t && !ai.e.mw && !ai.e.o && (v.speed > 0.5 || ai.xsh > 0.05)) xt = Math.max(0, ai.e.w / 2 - 0.1 - v.spec.wid / 2 - ai.off); // 對向有車在繞：靠右讓（窄巷兩台車才擦身過得去）
+  { const xs = ai.xsh || 0, xr = (0.4 + 0.35 * v.speed) * dt; ai.xsh = xs + U.clamp(xt - xs, -xr, xr); } // 往旁邊偏有速度上限，不會一下子甩過去
   if (ai.lc !== undefined) { ai.lc += U.clamp(ai.off - ai.lc, -2.2 * dt, 2.2 * dt); if (!ai.e.mw || Math.abs(ai.off - ai.lc) < 0.05) ai.lc = undefined; else off += ai.lc - ai.off; } // 換車道：每秒橫移 2.2 m
+  ai.offNow = off + xt; off += ai.xsh; if (!ai.e.mw && !(v.hwRi >= 0)) wallNudge(v, ai, dt); else ai.nud = 0; // 看前方用要去的位置，開車用現在偏到的位置
   if (v.spec.big) { v.hwRi = ai.e.mw ? ai.e.ri : -1; bigFollow(v, bigLanePt(v, ai, off - ai.off), Math.min(1, dt * 6), dt); return; } // 大車：前軸沿車道、後軸被拖著走
   const q = W.edgePt(ai.e, ai.s, off * (ai.fwd ? 1 : -1)), k = Math.min(1, dt * (v.speed > 8 ? 5 : 7));
   const ox = v.x, oz = v.z; v.x += (q.x - v.x) * k; v.z += (q.z - v.z) * k;
-  const mx = v.x - ox, mz = v.z - oz; if (mx * mx + mz * mz > 1e-5) v.yaw = U.angLerp(v.yaw, Math.atan2(mx, mz), Math.min(1, 9 * dt));
+  const mx = v.x - ox, mz = v.z - oz; if (v.speed > 0.3 && mx * mx + mz * mz > 1e-5) v.yaw = U.angLerp(v.yaw, Math.atan2(mx, mz), Math.min(1, 9 * dt));
   v.vdir = v.yaw; if (ai.e.mw) { v.y = W.edgeY(ai.e, ai.s); v.hwRi = ai.e.ri; } else { v.y = W.groundY(v.x, v.z); v.hwRi = -1; } // 國道：照路段的橋面高度
+}
+/* 車身（沿中線的頭、中、尾三個圓）有沒有壓到房子、牆、水；thin：連路燈、電線桿、樹也算（停車位用） */
+function thinHit(x, z, r) { const a = W.grid.get(W.key(Math.floor(x / W.CELL), Math.floor(z / W.CELL))); if (a) for (const c of a) { if (!c.thin) continue; const nx = Math.max(c.x0, Math.min(x, c.x1)), nz = Math.max(c.z0, Math.min(z, c.z1)); if ((x - nx) * (x - nx) + (z - nz) * (z - nz) < r * r) return true; } return false; }
+function bodyClear(x, z, yaw, S, thin) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), r = Math.max(0.25, S.wid / 2 - 0.1), o = S.len / 2 - S.wid / 2;
+  for (const k of o > 0.3 ? [-o, 0, o] : [0]) { const px = x + fx * k, pz = z + fz * k; if (W.hitsSolid(px, pz, r) || (thin && thinHit(px, pz, r))) return false; }
+  return true;
+}
+E.bodyClear = bodyClear;
+/* 停在店門口的機車：車身凸進最近那條路的汽車車道就往外挪，挪了會碰到牆就不放（回 false） */
+function scFit(s) {
+  const ne = W.nearestEdge(s.x, s.z, 12, e => !e.mw && !e.market); if (!ne) return true;
+  const e = ne.e, c = W.edgePt(e, ne.s, 0), lat = Math.abs((s.x - c.x) * -c.dz + (s.z - c.z) * c.dx), fx = Math.sin(s.yaw), fz = Math.cos(s.yaw), S = VSPEC.scooter;
+  const ca = Math.abs(fx * c.dx + fz * c.dz), ext = Math.sqrt(Math.max(0, 1 - ca * ca)) * S.len / 2 + ca * S.wid / 2, lane = e.o ? 0.9 : Math.max(1.4, Math.min(e.w / 4, 3.4)) + 0.9;
+  const def = lane + 0.15 - (lat - ext); if (def <= 0) return true; if (def > 1.2) return false;
+  const sd = Math.sign((s.x - c.x) * -c.dz + (s.z - c.z) * c.dx) || 1, x = s.x - c.dz * sd * def, z = s.z + c.dx * sd * def;
+  if (!bodyClear(x, z, s.yaw, S, true)) return false; s.x = x; s.z = z; return true;
 }
 /* 在某段路上放一台會跑的車 */
 function makeAIOn(type, e, fwd, s, extra) {
   if (e.mw && type === 'scooter') return null; // 機車不能上國道
-  const off0 = type === 'scooter' ? 2 : 1.6, q = W.edgePt(e, s, off0 * (fwd ? 1 : -1));
-  const cl = VSPEC[type].big ? (type === 'semi' ? 18 : 12) : 9; for (const o of G.vehicles) if (Math.abs(o.x - q.x) < cl && Math.abs(o.z - q.z) < cl) return null;
+  const S = VSPEC[type], hl = S.len / 2 + (type === 'semi' ? 13 : 0), ra = W.junctions[e.a].r + hl + 1, rb = W.junctions[e.b].r + hl + 1; // 不要生在路口裡（會擋到橫向的車）
+  if (e.len < ra + rb) return null; s = U.clamp(s, ra, e.len - rb);
+  const tmp = { type, spec: S }, off1 = laneOff(tmp, e), q = W.edgePt(e, s, off1 * (fwd ? 1 : -1));
+  const cl = S.big ? (type === 'semi' ? 18 : 12) : 9; for (const o of G.vehicles) { const m = cl + Math.max(0, o.spec.len / 2 - 2.4); if (Math.abs(o.x - q.x) < m && Math.abs(o.z - q.z) < m) return null; } // 長的車（公車、拖車）中心離得遠也可能壓到
   const yaw = Math.atan2(q.dx * (fwd ? 1 : -1), q.dz * (fwd ? 1 : -1));
+  if (!e.mw && !bodyClear(q.x, q.z, yaw, S)) return null; // 生成的位置不能壓到房子、牆
   const v = E.spawnVehicle(type, q.x, q.z, yaw, Object.assign({ fuel: U.rand(0.5, 1) }, extra || {}));
+  if (tmp.lane !== undefined) v.lane = tmp.lane;
   v.ai = { e, fwd, s, off: 0, cruise: 11, next: null, stuck: 0, mode: 'lane' }; v.ai.off = laneOff(v, e);
   const q2 = W.edgePt(e, s, v.ai.off * (fwd ? 1 : -1)); v.x = q2.x; v.z = q2.z; v.y = W.edgeY(e, s); v.hwRi = e.mw ? e.ri : -1; v.g.position.set(v.x, v.y, v.z);
   if (e.mw) v.speed = e.mw === 1 ? (VSPEC[type].big ? 18 : 22) : 10; // 國道上生成的車：一出現就在跑
@@ -928,6 +1120,47 @@ function circlesOf(v) {
 }
 const laneOf = v => { const o = v.tow || v; return !!(o.ai && o.ai.mode !== 'free'); };                          // 拖車跟著車頭算
 const actOf = v => { const o = v.tow || v; return o.driver === 'player' || !!o.ai || Math.abs(v.speed) > 0.3; };
+/* 兩個車身（有方向的長方形）重疊多深；沒重疊回 0 */
+function obbPen(a, b) {
+  const fa = Math.sin(a.yaw), ga = Math.cos(a.yaw), fb = Math.sin(b.yaw), gb = Math.cos(b.yaw), dx = b.x - a.x, dz = b.z - a.z, la = a.spec.len / 2, wa = a.spec.wid / 2, lb = b.spec.len / 2, wb = b.spec.wid / 2;
+  let pen = 1e9;
+  for (const [ax, az] of [[fa, ga], [ga, -fa], [fb, gb], [gb, -fb]]) {
+    const R = la * Math.abs(fa * ax + ga * az) + wa * Math.abs(ga * ax - fa * az) + lb * Math.abs(fb * ax + gb * az) + wb * Math.abs(gb * ax - fb * az), p = R - Math.abs(dx * ax + dz * az);
+    if (p <= 0) return 0; if (p < pen) pen = p;
+  }
+  return pen;
+}
+/* y 沿自己車頭的反方向退多少，才不會跟 o 重疊 */
+function backOff(y, o) {
+  const fa = Math.sin(y.yaw), ga = Math.cos(y.yaw), fb = Math.sin(o.yaw), gb = Math.cos(o.yaw), dx = o.x - y.x, dz = o.z - y.z, la = y.spec.len / 2, wa = y.spec.wid / 2, lb = o.spec.len / 2, wb = o.spec.wid / 2;
+  let best = 1e9;
+  for (const [ax, az] of [[fa, ga], [ga, -fa], [fb, gb], [gb, -fb]]) {
+    const R = la * Math.abs(fa * ax + ga * az) + wa * Math.abs(ga * ax - fa * az) + lb * Math.abs(fb * ax + gb * az) + wb * Math.abs(gb * ax - fb * az), s0 = dx * ax + dz * az, k = fa * ax + ga * az;
+    if (Math.abs(s0) >= R) return 0; if (Math.abs(k) < 0.05) continue;
+    const t = s0 * k >= 0 ? (R - Math.abs(s0)) / Math.abs(k) : (R + Math.abs(s0)) / Math.abs(k); if (t < best) best = t;
+  }
+  return best;
+}
+const canBack = v => !v.tow && !!v.ai && v.ai.mode !== 'free' && !!v.ai.e;
+/* 車流裡兩台車還是疊到了（讓車沒讓好、生成時剛好在一起）：比較在後面的那台沿著自己的車道退開，速度不超過前車 */
+function laneSep(a, b) {
+  if (obbPen(a, b) < 0.08) return;
+  const dx = b.x - a.x, dz = b.z - a.z, ka = dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw), kb = -(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw));
+  let y = ka > kb ? a : b, o = y === a ? b : a;
+  if (!canBack(y) && canBack(o)) { const t = y; y = o; o = t; }
+  const own = y.tow || y; if (!canBack(y)) { own.speed = 0; return; }
+  const t = backOff(y, o); if (t > 2.2) { own.speed = Math.min(own.speed, 0.5); return; }
+  const fx = Math.sin(y.yaw), fz = Math.cos(y.yaw), m = t + 0.05, ai = y.ai, oo = o.tow || o;
+  y.x -= fx * m; y.z -= fz * m; if (y.fx !== undefined) { y.fx -= fx * m; y.fz -= fz * m; } if (y.rx !== undefined) { y.rx -= fx * m; y.rz -= fz * m; }
+  ai.s = U.clamp(ai.s - (ai.fwd ? m : -m), 0, ai.e.len);
+  y.speed = Math.min(y.speed, Math.max(0, oo.speed * (Math.sin(oo.yaw) * fx + Math.cos(oo.yaw) * fz) - 0.3));
+}
+/* 整個車身推回房子、牆外（跟 staticCollide 一樣的圓，只修位置） */
+function bodyFix(v) {
+  if (v.tow || v.fallen) return; // 拖車由車頭帶；倒地的機車自己會擋
+  const s = v.spec, sn = Math.sin(v.yaw), cs = Math.cos(v.yaw), offs = v.type === 'scooter' ? ONE : s.big ? bigOffs(s) : [s.len * 0.28, -s.len * 0.28];
+  for (const off of offs) { const q = { x: v.x + sn * off, z: v.z + cs * off }; if (v.hwRi >= 0 && v.y > 0.6 ? W.hwMove(q, s.r, v) : (W.collide(q, s.r) || W.hwMove(q, s.r, v))) { v.x = q.x - sn * off; v.z = q.z - cs * off; } }
+}
 function vehCollisions() {
   const V = G.vehicles;
   for (let i = 0; i < V.length; i++) {
@@ -938,7 +1171,7 @@ function vehCollisions() {
       if (Math.abs(ddx) > lim || Math.abs(ddz) > lim || a.trl === b || b.trl === a) continue; // 車頭和自己的拖車不互撞
       if (Math.abs((a.y || 0) - (b.y || 0)) > 2.5) continue; // 高架上下兩層不互撞
       const bLane = laneOf(b);
-      if (aLane && bLane) continue;
+      if (aLane && bLane) { laneSep(a, b); continue; } // 車流裡的兩台車：讓車沒讓好還是疊到，後面那台沿車道退開
       const bAct = actOf(b);
       if (!aAct && !bAct) continue;
       let best = 0, bn = null;
@@ -973,7 +1206,7 @@ function vehCollisions() {
           }
         }
       }
-      for (const v of [a, b]) { const q = { x: v.x, z: v.z }; if (W.collide(q, v.spec.r * 0.9)) { v.x = q.x; v.z = q.z; } }
+      if (!aLane) bodyFix(a); if (!bLane) bodyFix(b); // 被推開的車（停著的、撞爛的、玩家開的）：整個車身推回房子外面，不只車身中心
     }
   }
 }
@@ -1487,8 +1720,10 @@ function parkTick(max) {
       if (d > R + 60 && !s.v.g.visible) { E.removeVeh(s.v); s.v = null; }
     } else if (!s.gone && d < R && made < max) {
       if (s.car && s.big === undefined) s.big = parkBig(s); // 少數夠寬的大馬路邊停的是大貨車
+      if (s.ok === undefined) s.ok = bodyClear(s.x, s.z, s.yaw, s.big ? VSPEC[s.big] : s.car ? VSPEC.van : VSPEC.scooter, true) && (s.car || scFit(s)); // 停車位不能壓到房子、牆、路燈、樹；店門口的機車不能凸進車道（沒有人行道的窄路：往外挪，挪不了就不放）
+      if (!s.ok) { s.gone = true; continue; }
       const cl = s.big ? 7 : s.car ? 4 : 0.8;
-      if (G.vehicles.some(o => Math.abs(o.x - s.x) < cl && Math.abs(o.z - s.z) < cl)) continue;
+      if (G.vehicles.some(o => { const m = cl + Math.max(0, o.spec.len / 2 - 2.4); return Math.abs(o.x - s.x) < m && Math.abs(o.z - s.z) < m; })) continue; // 長的車中心離得遠也可能壓到
       const v = E.spawnVehicle(s.big || (s.car ? PARKT[Math.floor(W.hash(Math.round(s.x * 3), Math.round(s.z * 3)) * PARKT.length)] : 'scooter'), s.x, s.z, s.yaw, { noTrailer: true });
       v.home0 = { x: v.x, z: v.z }; v.parked = true; s.v = v; made++;
     }

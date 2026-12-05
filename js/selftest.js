@@ -1068,6 +1068,51 @@ window.SelfTest = function () {
       p.hp = 100; fresh(); E.clearWanted(); T.tp(ST.x, ST.z, ST.yaw);
     }
   }
+  // 26. 車流不疊車、不插進房子：沒有紅綠燈的路口兩台同時到（一台等另一台過）、紅燈排隊不往前擠、熱鬧路口一分鐘取樣、停車位不壓房子
+  { const NT = E.N_TRAFFIC, NC = E.N_CIV, Q = W.geo;
+    const pen = (a, b) => { const fa = Math.sin(a.yaw), ga = Math.cos(a.yaw), fb = Math.sin(b.yaw), gb = Math.cos(b.yaw), dx = b.x - a.x, dz = b.z - a.z; let m = 1e9; for (const [ax, az] of [[fa, ga], [ga, -fa], [fb, gb], [gb, -fb]]) { const R = a.spec.len / 2 * Math.abs(fa * ax + ga * az) + a.spec.wid / 2 * Math.abs(ga * ax - fa * az) + b.spec.len / 2 * Math.abs(fb * ax + gb * az) + b.spec.wid / 2 * Math.abs(gb * ax - fb * az), q = R - Math.abs(dx * ax + dz * az); if (q <= 0) return 0; m = Math.min(m, q); } return m; };
+    const inBld = v => { const f = [Math.sin(v.yaw), Math.cos(v.yaw)], hl = v.spec.len / 2 - 0.3, hw = v.spec.wid / 2 - 0.3; let hit = false; for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0], [1, 0], [-1, 0]]) { const x = v.x + f[0] * hl * a + f[1] * hw * b, z = v.z + f[1] * hl * a - f[0] * hw * b; W.eachPoly(x - 0.01, z - 0.01, x + 0.01, z + 0.01, (poly, h) => { if (h >= 1 && Q.pip(poly, x, z)) { hit = true; return false; } }); if (hit) return true; } return false; };
+    const aiAt = (type, e, fwd, s, cruise) => { const off = e.o ? 0 : Math.max(1.4, Math.min(e.w / 4, 3.4)), q = W.edgePt(e, s, off * (fwd ? 1 : -1)), v = E.spawnVehicle(type, q.x, q.z, Math.atan2(q.dx * (fwd ? 1 : -1), q.dz * (fwd ? 1 : -1)), { fuel: 1 }); v.ai = { e, fwd, s, off, cruise, next: null, stuck: 0, mode: 'lane' }; v.hwRi = -1; return v; };
+    try {
+      // 沒有紅綠燈的十字路口（巷子也算，車子本來就會開進巷子）：兩條路互相垂直，兩台車同時從兩邊開過來、都直走；挑離車站最近的
+      let X = null, Xd = 1e9;
+      for (let ji = 0; ji < W.junctions.length; ji++) {
+        const J = W.junctions[ji]; if (!J || J.sig || !J.gnd || !J.e || J.e.length < 4) continue; const dj = U.dist(J.x, J.z, ST.x, ST.z); if (dj > 3000 || dj >= Xd) continue;
+        const D = J.e.map(id => { const e = W.edges[id], toJ = e.b === ji, q = W.edgePt(e, toJ ? e.len - 1 : 1, 0); return { e, toJ, dx: q.dx * (toJ ? 1 : -1), dz: q.dz * (toJ ? 1 : -1) }; });
+        const okA = d => !d.e.o && !d.e.mw && !d.e.market && d.e.c <= 9 && d.e.w >= 4;
+        for (const a of D) for (const b of D) { if (a === b || Math.abs(a.dx * b.dx + a.dz * b.dz) > 0.3) continue; const ao = D.find(o => o.dx * a.dx + o.dz * a.dz < -0.85), bo = D.find(o => o.dx * b.dx + o.dz * b.dz < -0.85); if (ao && bo && dj < Xd && [a, b, ao, bo].every(okA) && a.e.len >= J.r + 40 && b.e.len >= J.r + 40 && ao.e.len >= J.r + 30 && bo.e.len >= J.r + 30) { X = { J, ji, a, b, ao, bo }; Xd = dj; } }
+      }
+      if (X) {
+        fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; G.god = true; const J = X.J; T.tp(J.x + 25, J.z + 25); clearAround(J.x, J.z, 160); for (const v of G.vehicles.slice()) if (v !== p.veh && !v.keep && U.dist(v.x, v.z, J.x, J.z) < 60) E.removeVeh(v);
+        const put = (d, o) => { const s = d.toJ ? d.e.len - J.r - 22 : J.r + 22, v = aiAt('sedan', d.e, d.toJ, s, 11); v.speed = 8; return { v, nx: { e: o.e, fwd: o.e.a === X.ji, turn: false }, ex: o.e }; };
+        const A1 = put(X.a, X.ao), B1 = put(X.b, X.bo), CS = [A1, B1]; let mx = 0, t = 0;
+        for (; t < 20 && !(A1.dn && B1.dn); t += 0.1) { for (const c of CS) if (!c.dn && c.v.ai.e !== c.ex) c.v.ai.next = c.nx; G.sim(0.1); mx = Math.max(mx, pen(A1.v, B1.v)); for (const c of CS) if (c.v.ai.e === c.ex && U.dist(c.v.x, c.v.z, J.x, J.z) > J.r + 6) c.dn = true; }
+        ok('沒有紅綠燈的路口兩台車同時到：一台停下來等另一台過去，不會交錯穿過對方', mx < 0.05 && t < 20, '最深重疊 ' + mx.toFixed(2) + ' m、兩台都過路口花 ' + t.toFixed(1) + ' 秒');
+        E.removeVeh(A1.v); E.removeVeh(B1.v);
+      } else ok('沒有紅綠燈的路口兩台車同時到（找不到測試路口）', false);
+      // 紅燈排隊：前車停 25 秒，後面三台跟著停好，不會往前擠進前車
+      let road = null; for (const e of W.edges) { if (e.c > 5 || e.mw || e.o || e.market || e.len < 140) continue; const a0 = W.edgePt(e, 20, 0), a1 = W.edgePt(e, 120, 0); if (U.dist(a0.x, a0.z, a1.x, a1.z) > 99 && U.dist(a0.x, a0.z, ST.x, ST.z) < 2500) { road = e; break; } }
+      if (road) {
+        fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; const q0 = W.edgePt(road, 80, 0); T.tp(q0.x, q0.z); clearAround(q0.x, q0.z, 200);
+        const lead = aiAt('sedan', road, true, 110, 0.001), fl = [aiAt('hatch', road, true, 92, 11), aiAt('scooter', road, true, 80, 11), aiAt('suv', road, true, 68, 11)]; let mx = 0;
+        for (let t = 0; t < 25; t += 0.25) { lead.speed = 0; lead.ai.s = 110; G.sim(0.25); const all = [lead, ...fl]; for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) mx = Math.max(mx, pen(all[i], all[j])); }
+        const gap = fl[0].ai.s < 110 && fl[0].ai.s > 110 - 12;
+        ok('排隊等很久（25 秒）後面的車也不會往前擠進前車', mx < 0.05 && gap, '最深重疊 ' + mx.toFixed(2) + ' m、第二台停在前車後 ' + (110 - fl[0].ai.s - (lead.spec.len + fl[0].spec.len) / 2).toFixed(1) + ' m');
+        [lead, ...fl].forEach(v => E.removeVeh(v));
+      } else ok('排隊不往前擠（找不到測試道路）', false);
+      // 車站前熱鬧路口：傍晚車流取樣一分鐘
+      fresh(); E.N_TRAFFIC = NT; E.N_CIV = NC; G.god = true; G.clock = 17.5; T.tp(ST.x, ST.z, ST.yaw); E.repopulate(); G.sim(15);
+      const lane = v => { const o = v.tow || v; return !!(o.ai && o.ai.mode !== 'free'); }, stopT = new Map(); // 只算車流裡的車（停著的、撞爛的車彼此不算）
+      let nS = 0, cc = 0, cb = 0, spd = 0, nv = 0;
+      for (let t = 0; t < 60; t += 0.5) { G.sim(0.5); nS++; const V = G.vehicles.filter(v => !v.removed && U.dist(v.x, v.z, p.x, p.z) < 150);
+        for (let i = 0; i < V.length; i++) { const a = V[i]; if (a.ai && a.ai.mode !== 'free' && !a.ai.police) { nv++; spd += a.speed; stopT.set(a, a.speed < 0.5 ? (stopT.get(a) || 0) + 0.5 : 0); if (!(a.hwRi >= 0 && a.y > 0.6) && inBld(a)) cb++; } for (let j = i + 1; j < V.length; j++) { const b = V[j]; if (a.trl === b || b.trl === a || !(lane(a) || lane(b)) || Math.abs(a.y - b.y) > 2.5 || Math.abs(a.x - b.x) > 16 || Math.abs(a.z - b.z) > 16) continue; if (pen(a, b) > 0.25) cc++; } } }
+      const live = [...stopT].filter(([v]) => !v.removed), jam = live.filter(([, s]) => s >= 45).length; // 一直停著超過 45 秒（紅燈最多 23 秒）＝卡死
+      ok('車站前傍晚車流一分鐘：車子不疊在一起、沒有插進房子，車流照常在跑、沒有卡死不動的車', cc / nS < 0.15 && cb === 0 && jam <= Math.max(2, live.length * 0.1), '平均每刻重疊 ' + (cc / nS).toFixed(2) + ' 組、插進房子 ' + cb + ' 次、停超過 45 秒 ' + jam + '/' + live.length + ' 台、車流平均 ' + (spd / Math.max(1, nv) * 3.6).toFixed(0) + ' 公里');
+      // 路邊停車位：放出來的車不壓到房子、牆、路燈
+      let pk = 0, pb = 0; for (const s of E.parkSpots) { if (!s.v || s.v.removed) continue; pk++; if (!E.bodyClear(s.v.x, s.v.z, s.v.yaw, s.v.spec, true)) pb++; }
+      ok('路邊停的車沒有壓到房子、牆、路燈、樹', pk >= 4 && pb === 0, pk + ' 台、壓到 ' + pb);
+    } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
+  }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false; G.infAmmo = ia0;
   const fails = out.filter(q => q[0] === '✘').length;
