@@ -50,7 +50,7 @@ window.SelfTest = function () {
 
   // 3. 打人與目擊者
   fresh(); n = civ('flee'); n.pause = 60; T.tp(n.x, n.z + 1.2, Math.PI); for (const q of G.npcs.slice()) if (q.type === 'cop' && U.dist(q.x, q.z, n.x, n.z) < 70) E.removeNPC(q); // 附近不要有員警（員警親眼看到會直接通緝，另外測）
-  G.cam.yaw = Math.atan2(n.x - p.x, n.z - p.z); let h = n.hp; T.click();
+  G.cam.yaw = Math.atan2(n.x - p.x, n.z - p.z); let h = n.hp; T.click(); G.sim(0.3); /* 拳頭伸到最長才打中（約 0.15 秒後） */
   ok('拳頭命中', n.hp < h, Math.round(h - n.hp)); ok('打人當下還沒有通緝（要等人報警）', p.wanted === 0 && !!n.report);
   let tc = 0; for (; tc < 40 && p.wanted === 0; tc += 0.5) G.sim(0.5);
   ok('目擊者打完 110 → 被通緝', p.wanted === 1, tc + ' 秒'); ok('警察不會馬上到', !E.dispatched && E.polT > 10, '約 ' + Math.round(E.polT) + ' 秒後出發');
@@ -879,6 +879,71 @@ window.SelfTest = function () {
     ok('10 個爆炸同時：一格最多加 ' + VF.budget + ' 顆粒子、總數有上限、遠處的爆炸粒子少很多，畫面不卡', first <= VF.budget + 40 && VF.stats.peak <= cap && farN < nearN * 0.4 && med(hot) - med(base) < 8,
       '第一格加 ' + first + ' 顆、最多同時 ' + VF.stats.peak + ' 顆；每格中位數 ' + med(base).toFixed(1) + ' → ' + med(hot).toFixed(1) + ' ms（平均 ' + avg(base).toFixed(1) + ' → ' + avg(hot).toFixed(1) + '）；近 ' + nearN + '／遠 ' + farN + ' 顆');
     fresh(); E.clearWanted(); E.clearPolice(); for (const w of ['rpg']) delete p.weapons[w]; G.clock = 17; T.tp(ST.x, ST.z, ST.yaw);
+  }
+  // 24. 徒手出拳：雙拳護在下巴前，左刺拳→右直拳→左勾拳→右擺拳左右交替，拳頭伸到最長那一刻才打中，手指握成拳頭，第一人稱拳頭往前打，路人打架也用同一套拳
+  {
+    const tick = () => { G.tick(1 / 60); Input.endFrame(); }, V3 = THREE.Vector3, ATK = G.models.ATK, Q = W.spot('home');
+    const setup = () => { fresh(); E.clearWanted(); E.clearPolice(); if (G.fpv.on) T.tap('KeyV'); T.tp(Q.x, Q.z, 0); clearAround(Q.x, Q.z, 40); G.setWeapon('fist'); G.cam.yaw = p.yaw = 0; p.lastAtk = -9; p.combo = 0; p.atkCd = 0; G.sim(0.2); };
+    setup(); for (let i = 0; i < 50 && !p.h.sk; i++) G.sim(0.1);
+    const sk = p.h.sk, inv = new THREE.Matrix4(), bp = nm => { sk.inner.updateMatrixWorld(true); inv.copy(sk.root.matrixWorld).invert(); const b = sk.inner.getObjectByName(nm); return b ? b.getWorldPosition(new V3()).applyMatrix4(inv) : new V3(); };
+    const kn = S => bp('Bip01_' + S + '_Finger2'), curl = S => bp('Bip01_' + S + '_Finger22').distanceTo(bp('Bip01_' + S + '_Hand'));
+    if (!sk) ok('徒手出拳（主角的人物模型沒載入）', false);
+    else {
+      G.sim(0.5); const open = curl('L'), res = [];
+      for (let c = 0; c < 4; c++) { /* 每一拳：記下拳頭軌跡，打中那一格的位置 */
+        p.atkCd = 0; const t0 = G.t; T.click(); const k = p.atkKind, A = ATK[k] || { dur: 0, hit: 0 }, S = k === 'jab' || k === 'hook' ? 'L' : 'R', O = S === 'L' ? 'R' : 'L', gz = kn(S).z;
+        let zMax = -9, side = 0, hit = null, n0 = 0;
+        while ((p.atkT > 0 || p.pendHit) && n0++ < 90) { const had = !!p.pendHit; tick(); const f = kn(S); zMax = Math.max(zMax, f.z); side = Math.max(side, Math.abs(f.x)); if (had && !p.pendHit) hit = { t: G.t - t0, f, o: kn(O), c: curl(S) }; }
+        const straight = k === 'jab' || k === 'cross';
+        const good = !!hit && Math.abs(hit.t - A.dur * A.hit) < 0.04 && hit.t > 0.12 && hit.o.y > 1.3 && (straight ? hit.f.z > zMax - 0.03 && hit.f.z > gz + 0.3 : side > 0.25 && Math.abs(hit.f.x) < 0.15 && hit.f.z > gz + 0.15);
+        res.push({ k, S, good, hit });
+        for (let j = 0; j < 120 && (p.atkCd > 0 || p.atkT > 0); j++) tick();
+      }
+      const names = res.map(r => r.k).join('、'), sides = res.map(r => r.S).join('');
+      ok('四連拳：左刺拳→右直拳→左勾拳→右擺拳，左右手輪流出', names === 'jab、cross、hook、hookR' && sides === 'LRLR', names + '（' + sides + '）');
+      ok('打中的那一刻：直拳伸到最遠、勾拳已經橫掃過身體中線，另一隻手護在下巴前', res.every(r => r.good), res.map(r => r.k + (r.hit ? ' ' + r.hit.t.toFixed(2) + ' 秒 前伸 ' + r.hit.f.z.toFixed(2) + ' m' : ' 沒打')).join('、'));
+      const fist = res[0].hit ? res[0].hit.c : 9;
+      ok('出拳時手指握成拳頭（不是張開的手掌）', fist < open * 0.6, '指尖到手腕 ' + (open * 100).toFixed(1) + ' → ' + (fist * 100).toFixed(1) + ' 公分');
+      G.sim(0.4); const gL = kn('L'), gR = kn('R'); G.sim(2.2); const dL = kn('L');
+      ok('打完雙拳留在下巴前護著，一陣子不打才放下', gL.y > 1.3 && gR.y > 1.3 && gL.z > 0.08 && gR.z > 0.08 && dL.y < 1.1, '護架 ' + gL.y.toFixed(2) + '／' + gR.y.toFixed(2) + ' m，放下 ' + dL.y.toFixed(2) + ' m');
+    }
+    { /* 打路人：按下去不會馬上扣血 */
+      setup(); const n = E.spawnNPC({ type: 'civ', name: '沙包', x: p.x, z: p.z + 1.2, state: 'idle', hp: 300 }); n.noDrop = true; n.pause = 60;
+      const hold = () => { n.x = p.x; n.z = p.z + 1.2; n.vx = n.vz = 0; }; hold(); G.sim(0.1); hold(); const h0 = n.hp; T.click(); const early = n.hp === h0; let tt = 1 / 60;
+      while (n.hp === h0 && tt < 1) { hold(); tick(); tt += 1 / 60; }
+      ok('拳頭打路人：按下去不會馬上扣血，拳頭伸到最長（約 0.15 秒）才打中', early && n.hp < h0 && tt > 0.12 && tt < 0.22, tt.toFixed(2) + ' 秒');
+      E.removeNPC(n);
+    }
+    { /* 第一人稱 */
+      setup(); T.tap('KeyV'); G.sim(0.6); const AR = G.fpv.on && G.fpv.dbg && G.fpv.dbg.AV.arms;
+      if (!AR) ok('第一人稱出拳（手臂模型沒載入）', false);
+      else {
+        const hp = S => AR[S].hand.getWorldPosition(new V3()), r = []; p.lastAtk = -9; p.combo = 0;
+        for (let c = 0; c < 2; c++) {
+          p.atkCd = 0; const g = { L: hp('L'), R: hp('R') }; T.click(); const S = p.atkKind === 'jab' || p.atkKind === 'hook' ? 'L' : 'R', O = S === 'L' ? 'R' : 'L'; let n0 = 0;
+          while (p.pendHit && n0++ < 60) tick();
+          r.push({ S, d: hp(S).sub(g[S]), o: hp(O).distanceTo(g[O]) }); for (let j = 0; j < 120 && (p.atkCd > 0 || p.atkT > 0); j++) tick();
+        }
+        ok('第一人稱：左刺拳、右直拳都往前打向畫面中間，另一隻手留在下巴前', r[0].S === 'L' && r[1].S === 'R' && r.every(q => q.d.z < -0.14 && q.d.x * (q.S === 'L' ? 1 : -1) > 0.03 && q.o < 0.1), r.map(q => q.S + ' 往前 ' + (-q.d.z * 100).toFixed(0) + ' 公分、另一手動 ' + (q.o * 100).toFixed(0) + ' 公分').join('；'));
+      }
+      if (G.fpv.on) T.tap('KeyV');
+    }
+    { /* 路人打你：一樣的護架和拳，拳頭伸到最長才打到；踢腿照舊 */
+      setup(); const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+      const m = E.spawnNPC({ type: 'civ', name: '打手', x: p.x + fx * 1.3, z: p.z + fz * 1.3, state: 'fight', hp: 300 }); m.aggr = true; m.weapon = null; m.cd = 0.3; m.noDrop = true;
+      const seen = {}, lag = [], kick = [], grd = []; let st = -1, kd = null;
+      for (let i = 0; i < 60 * 8; i++) {
+        p.hp = Math.max(p.hp, 60); m.x = p.x + fx * 1.3; m.z = p.z + fz * 1.3; const was = m.atkT > 0, h0 = p.hp; tick();
+        if (!was && m.atkT > 0) { st = G.t; kd = m.atkKind; seen[kd] = 1; }
+        if (p.hp < h0 && st > 0 && ATK[kd]) { lag.push(G.t - st - ATK[kd].dur * ATK[kd].hit); st = -1; }
+        if (m.atkT > 0 && m.atkKind === 'kick' && m.atkT < m.atkDur * 0.6) kick.push(!!m.h.fikOn);
+        if (!(m.atkT > 0) && i > 30) grd.push(!!m.h.fikOn);
+      }
+      E.removeNPC(m); const punches = ['jab', 'cross', 'hook', 'hookR'].filter(k => seen[k]).length, gp = grd.filter(Boolean).length / Math.max(1, grd.length);
+      ok('路人打架：雙拳護架、出刺拳直拳勾拳（踢腿照舊），拳頭伸到最長那一刻才打到你', punches >= 2 && lag.length >= 3 && lag.every(d => d > -0.005 && d < 0.04) && gp > 0.8 && !kick.some(Boolean),
+        '出了 ' + Object.keys(seen).join('、') + '；打中時間誤差 ' + lag.map(d => (d * 1000).toFixed(0)).join('/') + ' 毫秒；護架 ' + (gp * 100).toFixed(0) + '%');
+      p.hp = 100; fresh(); E.clearWanted(); T.tp(ST.x, ST.z, ST.yaw);
+    }
   }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false;

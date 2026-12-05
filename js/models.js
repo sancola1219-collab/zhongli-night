@@ -474,11 +474,95 @@ function ledgeKey(n, ph, t) {
   }
   return LKEY[n] || LKEY.stand;
 }
+/* ---------- 徒手格鬥：護架＋四種拳（左刺拳、右直拳、左勾拳、右擺拳） ----------
+   每一拳都從護架（雙拳護在下巴前、手肘往下）出發：先蓄力（轉腰、拳頭微收）→ 腰和肩膀轉出去、重心往前，拳頭直線（直拳）或弧線（勾拳）打到正前方
+   → 停一下（這時打中）→ 收回護架。拳頭的位置在角色座標裡指定，再用兩節 IK 反推上臂、前臂角度，所以不管身體轉多少，拳都打向正前方。
+   ATK：dur＝整個動作秒數，hit＝打中的時間點（佔 dur 的比例，拳頭伸到最長），cd＝多久後可以再出手（main.js、entities.js、incidents.js 共用） */
+const ATK = MD.ATK = {
+  jab: { dur: 0.36, hit: 0.41, cd: 0.3 }, cross: { dur: 0.48, hit: 0.45, cd: 0.4 }, hook: { dur: 0.5, hit: 0.48, cd: 0.42 }, hookR: { dur: 0.62, hit: 0.51, cd: 0.6 },
+  kick: { dur: 0.74, hit: 0.5, cd: 0.7 }, shove: { dur: 0.62, hit: 0.44, cd: 0.6 }, swing: { dur: 0.72, hit: 0.42, cd: 0.6 },
+};
+const PK = { jab: [0.1, 0.36, 0.46, 0.86], cross: [0.14, 0.4, 0.5, 0.9], hook: [0.2, 0.44, 0.52, 0.92], hookR: [0.24, 0.46, 0.56, 0.95] }; // 蓄力結束、伸到最長、停留結束、收回結束
+/* 出拳進度：l＝蓄力（0→1），e＝打出去（0→1，先快後慢；擺拳停留時再多甩一點），r＝收回（0→1），w＝離開護架的程度。第一人稱（fpview.js）用同一條曲線 */
+MD.punchPhase = function (kind, u) {
+  const k = PK[kind]; if (!k) return null;
+  const l = seg01(u, 0, k[0]), x = U.clamp((u - k[0]) / (k[1] - k[0]), 0, 1), r = seg01(u, k[2], k[3]);
+  let e = 1 - Math.pow(1 - x, 2.4); if (kind === 'hookR') e += 0.12 * seg01(u, k[1], k[2]);
+  return { l, e, r, w: l * (1 - r), side: kind === 'jab' || kind === 'hook' ? 'L' : 'R' };
+};
+const FA = { piv: 1.1, sx: 0.2, sy: 0.26, sz: -0.02, a: 0.275, c: 0.345 }; // 胸口轉動中心高度、肩膀相對位置、上臂長、前臂＋拳頭長（真人模型的比例）
+const _fq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion(), _fqT = new THREE.Quaternion(), _fe = new THREE.Euler(), _fm = new THREE.Matrix4();
+const _fS = new THREE.Vector3(), _fT = new THREE.Vector3(), _fU = new THREE.Vector3(), _fP = new THREE.Vector3(), _fE = new THREE.Vector3(), _fD = new THREE.Vector3(), _fF = new THREE.Vector3(), _fB = new THREE.Vector3(), _fH = new THREE.Vector3();
+/* 一隻手臂：拳頭到 T（角色座標），手肘往 pole 那邊彎 → 寫進 V（上臂 x,y,z 和前臂彎曲） */
+function fistArm(V, L, T, pole, qT) {
+  const sg = L ? 1 : -1;
+  _fS.set(FA.sx * sg, FA.sy, FA.sz).applyQuaternion(qT); _fS.y += FA.piv;
+  _fT.set(T[0], T[1], T[2]); _fU.copy(_fT).sub(_fS); let d = _fU.length(); _fU.multiplyScalar(1 / (d || 1));
+  const a = FA.a, c = FA.c; d = U.clamp(d, Math.abs(a - c) + 0.02, (a + c) * 0.995);
+  _fP.set(pole[0], pole[1], pole[2]); _fP.addScaledVector(_fU, -_fP.dot(_fU)).normalize();
+  const ca = (a * a + d * d - c * c) / (2 * a * d), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+  _fE.copy(_fS).addScaledVector(_fU, a * ca).addScaledVector(_fP, a * sa);                   // 手肘
+  _fD.copy(_fE).sub(_fS).normalize(); _fF.copy(_fS).addScaledVector(_fU, d).sub(_fE).normalize(); // 上臂、前臂方向
+  const cb = U.clamp(_fD.dot(_fF), -1, 1); _fB.copy(_fF).addScaledVector(_fD, -cb);
+  if (_fB.lengthSq() < 1e-6) _fB.copy(_fP).negate(); _fB.normalize();                        // 前臂往哪邊彎（伸直時照 pole）
+  _fH.crossVectors(_fB, _fD);                                                                // 手肘的轉軸
+  _fm.makeBasis(_fH, _fD.negate(), _fB); _fq2.copy(qT).invert(); _fq.setFromRotationMatrix(_fm).premultiply(_fq2); _fe.setFromQuaternion(_fq, 'XYZ');
+  const i = L ? 4 : 7; V[i] = _fe.x; V[i + 1] = _fe.y; V[i + 2] = _fe.z; V[L ? 10 : 11] = -Math.acos(cb);
+}
+const lerp3 = (A, B, t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
+/* 拳的弧線（勾拳、擺拳）：以胸前一點為圓心，從身體外側掃到正前方 */
+const arc = (C, r, sg, ps, y0, y1, t) => { const q = ps[0] + (ps[1] - ps[0]) * t; return [C[0] + sg * r * Math.cos(q), y0 + (y1 - y0) * U.clamp(t, 0, 1), C[2] + r * Math.sin(q)]; };
+const FX0 = [0, 0, 0, 0, 0];
+/* 護架：雙拳在下巴兩側（左手在前）、手肘往下；z＝手腕→指根的方向（朝前上方），m＝掌心朝向（朝內，拳眼朝上） */
+const FG = { tw: -0.22, lean: 0.12, hip: -0.12, L: [0.12, 1.43, 0.27], R: [-0.11, 1.41, 0.17], pL: [0.35, -1, -0.15], pR: [-0.35, -1, -0.15], zL: [-0.12, 0.62, 0.78], zR: [0.12, 0.62, 0.78], mL: [-1, 0, 0.15], mR: [1, 0, 0.15] };
+const DOWN = [0, -1, 0];
+/* 拳頭的 x（食指根→小指根）：由掌心朝向和 z 算（跟 fpview.js 的手部框架一樣：Y＝Z×X＝掌心×左右手，所以 X＝Y×Z） */
+function palmX(z, m, sg) { _fB.set(m[0] * sg, m[1] * sg, m[2] * sg).cross(_fH.set(z[0], z[1], z[2])); return [_fB.x, _fB.y, _fB.z]; }
+/* 護架＋出拳，寫進 V；g＝護架程度（0～1），legs＝站著不動時才改腳（走路、跑步時腳照原本的步伐）。
+   ik：給真人模型的拳頭目標（角色座標的位置、方向、手肘方向），people.js 用骨架本身的兩節 IK 對準（比角度準）；回傳轉胯、握拳、肩膀前送的量 */
+function fistPose(V, g, kind, u, legs, ik) {
+  const ph = kind && MD.punchPhase(kind, u), w = ph ? ph.w : 0, e = ph ? ph.e : 0, l = ph ? ph.l : 0;
+  let tw = FG.tw, lean = FG.lean, hip = FG.hip, fL = FG.L, fR = FG.R, pL = FG.pL, pR = FG.pR, kF = 0, drop = 0, clL = 0, clR = 0, zL = FG.zL, zR = FG.zR, mL = FG.mL, mR = FG.mR;
+  if (ph) {
+    const mix = (gv, lv, pv) => gv + ((lv + (pv - lv) * e) - gv) * w;   // 護架 → 蓄力 → 打出去 → 收回
+    if (kind === 'jab') {
+      tw = mix(FG.tw, -0.18, -0.62); lean = mix(FG.lean, 0.11, 0.2); hip = mix(FG.hip, -0.1, -0.24);
+      fL = lerp3(FG.L, lerp3([0.13, 1.41, 0.235], [0.035, 1.42, 0.74], e), w); pL = lerp3(FG.pL, lerp3(FG.pL, [1, -0.45, 0], e), w);
+      fR = lerp3(FG.R, [-0.09, 1.43, 0.15], w); kF = 0.08 * e * w; clL = e * w;
+      zL = lerp3(FG.zL, lerp3(FG.zL, [-0.17, 0.08, 1], e), w); mL = lerp3(FG.mL, lerp3(FG.mL, DOWN, e), w);       // 伸直時拳心轉向下
+    } else if (kind === 'cross') {
+      tw = mix(FG.tw, -0.36, 0.62); lean = mix(FG.lean, 0.08, 0.24); hip = mix(FG.hip, -0.2, 0.3);
+      fR = lerp3(FG.R, lerp3([-0.13, 1.4, 0.13], [-0.01, 1.42, 0.78], e), w); pR = lerp3(FG.pR, lerp3(FG.pR, [-1, -0.45, 0], e), w);
+      fL = lerp3(FG.L, [0.09, 1.43, 0.16], w * e); kF = 0.14 * e * w; drop = 0.015 * e * w; clR = e * w;
+      zR = lerp3(FG.zR, lerp3(FG.zR, [0.2, 0.08, 1], e), w); mR = lerp3(FG.mR, lerp3(FG.mR, DOWN, e), w);
+    } else if (kind === 'hook') {
+      tw = mix(FG.tw, 0.02, -0.72); lean = mix(FG.lean, 0.12, 0.18); hip = mix(FG.hip, -0.02, -0.3);
+      fL = lerp3(FG.L, arc([0.02, 0, 0.1], 0.4, 1, [0.55, 1.75], 1.42, 1.41, e), w); pL = lerp3(FG.pL, [1, 0.12, -0.35], w);
+      fR = lerp3(FG.R, [-0.09, 1.43, 0.15], w); kF = 0.1 * e * w; clL = 0.6 * e * w;
+      zL = lerp3(FG.zL, lerp3([0.1, 0.25, 1], [-0.85, 0, 0.5], e), w); mL = lerp3(FG.mL, lerp3([-0.4, -0.9, 0], DOWN, e), w); // 拳頭橫著掃過來
+    } else { // hookR：右擺拳，由右後上方大弧線往前下方掃過去，整個身體轉出去
+      tw = mix(FG.tw, -0.55, 0.85); lean = mix(FG.lean, 0.04, 0.28); hip = mix(FG.hip, -0.28, 0.38);
+      fR = lerp3(FG.R, arc([-0.02, 0, 0.08], 0.46, -1, [0.35, 1.8], 1.46, 1.33, e), w); pR = lerp3(FG.pR, lerp3([-1, 0.12, -0.35], [-1, -0.25, -0.3], e), w);
+      fL = lerp3(FG.L, [0.09, 1.43, 0.16], w * Math.max(l * 0.4, e)); kF = 0.18 * e * w; drop = 0.03 * e * w; clR = 0.6 * e * w;
+      const e1 = Math.min(1, e); zR = lerp3(FG.zR, lerp3([0, 0.35, 0.94], [0.85, -0.1, 0.5], e1), w); mR = lerp3(FG.mR, lerp3([0.4, -0.9, 0], DOWN, e1), w);
+    }
+  }
+  if (g < 1) { tw *= g; lean = V[0] + (lean - V[0]) * g; hip *= g; }
+  V[0] = lean; V[1] = tw; V[2] = 0; V[19] = -0.85 * tw; V[20] = 0.1 * g; V[21] = 0;
+  _fqT.setFromEuler(_fe.set(V[0], V[1], V[2], 'XYZ'));
+  const A = V.slice(4, 12); fistArm(V, true, fL, pL, _fqT); fistArm(V, false, fR, pR, _fqT);
+  if (g < 1) for (let i = 4; i < 12; i++) V[i] = A[i - 4] + (V[i] - A[i - 4]) * g;
+  if (ik) { ik.L.K = fL; ik.L.z = zL; ik.L.x = palmX(zL, mL, -1); ik.L.pole = pL; ik.R.K = fR; ik.R.z = zR; ik.R.x = palmX(zR, mR, 1); ik.R.pole = pR; }
+  if (legs) { // 拳擊站姿：左腳在前、右腳在後，膝蓋微彎；出拳時前膝再彎、重心壓過去
+    const s = g; V[12] = -0.3 * s - 0.04 * kF; V[14] = 0.16 * s + kF; V[13] = 0.22 * s + 0.05 * kF; V[15] = 0.04 * s - 0.02 * kF; V[16] = 0.06 * s; V[17] = -0.06 * s; V[3] = -(0.025 + drop) * s; V[18] = 0.06 * kF;
+  }
+  return [hip * g, g, g, clL, clR];
+}
 MD.pose = function (h, o) {
   // 0 軀幹前傾 1 軀幹扭轉 2 軀幹側傾 3 上下起伏 | 4,5,6 左臂 x,y,z | 7,8,9 右臂 x,y,z | 10 左前臂 11 右前臂 | 12,13 左右大腿 | 14,15 左右小腿 | 16,17 大腿外張 | 18 重心前後 | 19 轉頭 20 點頭 21 歪頭
   const V = [0, 0, 0, 0, 0.04, 0, 0.09, 0.04, 0, -0.09, -0.22, -0.22, 0, 0, 0, 0, 0.02, -0.02, 0, 0, 0, 0];
   const t = G.t + h.seed * 3, hab = Math.floor(h.seed) % 4; h.po = o;
-  let snap = !!o.snap || !h.pv || h.pv.length !== 22, fast = false;
+  let snap = !!o.snap || !h.pv || h.pv.length !== 22, fast = false, fx = null; // fx：拳頭的附加量（給真人模型：轉胯、握拳、肩膀往前送）
   if (o.dead) { V[4] = -0.5; V[6] = 1.1; V[7] = 0.3; V[9] = -0.9; V[10] = -0.6; V[11] = -0.3; V[12] = 0.12; V[13] = -0.2; V[15] = 0.55; V[19] = 0.5; snap = true; }
   else if (o.sit) { V[12] = V[13] = -1.28; V[14] = V[15] = 1.2; V[4] = V[7] = -0.98; V[10] = V[11] = -0.42; V[6] = 0.13; V[9] = -0.13; V[0] = 0.1; V[20] = -0.08; snap = true; }
   else {
@@ -521,6 +605,10 @@ MD.pose = function (h, o) {
     if (o.call && !o.hands && !(o.attack > 0)) { V[7] = -0.55; V[9] = -0.62; V[11] = -2.45; V[21] = 0.14; V[19] *= 0.3; } // 手機貼在耳邊
     if (o.hands) { V[4] = V[7] = -2.85; V[6] = 0.35; V[9] = -0.35; V[10] = V[11] = -0.3; V[20] = 0.1; }
     else if (o.aim) { V[7] = -1.5; V[11] = -0.06; V[9] = 0.12; V[4] = -1.3; V[6] = -0.5; V[10] = -0.55; V[1] = -0.12; V[19] = 0.1; V[20] = 0; }
+    else if (o.attack > 0 ? PK[o.kind || 'jab'] : o.guard > 0) { // 徒手：護架＋出拳（fistPose）；踢腿、推人等其他招式照舊走下面
+      const atk = o.attack > 0 && PK[o.kind || 'jab']; fast = true;
+      fx = fistPose(V, atk ? 1 : Math.min(1, o.guard), atk ? o.kind || 'jab' : null, atk ? 1 - o.attack : 0, !(o.amp > 0), h.fik || (h.fik = { L: {}, R: {} }));
+    }
     else if (o.attack > 0) {
       const u = 1 - o.attack, k = o.kind || 'jab'; fast = true; V[19] = 0; V[20] = 0.08; V[21] = 0;
       // 蓄力（0~0.3）→ 打出去（0.3~0.5）→ 停一下 → 收回（0.62~1）
@@ -535,16 +623,11 @@ MD.pose = function (h, o) {
       } else if (k === 'kick') { // 前踢：先提膝，再把小腿彈出去踢直，上身後仰、雙手張開保持平衡
         V[13] = -1.5 * up; V[15] = 1.9 * wind * (1 - go) * (1 - back); V[12] = 0.18 * up; V[14] = 0.3 * up; V[17] = -0.05;
         V[0] = -0.32 * up; V[1] = 0.25 * on; V[4] = -0.5 * up; V[6] = 0.9 * up + 0.09; V[10] = -1.0 * up - 0.2; V[7] = -0.2 * up; V[9] = -0.9 * up - 0.09; V[11] = -0.9 * up - 0.2; V[18] = -0.1 * on; V[20] = 0.25 * up;
-      } else if (k === 'cross') { // 右手大擺拳：手臂從身體外側畫一個大弧掃過去，腰和肩膀整個轉出去
-        V[1] = (-0.65 * wind + 1.45 * go) * (1 - back); V[0] = 0.22 * on + 0.06 * up;
-        V[7] = -1.45 * up; V[9] = (-1.05 + 1.75 * go) * up - 0.09 * (1 - up); V[11] = (-1.5 + 1.0 * go) * up - 0.22 * (1 - up);
-        V[4] = -1.0 * up; V[6] = 0.25 * up + 0.09; V[10] = -2.0 * up - 0.22 * (1 - up);
-        V[13] = (0.3 - 0.1 * go) * up; V[12] = -0.4 * on; V[18] = 0.16 * on;
       } else if (k === 'shove') { // 雙手推人（路人吵架推擠）：兩手收到胸前，再往前一推，身體跟著壓過去
         V[4] = V[7] = (-1.0 - 0.32 * go) * up + 0.04 * (1 - up); V[6] = -0.1 * up + 0.09 * (1 - up); V[9] = 0.1 * up - 0.09 * (1 - up);
         V[10] = V[11] = (-1.75 + 1.5 * go) * up - 0.22 * (1 - up); V[0] = (0.05 + 0.26 * go) * up; V[18] = 0.14 * on; V[20] = 0.12 * up;
         V[12] = -0.38 * on; V[13] = 0.18 * up;
-      } else { // 左手刺拳：直直打出去再收回，右手護著下巴
+      } else { // 不認得的招式：簡單的左手前伸（拳頭的四種拳在上面的 fistPose）
         V[1] = (0.2 * wind - 0.75 * go) * (1 - back); V[0] = 0.14 * on + 0.05 * up;
         V[4] = (-0.95 - 0.6 * go) * up; V[6] = (0.25 - 0.4 * go) * up + 0.09 * (1 - up); V[10] = -2.05 * up * (1 - go) - 0.1;
         V[7] = -1.0 * up; V[9] = -0.25 * up - 0.09; V[11] = -2.05 * up - 0.22 * (1 - up);
@@ -672,6 +755,8 @@ MD.pose = function (h, o) {
     if (o.hit > 0) { const q = o.hit; V[0] -= 0.4 * q; V[1] += (h.seed > 3 ? 0.5 : -0.5) * q; V[4] -= 0.7 * q; V[7] -= 0.6 * q; V[10] -= 0.9 * q; V[11] -= 0.9 * q; V[14] += 0.35 * q; V[15] += 0.35 * q; V[3] -= 0.05 * q; V[20] = -0.45 * q; V[19] += (h.seed > 3 ? 0.5 : -0.5) * q; fast = true; }
   }
   if (snap) h.pv = V.slice(); else { const pv = h.pv, kk = o.slow ? 0.07 : o.attack > 0 ? 0.9 : fast ? 0.6 : 0.22; for (let i = 0; i < 22; i++) pv[i] += (V[i] - pv[i]) * kk; }
+  h.fikOn = !!fx;
+  { const X = fx || FX0, kk = snap ? 1 : o.attack > 0 ? 0.9 : 0.35; if (!h.pvx) h.pvx = X.slice(); else for (let i = 0; i < 5; i++) h.pvx[i] += (X[i] - h.pvx[i]) * kk; } // 跟關節角度一起平滑
   const p = h.pv;
   h.torso.rotation.set(p[0], p[1], p[2]); h.torso.position.set(0, 0.92 + p[3], p[18]);
   h.head.rotation.set(p[20] - p[0] * 0.6, p[19] - p[1] * 0.55, p[21] - p[2] * 0.7);                                   // 頭會抵銷一部分身體的晃動，視線才穩

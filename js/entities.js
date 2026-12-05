@@ -396,6 +396,7 @@ function npcShoot(n, d) {
 function updateNPC(n, dt) {
   const p = G.player, h = n.h;
   n.atkT = Math.max(0, n.atkT - dt); if (n.hitT > 0) n.hitT = Math.max(0, n.hitT - dt * 2.6);
+  if (n.hitAt && G.t >= n.hitAt) { n.hitAt = 0; if (n.hp > 0 && !n.air && n.state !== 'down' && !p.dead && U.dist(n.x, n.z, p.x, p.z) < 2) { Sfx.punch(0.8); G.hurtPlayer(n.hitDmg || 5, n); } } // 出拳打到玩家：拳頭伸到最長的那一刻（玩家退開就打空）
   if (n.air) { // 被撞飛 / 炸飛
     n.x += n.vx * dt; n.z += n.vz * dt; n.y += n.vy * dt; n.vy -= 20 * dt; W.collide(n, 0.3);
     const gy = W.groundY(n.x, n.z);
@@ -523,7 +524,8 @@ function updateNPC(n, dt) {
         if (arrest) { if (!p.veh || Math.abs(p.veh.speed) < 2.5) p.bustT += dt * 1.6; }
         else {
           n.cd -= dt;
-          if (n.cd <= 0) { n.cd = U.rand(0.9, 1.5); n.atkKind = U.pick(['jab', 'cross', 'cross', 'kick']); n.atkDur = n.atkKind === 'kick' ? 0.74 : n.atkKind === 'jab' ? 0.42 : 0.6; n.atkT = n.atkDur; Sfx.punch(0.8); G.hurtPlayer(wd && wd.melee ? wd.dmg * 0.45 : U.rand(4, 8), n); }
+          n.guardT = G.t + 1.4; // 徒手打架：雙拳護在下巴前（models.js fistPose）
+          if (n.cd <= 0) { n.cd = U.rand(0.9, 1.5); n.atkKind = n.weapon === 'bat' || n.weapon === 'knife' ? 'swing' : U.pick(['jab', 'cross', 'hook', 'jab', 'cross', 'hookR', 'kick']); const A = MD.ATK[n.atkKind]; n.atkDur = A.dur; n.atkT = n.atkDur; n.hitAt = G.t + A.dur * A.hit; n.hitDmg = wd && wd.melee ? wd.dmg * 0.45 : U.rand(4, 8); if (Sfx.vol(n.x, n.z) > 0.2) Sfx.swing(); } // 拳頭伸到最長時才算打中（updateNPC 開頭）
         }
       }
       if (!isCop && dP > 90) { n.state = 'return'; n.rt = null; n.aggr = false; }
@@ -535,7 +537,7 @@ function updateNPC(n, dt) {
   const st = n.state, still = sp === 0, calm = st === 'walk' || st === 'idle' || st === 'chat' || st === 'follow' || st === 'return';
   const umb = n.umb && G.rain > 0.25 && sp < 3 && calm && st !== 'call';
   let look = 0; if (n.lookT > G.t || (calm && dP < 4.5 && !n.indoor) || st === 'talk') { look = Math.atan2(p.x - n.x, p.z - n.z) - n.yaw; while (look > Math.PI) look -= TAU; while (look < -Math.PI) look += TAU; if (Math.abs(look) > 1.9) look = 0; }
-  E.pose(h, { phase: n.phase, spd: sp, amp: sp > 0 ? (sp > 3 ? 1 : 0.5) : 0, attack: n.atkT / (n.atkDur || 0.3), kind: (n.weapon === 'bat' || n.weapon === 'knife') ? 'swing' : (n.atkKind || 'cross'), aim, hands, umbrella: umb, hit: n.hitT, habit: st === 'idle' || st === 'chat' || st === 'watch' || st === 'react',
+  E.pose(h, { phase: n.phase, spd: sp, amp: sp > 0 ? (sp > 3 ? 1 : 0.5) : 0, attack: n.atkT / (n.atkDur || 0.3), kind: (n.weapon === 'bat' || n.weapon === 'knife') ? 'swing' : (n.atkKind || 'cross'), guard: !n.weapon && n.guardT > G.t ? 1 : 0, aim, hands, umbrella: umb, hit: n.hitT, habit: st === 'idle' || st === 'chat' || st === 'watch' || st === 'react',
     talk: still && (n.sayT > G.t || st === 'talk'), phone: calm && !n.keeper && n.look && n.look.carry === 'phone' && (still || h.seed > 4) && !(n.sayT > G.t), film: st === 'watch' && n.trait === 'nosy', call: st === 'call' || (!!n.report && n.report.started && st === 'flee'), wave: n.waveT > G.t ? 1 : 0, cower: n.cowerT > G.t, look });
   { const yr = dt > 0 && n.lyaw !== undefined ? U.angDiff(n.lyaw, n.yaw) / dt : 0; n.lyaw = n.yaw; n.lean = U.lerp(n.lean || 0, sp > 2.5 && !aim ? U.clamp(-yr * sp * 0.05, -0.02 * sp, 0.02 * sp) : 0, Math.min(1, dt * 6)); } // 跑著轉彎（追人、逃跑）：整個人往彎內傾
   h.g.rotation.set(0, n.yaw, n.lean); h.g.position.set(n.x, n.y, n.z);

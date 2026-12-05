@@ -139,7 +139,7 @@ function laneRun(n, dt, a) {
   if (a.t - a.chk.t > 1.2) { if (U.dist(n.x, n.z, a.chk.x, a.chk.z) < a.sp * 0.25) w.fwd = !w.fwd; a.chk = { x: n.x, z: n.z, t: a.t }; } // 卡住：回頭
   return sp;
 }
-/* 打架：靠近、出拳（刺拳／擺拳／踢）或推人；打中的時間點排進 I.hits */
+/* 打架：靠近、出拳（刺拳／直拳／勾拳／擺拳／踢，動作在 models.js）或推人；打中的時間點（拳頭伸到最長，MD.ATK）排進 I.hits */
 function brawl(n, o, dt, a) {
   const p = pl(), isP = o === p;
   if (!o || (isP ? p.dead : !alive(o))) { nextAct(n); return 0; }
@@ -148,9 +148,9 @@ function brawl(n, o, dt, a) {
   faceTo(n, o.x, o.z, 10, dt);
   n.cd -= dt;
   if (d < 1.3 && n.cd <= 0 && !(n.atkT > 0) && !(n.hitT > 0.55)) {
-    const k = a.soft ? 'shove' : U.pick(['jab', 'cross', 'cross', 'kick', 'jab', 'shove']);
-    n.atkKind = k; n.atkDur = k === 'kick' ? 0.74 : k === 'jab' ? 0.42 : k === 'shove' ? 0.62 : 0.6; n.atkT = n.atkDur; n.cd = U.rand(0.75, 1.45) * (a.slow || 1);
-    I.hits.push({ t: G.t + n.atkDur * 0.44, src: n, tgt: o, kind: k });
+    const k = a.soft ? 'shove' : U.pick(['jab', 'cross', 'hook', 'kick', 'jab', 'hookR', 'shove']), A = G.models.ATK[k];
+    n.atkKind = k; n.atkDur = A.dur; n.atkT = n.atkDur; n.cd = U.rand(0.75, 1.45) * (a.slow || 1);
+    I.hits.push({ t: G.t + A.dur * A.hit, src: n, tgt: o, kind: k });
     if (Sfx.vol(n.x, n.z) > 0.2) Sfx.swing();
   }
   return sp;
@@ -167,7 +167,7 @@ function impact(h) {
   const ux = (o.x - n.x) / (d || 1), uz = (o.z - n.z) / (d || 1);
   if (o === p) { if (!p.dead && !p.veh) { G.hurtPlayer(kind === 'shove' ? 2 : U.rand(4, 8), n); Sfx.punch(0.9); p.x += ux * 0.25; p.z += uz * 0.25; } return; }
   if (!alive(o) || o.air) return;
-  const dmg = kind === 'shove' ? 0 : kind === 'kick' ? U.rand(9, 14) : kind === 'cross' ? U.rand(7, 11) : U.rand(4, 7);
+  const dmg = kind === 'shove' ? 0 : kind === 'kick' || kind === 'hookR' ? U.rand(9, 14) : kind === 'cross' || kind === 'hook' ? U.rand(7, 11) : U.rand(4, 7);
   o.hitT = kind === 'shove' ? 0.8 : 1; o.kbx = ux * (kind === 'shove' ? 2.4 : 1.3); o.kbz = uz * (kind === 'shove' ? 2.4 : 1.3);
   Sfx.punch(Sfx.vol(o.x, o.z) * (kind === 'shove' ? 0.5 : 1));
   if (dmg) { o.hp = Math.max(10, o.hp - dmg); FX.part(o.x, o.y + 1.45, o.z, 'blood', 2, 1.4); if (Math.random() < 0.45) E.say(o, U.pick(['啊！', '幹！', '你敢打我！', '痛死了！']), 1.4); }
@@ -245,7 +245,7 @@ function act(n, dt) {
   if (a.dur && a.t >= a.dur && n.ia === a && a.k !== 'goto' && a.k !== 'leave') nextAct(n);
   if (n.removed) return;
   n.y = W.groundY(n.x, n.z); n.phase += dt * sp * 2.3;
-  po.phase = n.phase; po.spd = sp; po.amp = sp > 0.05 ? (sp > 3 ? 1 : 0.5) : 0; po.attack = n.atkT / (n.atkDur || 0.3); po.kind = n.atkKind || 'jab'; po.hit = n.hitT;
+  po.phase = n.phase; po.spd = sp; po.amp = sp > 0.05 ? (sp > 3 ? 1 : 0.5) : 0; po.attack = n.atkT / (n.atkDur || 0.3); po.kind = n.atkKind || 'jab'; po.hit = n.hitT; po.guard = a && a.k === 'brawl' && !a.soft && sp < 3 ? 1 : 0; /* 打架時雙拳護在下巴前 */
   E.pose(h, po);
   h.g.rotation.set(0, n.yaw, roll); h.g.position.set(n.x, n.y, n.z);
 }

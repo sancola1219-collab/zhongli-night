@@ -8,7 +8,8 @@ const MEN = ['Male_Adult_01', 'Male_Adult_03', 'Male_Adult_06', 'Male_Adult_09',
 const ALL = MEN.concat(WOMEN, ['Business_Male_01', 'Business_Female_01', 'Police_Male_01', 'Delivery_Male_01']);
 const CLIPS = { idle: 'm_idle_neutral_01', idle2: 'm_idle_look_around_01', idle3: 'm_idle_breathe_02', idleF: 'f_idle_neutral_01', walk: 'm_walk_neutral_01', walk2: 'm_walk_stroll_01', walkF: 'f_walk_neutral_01', run: 'm_run_neutral_01', run2: 'm_run_fast_01',
   talk: 'm_gestic_talk_neutral_01', talk2: 'm_gestic_talk_relaxed_01', listen: 'm_gestic_listen_neutral_01', phone: 'm_cell_phone_textmessage', wave: 'm_wave_01', film: 'm_take_picture', crouch: 'm_crouch_idle', angry: 'm_idle_angry_01' };
-const BN = { spine: 'Bip01_Spine1', head: 'Bip01_Head', armL: 'Bip01_L_UpperArm', armR: 'Bip01_R_UpperArm', foreL: 'Bip01_L_Forearm', foreR: 'Bip01_R_Forearm', legL: 'Bip01_L_Thigh', legR: 'Bip01_R_Thigh', shinL: 'Bip01_L_Calf', shinR: 'Bip01_R_Calf', handR: 'Bip01_R_Hand' };
+const BN = { spine: 'Bip01_Spine1', head: 'Bip01_Head', armL: 'Bip01_L_UpperArm', armR: 'Bip01_R_UpperArm', foreL: 'Bip01_L_Forearm', foreR: 'Bip01_R_Forearm', legL: 'Bip01_L_Thigh', legR: 'Bip01_R_Thigh', shinL: 'Bip01_L_Calf', shinR: 'Bip01_R_Calf', handR: 'Bip01_R_Hand', pelvis: 'Bip01_Pelvis', clavL: 'Bip01_L_Clavicle', clavR: 'Bip01_R_Clavicle' };
+const QC = new THREE.Quaternion(), QCi = new THREE.Quaternion(), QD = new THREE.Quaternion(), QE = new THREE.Quaternion(), VY = new THREE.Vector3(0, 1, 0), VZ = new THREE.Vector3(0, 0, 1);
 const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), QT = new THREE.Quaternion(), QA = new THREE.Quaternion(), QR = new THREE.Quaternion(), QX = new THREE.Quaternion(), QY = new THREE.Quaternion(), QZ = new THREE.Quaternion(), EU = new THREE.Euler(), V1 = new THREE.Vector3();
 
 /* ---------- 頭髮材質（主角、路人、自訂髮型都用這個） ----------
@@ -188,6 +189,12 @@ function aim(inst, k, qChar, w) {
   QY.invert().multiply(QZ).multiply(QX);
   if (w >= 0.99) b.quaternion.copy(QY); else b.quaternion.slerp(QY, w);
 }
+/* 在角色座標裡把骨頭繞 ax 多轉 ang（疊在動作捕捉上，子骨頭跟著動）：出拳時轉胯、肩膀往前送 */
+function turnChar(inst, b, ax, ang) {
+  if (!b || Math.abs(ang) < 1e-4) return;
+  inst.root.getWorldQuaternion(QC); b.getWorldQuaternion(QD); QE.setFromAxisAngle(ax, ang);
+  QD.premultiply(QCi.copy(QC).invert()).premultiply(QE).premultiply(QC); b.parent.getWorldQuaternion(QE); b.quaternion.copy(QE.invert().multiply(QD));
+}
 function sync(h, inst, dt) {
   const o = h.po || {}, p = h.pv, av = inst.av, hs = Math.floor(h.seed) % 3;
   // 基本動作：動作捕捉
@@ -211,17 +218,23 @@ function sync(h, inst, dt) {
   if (!p) return;
   // 疊加：打鬥、瞄準、舉手投降、受擊、倒地、坐著（騎機車）用程式算的關節角度
   const atk = o.attack > 0, full = (o.dead || o.sit || o.lie || o.sitf || o.dance >= 0 || o.swim >= 0 || o.ledge || o.vault >= 0) ? 1 : 0, hit = (o.hit || 0) * 0.85, jmp = (o.jump !== null && o.jump !== undefined) || o.land > 0 || o.prep > 0 || o.climb > 0 || o.pray > 0 || o.seat || o.crouch || o.stair ? 1 : 0; // 跳躍、落地：全身用程式算的姿勢
-  const tU = Math.max(full, atk || o.aim || o.hands ? 1 : 0, hit, jmp && !o.aim && !atk ? 0.85 : 0, o.carry && !atk && !o.aim ? 1 : 0), tL = Math.max(full, atk && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5, jmp && !atk ? 1 : 0), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
+  const grd = o.guard > 0 && !o.aim && !o.hands, tU = Math.max(full, atk || grd || o.aim || o.hands ? 1 : 0, hit, jmp && !o.aim && !atk ? 0.85 : 0, o.carry && !atk && !o.aim ? 1 : 0), tL = Math.max(full, (atk || grd) && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5, jmp && !atk ? 1 : 0), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
   const k = full ? 1 : jmp ? 0.55 : 0.4; inst.wU += (tU - inst.wU) * k; inst.wL += (tL - inst.wL) * k; inst.wR += (tR - inst.wR) * 0.3;
   inst.inner.position.y = (p ? p[3] : 0) * inst.wL; // 蹲下、落地緩衝：整個人往下（腳才不會懸空）
-  const R = av.ref, wU = inst.wU, wL = inst.wL, wR = Math.max(wU, inst.wR);
+  const R = av.ref, wU = inst.wU, wL = inst.wL, wR = Math.max(wU, inst.wR), px = h.pvx;
+  if (px && wL > 0.01) turnChar(inst, inst.bones.pelvis, VY, px[0] * wL); // 出拳：胯部跟著轉（站著時；走路時腳照動作捕捉，不轉）
   if (wU > 0.01 || wR > 0.01) {
     QT.setFromEuler(EU.set(p[0], p[1], p[2], 'XYZ')); aim(inst, 'spine', Q1.copy(QT).multiply(R.spine), wU * 0.9);
+    if (px && (px[3] > 0.01 || px[4] > 0.01)) { turnChar(inst, inst.bones.clavL, VY, -0.32 * px[3] * wU); turnChar(inst, inst.bones.clavL, VZ, 0.1 * px[3] * wU); turnChar(inst, inst.bones.clavR, VY, 0.32 * px[4] * wU); turnChar(inst, inst.bones.clavR, VZ, -0.1 * px[4] * wU); } // 出拳那邊的肩膀往前送、微微聳起來護住下巴
     QA.copy(QT).multiply(Q1.setFromEuler(EU.set(p[4], p[5], p[6], 'XYZ'))); const qaL = QA.clone(); aim(inst, 'armL', Q1.copy(qaL).multiply(R.armL), wU);
     aim(inst, 'foreL', Q1.copy(qaL).multiply(Q2.setFromEuler(EU.set(p[10], 0, 0))).multiply(R.foreL), wU);
     QA.copy(QT).multiply(Q1.setFromEuler(EU.set(p[7], p[8], p[9], 'XYZ'))); const qaR = QA.clone(); aim(inst, 'armR', Q1.copy(qaR).multiply(R.armR), wR);
     aim(inst, 'foreR', Q1.copy(qaR).multiply(Q2.setFromEuler(EU.set(p[11], 0, 0))).multiply(R.foreR), wR);
     aim(inst, 'head', Q1.copy(QT).multiply(Q2.setFromEuler(EU.set(p[20], p[19], p[21], 'YXZ'))).multiply(R.head), wU * 0.8);
+    if (px && G.fpv && G.fpv.tpFist && (px[1] > 0.01 || px[2] > 0.01)) { // 護架、出拳：拳頭用骨架本身的兩節 IK 對準目標（位置、拳心方向、手肘方向，models.js 的 fistPose），再握拳
+      const ik = h.fikOn && h.fik && G.fpv.tpReach; if (ik) { G.fpv.tpReach(inst, 'L', h.fik.L, px[1] * wU); if (!h.heldId) G.fpv.tpReach(inst, 'R', h.fik.R, px[2] * wR); }
+      G.fpv.tpFist(inst, 'L', px[1] * wU, ik); if (!h.heldId) G.fpv.tpFist(inst, 'R', px[2] * wR, ik);
+    }
   }
   if (wL > 0.01) {
     for (const s of ['L', 'R']) { const i = s === 'L' ? 12 : 13; Q3.setFromEuler(EU.set(p[i], 0, p[i + 4], 'XYZ')); const qt = Q3.clone(); aim(inst, 'leg' + s, Q1.copy(qt).multiply(R['leg' + s]), wL); aim(inst, 'shin' + s, Q1.copy(qt).multiply(Q2.setFromEuler(EU.set(p[i + 2], 0, 0))).multiply(R['shin' + s]), wL); }

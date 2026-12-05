@@ -439,6 +439,34 @@ function applyFit(o, spec, r) {
   const th = o.f[0], v = r.t; if (v) { th[0].quaternion.copy(o.q0.get(th[0])).multiply(_q.setFromEuler(new THREE.Euler(v[0], v[1], v[2]))); flex(o, 0, 1, v[3]); flex(o, 0, 2, v[4]); }
   o.hand.updateMatrixWorld(true);
 }
+/* 第一人稱的拳：跟第三人稱同一條時間曲線（models.js 的 MD.punchPhase），拳頭的位置（K）、手腕→指根方向（z）、食指→小指方向（x）在鏡頭座標裡。
+   直拳（刺拳、直拳）：從護架直線打到畫面正中央，伸直時拳心轉向下；勾拳、擺拳：手肘往外抬，拳頭從旁邊畫弧線掃到中間；另一隻手收回下巴前 */
+const _pv = new V3(), L3 = (A, B, t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
+const bez = (A, C, B, t) => { const u = 1 - t; return [u * u * A[0] + 2 * u * t * C[0] + t * t * B[0], u * u * A[1] + 2 * u * t * C[1] + t * t * B[1], u * u * A[2] + 2 * u * t * C[2] + t * t * B[2]]; };
+const palmDown = (z, sg) => { const Z = new V3(z[0], z[1], z[2]).normalize(), X = new V3(0, -sg, 0).cross(Z); return [X.x, X.y, X.z]; }; // 拳心朝下時的 x（X＝Y×Z，Y＝掌心×左右手）
+const mixG = (A, B, t) => ({ K: L3(A.K, B.K, t), z: L3(A.z, B.z, t), x: L3(A.x, B.x, t) });
+function fpFist(kind, ph) {
+  const gR = GRIPS.fist.R, gL = GRIPS.fist.L, out = { R: { K: [0.125, -0.108, -0.39], z: gR.z, x: gR.x }, L: { K: [-0.125, -0.108, -0.39], z: gL.z, x: gL.x }, roll: 0, dip: 0 }; // 護架：雙拳在畫面下方兩側（比拿槍時高一點，看得到拳頭）
+  if (!ph) return out;
+  const S = ph.side, O = S === 'R' ? 'L' : 'R', sg = S === 'R' ? 1 : -1, g = out[S], e = ph.e, w = ph.w;
+  let A, pole = null;
+  if (kind === 'jab' || kind === 'cross') {
+    const zp = [-0.08 * sg, 0.05, -1], load = { K: [g.K[0] + 0.01 * sg, g.K[1] - 0.012, g.K[2] + 0.035], z: g.z, x: g.x };
+    A = mixG(load, { K: [kind === 'jab' ? -0.03 : 0.02, -0.07, -0.63], z: zp, x: palmDown(zp, sg) }, e); // 手臂整個伸直，從畫面下方斜斜打到中間
+    out.roll = (kind === 'jab' ? 0.025 : 0.05) * sg * e * w; out.dip = 0.012 * e * w;
+  } else {
+    const big = kind === 'hookR', P0 = big ? [0.42 * sg, -0.04, -0.22] : [0.36 * sg, -0.09, -0.3], P1 = big ? [0.34 * sg, -0.04, -0.6] : [0.27 * sg, -0.07, -0.55], P2 = big ? [-0.1 * sg, -0.075, -0.46] : [-0.05 * sg, -0.06, -0.47];
+    const z0 = big ? [-0.2 * sg, 0.35, -0.9] : [-0.25 * sg, 0.3, -0.92], z1 = [-0.85 * sg, big ? -0.05 : 0.04, -0.5];
+    const K = e <= 1 ? bez(P0, P1, P2, e) : L3(P2, [P2[0] - 0.4 * sg, P2[1] - 0.06, P2[2] + 0.12], e - 1);
+    A = { K, z: L3(z0, z1, Math.min(1, e)), x: L3(g.x, palmDown(z1, sg), Math.min(1, e)) };
+    pole = L3([AV.pole[0] * sg, AV.pole[1], AV.pole[2]], [sg, 0.15, 0.35], w);
+    out.roll = (big ? 0.07 : 0.04) * sg * Math.min(1, e) * w; out.dip = (big ? 0.025 : 0.01) * e * w;
+  }
+  out[S] = mixG(g, A, w); if (pole) out[S].pole = pole;
+  const o = out[O]; out[O] = { K: [o.K[0] + 0.03 * sg * w, o.K[1] + 0.02 * w, o.K[2] + 0.05 * w], z: o.z, x: o.x }; // 另一隻手收到下巴前護著
+  return out;
+}
+FPV.fpFist = fpFist;
 /* 每格：依武器的位置把兩隻手臂擺好；第一次（換武器後）順便算手指 */
 function poseArms(rig) {
   const A = rig.arms, M = rig.gun ? rig.gun.g.matrixWorld : root.matrixWorld, sp = rig.spec; if (!sp) { A.body.visible = false; return; }
@@ -447,8 +475,8 @@ function poseArms(rig) {
     const o = A[S], spec = sp[S];
     if (!spec) { o.up.scale.setScalar(0.001); o.up.updateMatrixWorld(true); continue; } // 這隻手不用（例如拿刀）：縮起來藏好
     o.up.scale.setScalar(1);
-    const tg = handTarget(o, rig.punch && rig.punch[S] ? Object.assign({}, spec, { K: [spec.K[0], spec.K[1] + rig.punch[S][1], spec.K[2] + rig.punch[S][2]] }) : spec, M);
-    solveArm(o, tg.wrist, tg.q, new V3(AV.pole[0] * o.sg, AV.pole[1], AV.pole[2]));
+    const ov = rig.punch && rig.punch[S], tg = handTarget(o, ov ? Object.assign({}, spec, ov) : spec, M); // 出拳：拳頭位置、方向換成 fpFist 算的
+    solveArm(o, tg.wrist, tg.q, ov && ov.pole ? _pv.set(ov.pole[0], ov.pole[1], ov.pole[2]) : _pv.set(AV.pole[0] * o.sg, AV.pole[1], AV.pole[2]));
   }
   if (rig.fitted) return; rig.fitted = true;
   const ck = AV.rig + '|' + rig.id, c = FIT[ck]; // 自訂外觀只換臉和顏色，手是同一雙：手指角度照骨架（身體模型）記
@@ -581,6 +609,24 @@ FPV.tpHold = function (h, inst, aimW) {
   }
   return true;
 };
+/* 第三人稱：握拳（護架、出拳用），k＝0～1 跟原本的手勢混合；手腕也打直（不然揮拳時手掌是軟的往下垂） */
+FPV.tpFist = function (inst, S, k, keepWrist) {
+  if (!(k > 0.01)) return;
+  const o = inst['tp' + S] || (inst['tp' + S] = tpArm(inst, S)), fl = TPF.fist, put = (b, q) => { if (k >= 0.99) b.quaternion.copy(q); else b.quaternion.slerp(q, k); };
+  if (!keepWrist) put(o.hand, o.q0.get(o.hand)); // keepWrist：手的方向已經由 tpReach 擺好
+  for (let i = 1; i < 5; i++) for (let j = 0; j < 3; j++) { const b = o.f[i][j]; put(b, _tq.copy(o.q0.get(b)).multiply(_tq2.setFromAxisAngle(ZAX, fl.f[i - 1][j] * o.sign[i][j]))); }
+  const th = o.f[0], t = fl.t; put(th[0], _tq.copy(o.q0.get(th[0])).multiply(_tq2.setFromEuler(EUL.set(t[0], t[1], t[2]))));
+  for (let j = 1; j < 3; j++) put(th[j], _tq.copy(o.q0.get(th[j])).multiply(_tq2.setFromAxisAngle(ZAX, t[j + 2] * o.sign[0][j])));
+};
+/* 第三人稱：一隻手臂用兩節 IK 把拳頭（中指根）送到 sp.K、手轉到 sp.z／sp.x（角色座標），手肘往 sp.pole 彎；w＜1 時跟原本的姿勢混合 */
+const _rq = new Q4(), _rp = new V3(), _rk = [new Q4(), new Q4(), new Q4()];
+FPV.tpReach = function (inst, S, sp, w) {
+  if (!(w > 0.01) || !sp || !sp.K) return;
+  const o = inst['tp' + S] || (inst['tp' + S] = tpArm(inst, S)); inst.root.updateWorldMatrix(true, false); inst.root.getWorldQuaternion(_rq);
+  const part = w < 0.99; if (part) { _rk[0].copy(o.up.quaternion); _rk[1].copy(o.fore.quaternion); _rk[2].copy(o.hand.quaternion); }
+  const tg = handTarget(o, sp, inst.root.matrixWorld); solveArm(o, tg.wrist, tg.q, _rp.set(sp.pole[0], sp.pole[1], sp.pole[2]).applyQuaternion(_rq));
+  if (part) { o.up.quaternion.copy(_rk[0].slerp(o.up.quaternion, w)); o.fore.quaternion.copy(_rk[1].slerp(o.fore.quaternion, w)); o.hand.quaternion.copy(_rk[2].slerp(o.hand.quaternion, w)); o.up.updateMatrixWorld(true); }
+};
 /* 第三人稱：把一隻手的手指握起來（拿杯子、拿筷子用） */
 FPV.tpCurl = function (inst, S, chop) {
   const o = inst['tp' + S] || (inst['tp' + S] = tpArm(inst, S)), fl = chop ? { f: [[0.5, 0.6, 0.3], [0.7, 0.8, 0.4], [1.2, 1.4, 0.9], [1.3, 1.4, 0.9]], t: [0.2, 0, 0.3, 0.3, 0.2] } : TPF.support;
@@ -623,11 +669,12 @@ FPV.update = function (dt) {
     if (gi.pump) gi.pump.position.z = -0.36 + Math.max(0, Math.sin(Math.min(1, (1 - kick) * 1.4) * Math.PI)) * (kick > 0.02 ? 0.07 : 0); // 散彈槍拉一下
     if (gi.flash) { gi.flash.visible = flashT > 0; if (flashT > 0) gi.flash.rotation.z = Math.random() * 3; }
   } else if (p.cur === 'fist') {
-    root.position.set(bx, by, 0); root.rotation.set(0, 0, 0);
-    const t = p.atkT > 0 ? 1 - p.atkT / (p.atkDur || 0.4) : 0, s = Math.sin(Math.min(1, t * 1.6) * Math.PI), right = p.atkKind !== 'jab';
-    if (rig.arms) rig.punch = { R: [0, right ? s * 0.08 : 0, right && p.atkKind !== 'kick' ? -s * 0.4 : 0], L: [0, !right ? s * 0.08 : 0, !right ? -s * 0.4 : 0] };
-    else place(rig.R, [0.13, -0.135 + (right ? s * 0.05 : 0), -0.3 - (right && p.atkKind !== 'kick' ? s * 0.3 : 0)], [0.25 + (right ? s * 0.3 : 0), 0.1, -1.25]);
-    if (!rig.arms) rig.mirror.position.set(0, 0, 0), place(rig.L, [0.13, -0.135 + (!right ? s * 0.05 : 0), -0.3 - (!right ? s * 0.3 : 0)], [0.25 + (!right ? s * 0.3 : 0), 0.1, -1.25]);
+    const ph = p.atkT > 0 && G.models.punchPhase ? G.models.punchPhase(p.atkKind, 1 - p.atkT / (p.atkDur || 0.4)) : null, pf = fpFist(p.atkKind, ph); // 拳頭（左右輪流）：跟第三人稱同一條曲線
+    root.position.set(bx, by - pf.dip, 0); root.rotation.set(0, 0, pf.roll);                              // 出拳時畫面裡的手跟著身體轉一點、壓一點
+    if (rig.arms) rig.punch = pf;
+    else { const s = ph ? ph.e * ph.w : 0, right = !ph || ph.side === 'R'; // 還沒載入人物模型時的簡易手
+      place(rig.R, [0.13 - (right ? s * 0.1 : 0), -0.135 + (right ? s * 0.06 : 0), -0.3 - (right ? s * 0.28 : 0)], [0.25 + (right ? s * 0.3 : 0), 0.1, -1.25]);
+      rig.mirror.position.set(0, 0, 0); place(rig.L, [0.13 - (!right ? s * 0.1 : 0), -0.135 + (!right ? s * 0.06 : 0), -0.3 - (!right ? s * 0.28 : 0)], [0.25 + (!right ? s * 0.3 : 0), 0.1, -1.25]); }
   } else if (rig && rig.gun) { // 球棒、刀：揮的時候由右上往左下
     const t = p.atkT > 0 ? 1 - p.atkT / (p.atkDur || 0.7) : 0, s = Math.sin(Math.min(1, t * 1.3) * Math.PI);
     if (p.cur === 'bat') { root.position.set(0.13 - s * 0.4 + bx, -0.25 + s * 0.08 + by, -0.42 - s * 0.16); root.rotation.set(-0.35 - s * 1.0, 0.15 + s * 0.5, -0.45 + s * 1.1); }

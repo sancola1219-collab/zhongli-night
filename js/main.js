@@ -133,37 +133,43 @@ function respawn() {
 /* ---------- 武器 ---------- */
 G.setWeapon = function (id) { if (!P.weapons[id]) return false; P.cur = id; E.setHeld(P.h, id === 'fist' ? null : id); return true; };
 function cycleWeapon(d) { const own = WORDER.filter(w => P.weapons[w]); const i = (own.indexOf(P.cur) + d + own.length) % own.length; G.setWeapon(own[i]); }
+/* 近戰打中的那一刻（attack 排進 P.pendHit，拳頭伸到最長時由 updatePlayer 呼叫）：用這時候的位置和面向找打到誰 */
+const FISTS = ['jab', 'cross', 'hook', 'hookR'];
+function meleeHit(ph) {
+  const wd = WEAPONS[ph.w], fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), mul = ph.mul, kd = ph.kd, cand = []; let hit = false;
+  for (const n of G.npcs) {
+    if (n.hp <= 0 || n.air) continue;
+    const dx = n.x - P.x, dz = n.z - P.z, d = Math.hypot(dx, dz);
+    if (d > wd.range || d < 0.01 || (dx * fx + dz * fz) / d < 0.3) continue;
+    cand.push({ n, d });
+  }
+  cand.sort((a, b) => a.d - b.d);
+  for (let k = 0; k < cand.length && k < (wd.cleave || 1); k++) { // 一次揮擊最多打到幾個人
+    const n = cand[k].n;
+    E.hurtNPC(n, wd.dmg * mul * U.rand(0.85, 1.15), 'player', ph.w, fx, fz); hit = true;
+    if (kd && n.hp > 0 && n.type !== 'giver' && n.state !== 'down' && Math.random() < kd) { n.state = 'down'; n.downT = U.rand(1.0, 1.8); n.x += fx * 0.6; n.z += fz * 0.6; } // 右擺拳打倒
+    if (ph.w === 'bat' && n.hp > 0 && n.type !== 'giver' && n.state !== 'down' && Math.random() < 0.22) { n.state = 'down'; n.downT = U.rand(1.0, 1.8); }
+  }
+  for (const v of G.vehicles) {
+    if (v.dead) continue;
+    const dx = v.x - P.x, dz = v.z - P.z, d = Math.hypot(dx, dz);
+    if (d > wd.range + 1.2 || (dx * fx + dz * fz) / (d || 1) < 0.3) continue;
+    E.damageVeh(v, wd.dmg * 0.2, true); FX.part(P.x + fx * 1.2, P.y + 1.1, P.z + fz * 1.2, 'spark', 3, 2); hit = true;
+  }
+  if (hit) { Sfx.punch(1); G.shake = Math.max(G.shake, 0.12); } else E.notice('swing', P.x, P.z, 5);
+}
 function attack() {
   const wd = WEAPONS[P.cur];
   P.atkCd = wd.cd; P.yaw = cam.yaw;
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
   if (wd.melee) {
-    // 空手：刺拳 → 直拳 → 前踢 連段；球棒與刀是揮擊
+    // 空手：左刺拳 → 右直拳 → 左勾拳 → 右擺拳 連段（動作在 models.js 的 fistPose，左右拳輪流）；球棒與刀是揮擊
+    // 打中的判定不在按下去的那一刻：排到拳頭（球棒、刀）伸到最長的那一刻（MD.ATK 的 hit），在 updatePlayer 裡結算（meleeHit）
     let mul = 1, kd = 0;
-    if (P.cur === 'fist') { const combo = G.t - (P.lastAtk || -9) < 1.5 ? ((P.combo || 0) + 1) % 3 : 0; if (G.t - (P.lastAtk || -9) >= 1.5) P.combo = 0; P.combo = combo; P.atkKind = ['jab', 'cross', 'kick'][combo]; P.atkDur = [0.42, 0.6, 0.74][combo]; mul = [0.85, 1.25, 1.7][combo]; kd = combo === 2 ? 0.4 : 0; P.atkCd = [0.36, 0.52, 0.7][combo]; }
+    if (P.cur === 'fist') { const combo = G.t - (P.lastAtk || -9) < 1.5 ? ((P.combo || 0) + 1) % 4 : 0, k = FISTS[combo], A = MD.ATK[k]; P.combo = combo; P.atkKind = k; P.atkDur = A.dur; P.atkCd = A.cd; mul = [0.8, 1.1, 1.2, 1.6][combo]; kd = combo === 3 ? 0.4 : 0; }
     else { P.atkKind = 'swing'; P.atkDur = 0.72; P.atkCd = Math.max(P.atkCd, 0.6); }
-    P.lastAtk = G.t; P.atkT = P.atkDur; Sfx.swing(); let hit = false;
-    const cand = [];
-    for (const n of G.npcs) {
-      if (n.hp <= 0 || n.air) continue;
-      const dx = n.x - P.x, dz = n.z - P.z, d = Math.hypot(dx, dz);
-      if (d > wd.range || d < 0.01 || (dx * fx + dz * fz) / d < 0.3) continue;
-      cand.push({ n, d });
-    }
-    cand.sort((a, b) => a.d - b.d);
-    for (let k = 0; k < cand.length && k < (wd.cleave || 1); k++) { // 一次揮擊最多打到幾個人
-      const n = cand[k].n;
-      E.hurtNPC(n, wd.dmg * mul * U.rand(0.85, 1.15), 'player', P.cur, fx, fz); hit = true;
-      if (kd && n.hp > 0 && n.type !== 'giver' && n.state !== 'down' && Math.random() < kd) { n.state = 'down'; n.downT = U.rand(1.0, 1.8); n.x += fx * 0.6; n.z += fz * 0.6; } // 踢倒
-      if (P.cur === 'bat' && n.hp > 0 && n.type !== 'giver' && n.state !== 'down' && Math.random() < 0.22) { n.state = 'down'; n.downT = U.rand(1.0, 1.8); }
-    }
-    for (const v of G.vehicles) {
-      if (v.dead) continue;
-      const dx = v.x - P.x, dz = v.z - P.z, d = Math.hypot(dx, dz);
-      if (d > wd.range + 1.2 || (dx * fx + dz * fz) / (d || 1) < 0.3) continue;
-      E.damageVeh(v, wd.dmg * 0.2, true); FX.part(P.x + fx * 1.2, P.y + 1.1, P.z + fz * 1.2, 'spark', 3, 2); hit = true;
-    }
-    if (hit) { Sfx.punch(1); G.shake = Math.max(G.shake, 0.12); } else E.notice('swing', P.x, P.z, 5);
+    P.lastAtk = G.t; P.atkT = P.atkDur; Sfx.swing();
+    P.pendHit = { t: G.t + P.atkDur * (MD.ATK[P.atkKind] || MD.ATK.swing).hit, w: P.cur, mul, kd };
     return;
   }
   if ((P.ammo[P.cur] | 0) <= 0) { Sfx.click(); UI.sub('沒子彈了！（醫院旁的黑市可以補）', 1.5); P.atkCd = 0.4; return; }
@@ -609,6 +615,7 @@ function updateDriving(dt, busy) {
   if (v.fuel <= 0 && !v.noFuelMsg) { v.noFuelMsg = true; UI.sub('沒油了！去加油站，或換一台車。', 3); }
 }
 function updatePlayer(dt) {
+  if (P.pendHit && G.t >= P.pendHit.t - 1e-6) { const ph = P.pendHit; P.pendHit = null; if (!P.dead && !P.veh) meleeHit(ph); } // 拳頭伸到最長：這時才算打中
   P.atkCd -= dt; P.atkT = Math.max(0, P.atkT - dt); P.flinch = Math.max(0, (P.flinch || 0) - dt * 2.6); P.aimT = Math.max(0, P.aimT - dt); P.bustT = Math.max(0, P.bustT - dt * 0.6);
   if (P.dead) { P.deadT -= dt; if (P.deadT <= 0) respawn(); return; }
   if (P.wanted > 0 && P.bustT > 1.6) { die('busted'); return; }
@@ -664,7 +671,7 @@ function syncPlayer(dt) {
   const mf = moveFeel(dt); P.phase += dt * (P.speed > 0.05 ? Math.max(P.speed * (P.crouch ? 3.4 : 2.3), 6) : 0) + dt * mf.shuffle; // 慢慢走時步子變小但步頻不掉（一起步就跨出第一步、不會腳不動在滑）；原地轉身踩小碎步
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 5 ? 1 : Math.max(0.5 * Math.min(1, P.speed / 1.6), mf.shAmp), acc: mf.acc, look: mf.look, lookP: mf.lookP, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
+  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 5 ? 1 : Math.max(0.5 * Math.min(1, P.speed / 1.6), mf.shAmp), acc: mf.acc, look: mf.look, lookP: mf.lookP, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, guard: P.cur === 'fist' && P.speed < 3.6 && !P.act && !P.sit && (P.atkT > 0 || G.t - (P.lastAtk || -9) < 1.6) ? 1 : 0, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
   if (P.act === 'lie') { const k = Math.min(1, (P.actT || 0) / 0.6); g.rotation.order = 'YXZ'; g.rotation.set(-1.52 * k, P.yaw, 0); g.position.set(P.x, P.y + 0.13 * k, P.z); }
   else { g.rotation.order = 'YXZ'; g.rotation.set(P.leanF || 0, P.yaw, P.leanS || 0); g.position.set(P.x, P.y, P.z); } // 以腳底為支點：轉彎往內傾、起跑往前、急停往後
 }
