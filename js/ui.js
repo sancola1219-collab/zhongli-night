@@ -129,7 +129,7 @@ const UI = {
     const sc = p.wanted > 0 ? (p.seen ? 'on' : 'search') : '';
     if (this._c._sc !== sc) { this._c._sc = sc; e.stars.className = sc; }
     const wd = WEAPONS[p.cur];
-    this.set('weapon', G.arms ? G.arms.hud() : wd.name + (wd.melee ? '' : '　' + p.ammo[p.cur] + ' 發')); // 彈匣 / 備用子彈（guns.js）
+    this.set('weapon', G.arms ? G.arms.hud() : wd.name + (wd.melee ? '' : '　' + (G.infAmmo ? '∞' : p.ammo[p.cur] + ' 發'))); // 彈匣 / 備用子彈（guns.js）
     const LF = G.life;
     this.set('clock', LF.dateStr() + '　' + LF.tod() + ' ' + LF.hhmm() + ' ' + (G.dayF > 0.4 ? '☀' : '🌙') + (G.rain > 0.3 ? ' ☔' : ''));
     for (const k of ['food', 'energy', 'clean']) {

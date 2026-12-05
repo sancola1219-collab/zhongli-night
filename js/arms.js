@@ -111,7 +111,7 @@ A.keys = function () {
 A.hud = function () {
   const p = P(), wd = WEAPONS[p.cur]; if (wd.melee) return wd.name;
   const tot = p.ammo[p.cur] | 0, m = Math.min(magOf(p.cur), tot);
-  return wd.name + '　' + (A.rl ? '換彈匣…' : m + ' / ' + (tot - m));
+  return wd.name + '　' + (A.rl ? '換彈匣…' : m + ' / ' + (G.infAmmo ? '∞' : tot - m)); /* 子彈無限：備用顯示 ∞ */
 };
 
 /* ---------- 畫面：換武器時的分類列、手機的武器選單、狙擊鏡 ---------- */
@@ -145,7 +145,7 @@ A.showSel = function () {
     const ws = WORDER.filter(w => WEAPONS[w].cat === c), own = ws.filter(w => p.weapons[w]), on = WEAPONS[p.cur].cat === c;
     h += '<div class="c' + (on ? ' on' : '') + '"><b>' + c + ' ' + WCAT[c] + '</b>' + (own.length ? own.map(w => '<i class="' + (w === p.cur ? 'on' : '') + '">' + WEAPONS[w].name + '</i>').join('') : '<i>—</i>') + '</div>';
   }
-  const wd = WEAPONS[p.cur]; h += '<div class="am">' + (wd.melee ? wd.name : wd.name + '　' + wd.ammo + '　' + Math.min(magOf(p.cur), p.ammo[p.cur] | 0) + ' / ' + (p.ammo[p.cur] | 0)) + '　（9：換回上一把）</div>';
+  const wd = WEAPONS[p.cur]; h += '<div class="am">' + (wd.melee ? wd.name : wd.name + '　' + wd.ammo + '　' + Math.min(magOf(p.cur), p.ammo[p.cur] | 0) + ' / ' + (G.infAmmo ? '∞' : p.ammo[p.cur] | 0)) + '　（9：換回上一把）</div>';
   selEl.innerHTML = h; selEl.style.opacity = 1; selT = 2.2;
 };
 A.pick = function () { // 手機：點「武器」打開選單，直接點要拿哪一把
@@ -158,7 +158,7 @@ A.pick = function () { // 手機：點「武器」打開選單，直接點要拿
   }
   if (arguments[0] === false) { pickEl.style.display = 'none'; G.busy = !!(UI.D || UI.M || UI.T); return; }
   const p = P(); let h = '<div class="bx"><h3>換武器</h3>';
-  for (let c = 1; c <= 8; c++) { const own = WORDER.filter(w => WEAPONS[w].cat === c && p.weapons[w]); if (!own.length) continue; h += '<div class="row"><span>' + WCAT[c] + '</span>' + own.map(w => '<button data-w="' + w + '" class="' + (w === p.cur ? 'on' : '') + '">' + WEAPONS[w].name + (WEAPONS[w].melee ? '' : '<small>' + (p.ammo[w] | 0) + ' 發</small>') + '</button>').join('') + '</div>'; }
+  for (let c = 1; c <= 8; c++) { const own = WORDER.filter(w => WEAPONS[w].cat === c && p.weapons[w]); if (!own.length) continue; h += '<div class="row"><span>' + WCAT[c] + '</span>' + own.map(w => '<button data-w="' + w + '" class="' + (w === p.cur ? 'on' : '') + '">' + WEAPONS[w].name + (WEAPONS[w].melee ? '' : '<small>' + (G.infAmmo ? '∞' : (p.ammo[w] | 0) + ' 發') + '</small>') + '</button>').join('') + '</div>'; }
   h += '<div class="row"><span></span><button data-r="1">換彈匣</button><button>關閉</button></div></div>';
   pickEl.innerHTML = h; pickEl.style.display = 'flex'; G.busy = true;
 };

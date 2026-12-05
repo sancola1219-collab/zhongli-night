@@ -172,7 +172,7 @@ function attack() {
     P.pendHit = { t: G.t + P.atkDur * (MD.ATK[P.atkKind] || MD.ATK.swing).hit, w: P.cur, mul, kd };
     return;
   }
-  if ((P.ammo[P.cur] | 0) <= 0) { Sfx.click(); UI.sub('沒子彈了！（醫院旁的黑市可以補）', 1.5); P.atkCd = 0.4; return; }
+  G.fillAmmo(); if ((P.ammo[P.cur] | 0) <= 0) { Sfx.click(); UI.sub('沒子彈了！（醫院旁的黑市可以補）', 1.5); P.atkCd = 0.4; return; }
   if (G.arms && !G.arms.ready(P.cur)) { P.atkCd = 0.12; return; } // 彈匣空了：換彈匣中（guns.js）
   P.ammo[P.cur]--; if (G.arms) G.arms.spent(P.cur); P.aimT = 1.3; Sfx.shot(wd.snd || P.cur, 1);
   G.crime(P.wanted === 0 ? 1 : 0.2, P.x, P.z, { loud: !wd.quiet, kind: 'gun' }); // 滅音槍：只有附近的人聽得到
@@ -233,6 +233,9 @@ function heal(n) { P.hp = Math.min(100, P.hp + n); Sfx.pickup(); }
 const hungry = () => P.hp < 100;
 const eat = o => () => G.life.consume(o), canEat = () => P.food < 97 || P.hp < 100, canDrink = () => P.food < 97 || P.energy < 97 || P.hp < 100;
 const EATW = '你吃不下了。', DRW = '你喝不下了。';
+/* 子彈無限（玩家要求）：身上每把槍的子彈一直補滿，打不完，只是彈匣打空還是要換（R）。G.infAmmo = false 就回到原本要買子彈的規則（自我測試測舊規則時會關掉） */
+G.infAmmo = true; const INF_AMMO = 9999;
+G.fillAmmo = function () { if (!G.infAmmo) return; for (const w of WORDER) if (P.weapons[w] && !WEAPONS[w].melee && (P.ammo[w] | 0) < INF_AMMO) P.ammo[w] = INF_AMMO; };
 function buyGun(id, ammo) { P.weapons[id] = true; P.ammo[id] += ammo; G.setWeapon(id); Sfx.pickup(); save(); }
 function robStore() {
   const s = { x: P.x, z: P.z };
@@ -271,9 +274,9 @@ const SHOPS = {
     { label: '手槍（附 48 發）', price: 3500, ok: () => !P.weapons.pistol, why: '你已經有了，買子彈就好。', fn: () => buyGun('pistol', 48) },
     { label: '衝鋒槍（附 120 發）', price: 9000, ok: () => !P.weapons.smg, why: '你已經有了，買子彈就好。', fn: () => buyGun('smg', 120) },
     { label: '霰彈槍（附 24 發）', price: 7000, ok: () => !P.weapons.shotgun, why: '你已經有了，買子彈就好。', fn: () => buyGun('shotgun', 24) },
-    { label: '手槍子彈 ×48', price: 500, ok: () => !!P.weapons.pistol, why: '你沒有手槍。', fn: () => { P.ammo.pistol += 48; } },
-    { label: '衝鋒槍子彈 ×120', price: 1200, ok: () => !!P.weapons.smg, why: '你沒有衝鋒槍。', fn: () => { P.ammo.smg += 120; } },
-    { label: '霰彈 ×24', price: 900, ok: () => !!P.weapons.shotgun, why: '你沒有霰彈槍。', fn: () => { P.ammo.shotgun += 24; } },
+    { label: '手槍子彈 ×48', price: 500, ok: () => !G.infAmmo && !!P.weapons.pistol, why: () => G.infAmmo ? '子彈無限，不用買。' : '你沒有手槍。', fn: () => { P.ammo.pistol += 48; } },
+    { label: '衝鋒槍子彈 ×120', price: 1200, ok: () => !G.infAmmo && !!P.weapons.smg, why: () => G.infAmmo ? '子彈無限，不用買。' : '你沒有衝鋒槍。', fn: () => { P.ammo.smg += 120; } },
+    { label: '霰彈 ×24', price: 900, ok: () => !G.infAmmo && !!P.weapons.shotgun, why: () => G.infAmmo ? '子彈無限，不用買。' : '你沒有霰彈槍。', fn: () => { P.ammo.shotgun += 24; } },
     { label: '防彈衣', price: 2500, ok: () => P.armor < 100, why: '你身上的防彈衣還是新的。', fn: () => { P.armor = 100; } },
   ] }),
   hospital: () => ({ title: ((W.anchors.hospital && W.anchors.hospital.name) || '醫院') + '急診', note: '護理師：健保卡帶了嗎？', items: [
@@ -829,7 +832,7 @@ G.newGame = function (c, name, slot) {
   MS.done = {}; G.clock = c.clock || 9;
   const st = W.anchors.station; if (st) placeAt(st.cx, st.cz, st.cyaw + Math.PI);
   G.setWeapon('fist'); G.started = false; G.resume(); save();
-  if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。身上帶著衝鋒槍和火箭筒（' + (G.touch && G.touch.on ? '點「換武器」拿出來' : '按 3 拿衝鋒槍、按 8 拿火箭筒') + '）。去找【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 9);
+  if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。身上帶著衝鋒槍和火箭筒，子彈無限（' + (G.touch && G.touch.on ? '點「換武器」拿出來' : '按 3 拿衝鋒槍、按 8 拿火箭筒') + '）。去找【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 9);
 };
 /* 讀檔 */
 G.loadSlot = function (slot) {
@@ -854,6 +857,7 @@ G.save = save;
 
 /* ---------- 主迴圈 ---------- */
 function tick(dt) {
+  G.fillAmmo(); /* 子彈無限：撿到、買到、任務給的槍也馬上補滿 */
   G.t += dt; G.tickN++; G.shake = Math.max(0, G.shake - dt * 2.5);
   updateSky(dt); updateWeather(dt);
   updatePlayer(dt);

@@ -9,7 +9,7 @@ window.SelfTest = function () {
   const civ = react => G.npcs.find(n => n.type === 'civ' && n.state === 'walk' && n.persona && !n.temp && !n.group && !n.leader && !n.indoor && !G.npcs.some(m => m !== n && Math.hypot(m.x - n.x, m.z - n.z) < 3) && (!react || n.persona.react === react));
   const clearAround = (x, z, r, keep) => { for (const q of G.npcs.slice()) if (q !== keep && !q.mission && !q.keep && U.dist(q.x, q.z, x, z) < r) E.removeNPC(q); for (const v of G.vehicles.slice()) if (v.ai && !v.mission && U.dist(v.x, v.z, x, z) < r) E.removeVeh(v); };
   const ST = W.spot('station'), SG = A.sogo;
-  const slot0 = G.slot; G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
+  const slot0 = G.slot, ia0 = G.infAmmo; G.infAmmo = false; /* 其他項目測的是原本要買子彈的規則；子彈無限另外測 */ G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
   try {
   MS.done = {}; p.money = 5000; p.bank = 0; p.weapons = { fist: true }; p.ammo = { pistol: 0, smg: 0, shotgun: 0 }; G.raining = false; G.rain = 0; G.wT = 9999; p.runMul = 1;
 
@@ -661,6 +661,18 @@ window.SelfTest = function () {
     G.title.showPause(); const qb = Array.from(document.querySelectorAll('#overlay button')).find(b => /畫質/.test(b.textContent)), qc = G.quality; if (qb) qb.click(); const clicked = G.quality === (qc + 1) % 4 && /畫質：/.test(qb ? qb.textContent : '') && qb.textContent.indexOf(G.QN[G.quality]) >= 0; /* 按一下換下一級，按鈕上的字跟著變 */ G.setQuality(q0, true); UI.el.overlay.style.display = 'none'; G.paused = true;
     const okPr = res[0].pr < res[1].pr && res[1].pr < res[2].pr && res[2].pr < res[3].pr, okSh = !res[0].sh && res[2].sh && res[3].sh && res[3].ms === 4096 && res[2].ms === 2048, okLs = res.every((r, i) => r.ls === String(i));
     ok('畫質選項（暫停選單）：省電、標準、高、最高的解析度一級比一級高，高以上一直開陰影、最高陰影更精細，會記住；最高畫質卡的時候不會被自動降回去', okPr && okSh && okLs && keep && auto1 && !!qb && clicked, res.map((r, i) => G.QN[i] + ' ' + r.pr.toFixed(2) + ' 倍' + (r.sh ? '、陰影 ' + r.ms : '')).join('；') + '；卡的時候還是最高 ' + keep + '、標準照舊自動降 ' + auto1 + '、暫停選單按鈕 ' + (!!qb && clicked)); }
+  { fresh(); /* 子彈無限（玩家要求）：按住衝鋒槍一直打、換好幾次彈匣，火箭筒連打，子彈都不會少；畫面備用子彈顯示 ∞；槍店不用再買子彈 */
+    const AR = G.arms, w0 = Object.assign({}, p.weapons), a0 = Object.assign({}, p.ammo), sp0 = AR.spent; let nS = 0, nR = 0, filled = false, hud = '', boxOff = false, left = '';
+    try {
+      G.infAmmo = true; G.god = true; p.weapons.smg = true; p.ammo.smg = 3; p.weapons.rpg = true; p.ammo.rpg = 0; AR.mag = {}; AR.rl = null; G.sim(0.05); filled = p.ammo.smg >= 9999 && p.ammo.rpg >= 9999;
+      AR.spent = function (id) { if (id === 'smg') nS++; if (id === 'rpg') nR++; return sp0.apply(this, arguments); };
+      const calmS = s => { for (let t = 0; t < s; t += 0.5) { G.sim(0.5); E.clearWanted(); E.clearPolice(); } }; /* 一直開槍會被通緝、被抓（被抓會沒收槍），這裡只測子彈，所以每半秒清掉通緝 */
+      clearAround(p.x, p.z, 40); G.setWeapon('smg'); G.sim(0.3); Input.mb[0] = true; calmS(12); Input.mb[0] = false; for (let k = 0; k < 40 && AR.rl; k++) G.sim(0.1); hud = AR.hud(); /* 換彈匣中顯示「換彈匣…」，等換好再看 */ /* 按住 12 秒：30 發的彈匣要換兩三次 */
+      G.setWeapon('rpg'); G.sim(0.3); for (let i = 0; i < 5; i++) { p.atkCd = 0; T.click(); calmS(3.5); } /* 火箭筒一發換一次，連打 5 發 */
+      left = p.ammo.smg + '／' + p.ammo.rpg; const bm = G.life.menus.black({ name: '測試' }), box = bm.items().find(i => /補一盒/.test(i.label)); boxOff = !!box && !box.ok();
+    } finally { Input.mb[0] = false; AR.spent = sp0; G.infAmmo = false; for (const k in p.weapons) if (!w0[k]) delete p.weapons[k]; Object.assign(p.weapons, w0); Object.assign(p.ammo, a0); AR.mag = {}; AR.rl = null; G.god = false; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
+    ok('子彈無限：衝鋒槍按住一直打、換好幾次彈匣，火箭筒連打 5 發，子彈都不會少；畫面上備用子彈顯示 ∞；槍店不用再買子彈', filled && nS >= 60 && nR >= 5 && /^9999/.test(left) && /∞/.test(hud) && boxOff,
+      '衝鋒槍打了 ' + nS + ' 發、火箭 ' + nR + ' 發，剩 ' + left + '；畫面「' + hud + '」；補子彈選項關掉 ' + boxOff); }
   { // 點商店、對話的選項不會出拳；選單剛關掉的那一下點擊也不算（不然點「離開」就打到旁邊的店員、被抓）
     const el = document.createElement('div'); el.className = 'ui'; document.body.appendChild(el); const busy0 = G.busy, off0 = G.busyOff; G.busy = false;
     const md = t => { Input.mpressed[0] = false; t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); const r = !!Input.mpressed[0]; Input.mpressed[0] = false; Input.mb[0] = false; return r; };
@@ -1057,7 +1069,7 @@ window.SelfTest = function () {
     }
   }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
-  if (G.inc) G.inc.off = false;
+  if (G.inc) G.inc.off = false; G.infAmmo = ia0;
   const fails = out.filter(q => q[0] === '✘').length;
   out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
   return out.join('\n');

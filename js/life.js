@@ -201,7 +201,7 @@ function blackMenu(s) {
   const done = () => { if (G.save) G.save(); };
   const buy = id => { const w = WEAPONS[id]; p.weapons[id] = true; p.ammo[id] = (p.ammo[id] | 0) + w.apack; if (A) { delete A.mag[id]; A.equip(id); } else G.setWeapon(id); Sfx.pickup(); UI.sub('買了' + w.name + '（附 ' + w.apack + ' 發' + w.ammo + '）。老K：「拿去，別說是我這裡出的。」', 3); done(); };
   const ammo = (id, quiet) => { const w = WEAPONS[id]; p.ammo[id] = (p.ammo[id] | 0) + w.apack; if (!quiet) { Sfx.pickup(); UI.sub(w.name + ' +' + w.apack + ' 發（' + w.ammo + '）', 1.8); done(); } };
-  const item = id => { const w = WEAPONS[id]; return p.weapons[id] ? { label: w.name + '　子彈 ×' + w.apack + '（' + w.ammo + '，身上 ' + (p.ammo[id] | 0) + ' 發）', price: w.aprice, fn: () => ammo(id) } : { label: w.name + '（' + GUN_DESC[id] + '；附 ' + w.apack + ' 發）', price: w.price, fn: () => buy(id) }; };
+  const item = id => { const w = WEAPONS[id]; if (p.weapons[id] && G.infAmmo) return { label: w.name + '（已經有了・子彈無限）', ok: () => false, why: '子彈無限，不用買子彈。' }; return p.weapons[id] ? { label: w.name + '　子彈 ×' + w.apack + '（' + w.ammo + '，身上 ' + (p.ammo[id] | 0) + ' 發）', price: w.aprice, fn: () => ammo(id) } : { label: w.name + '（' + GUN_DESC[id] + '；附 ' + w.apack + ' 發）', price: w.price, fn: () => buy(id) }; };
   const back = { label: '← 回上一頁', fn: () => UI.menu(blackMenu(s)) };
   const cat = (name, ids, note) => ({ label: name + '（' + ids.map(i => WEAPONS[i].name).join('、') + '）', fn: () => UI.menu({ title: title + '・' + name, note, items: () => ids.map(item).concat([back]) }) });
   const owned = () => WORDER.filter(w => p.weapons[w] && !WEAPONS[w].melee), all = () => owned().reduce((a, w) => a + WEAPONS[w].aprice, 0);
@@ -211,7 +211,7 @@ function blackMenu(s) {
     cat('霰彈槍', ['shotgun', 'dbarrel', 'ashotgun'], '老K：近距離一槍解決，遠了就不準。'),
     cat('步槍、狙擊槍', ['rifle', 'sniper'], '老K：狙擊槍按右鍵用瞄準鏡，Q 換槍、R 換彈匣。'),
     cat('機槍、重武器', ['lmg', 'rpg', 'gl'], '老K：這些是戰爭用的東西……炸了東西條子一定來，自己看著辦。'),
-    { label: '把身上每一把槍都補一盒子彈', price: all(), ok: () => owned().length > 0, why: '你身上一把槍都沒有。', fn: () => { for (const w of owned()) ammo(w, true); Sfx.pickup(); UI.sub('每把槍都補了一盒子彈。', 2); done(); } },
+    { label: '把身上每一把槍都補一盒子彈', price: G.infAmmo ? 0 : all(), ok: () => !G.infAmmo && owned().length > 0, why: () => G.infAmmo ? '子彈無限，不用補。' : '你身上一把槍都沒有。', fn: () => { for (const w of owned()) ammo(w, true); Sfx.pickup(); UI.sub('每把槍都補了一盒子彈。', 2); done(); } },
     { label: '防彈衣', price: 2500, ok: () => p.armor < 100, why: '你身上的防彈衣還是新的。', fn: () => { p.armor = 100; Sfx.pickup(); done(); } },
     { label: '問老K：最近有什麼門路？', fn: () => UI.sub('老K：' + U.pick(['聽說' + ((G.world.anchors.camp && G.world.anchors.camp.name) || '營區') + '裡停了一台戰車，鑰匙就插在上面……我什麼都沒說喔。', '火箭筒打車子，一發就翻。別在我店門口試。', '狙擊槍按右鍵用瞄準鏡，放大很多倍，遠的也打得到。', '條子追你的時候，換衣服、烤漆都比躲起來有用。']), 5) },
   ] };
