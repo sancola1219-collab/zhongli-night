@@ -62,6 +62,60 @@ function helmetGeo(kind) { // 頭盔（頭骨頭座標）：riot 鎮暴頭盔（
   pb(b, 'cloth'); for (const s of [-1, 1]) b.tube([s * 0.11, 0.06, 0.04], [s * 0.06, -0.06, 0.07], 0.006, 0.006, 4, { color: 0x111111, round: false }); // 下巴帶
   GEO[k] = b.geo(); return GEO[k];
 }
+/* 大盤帽（頭骨頭座標，+y 上、+z 前）：深藍帽頂（前高後低的馬鞍形）、黑色帽圈、亮面黑帽簷、金色帽帶與兩顆鈕釦、正面金色警徽（藍色琺瑯、星、兩邊翅膀） */
+function capGeo() {
+  if (GEO.cap) return GEO.cap;
+  const b = new Batch(), N = 36, RX = 0.117, RZ = 0.132, ZC = 0.014, CN = 0x1a2440, BK = 0x0d0f14, GD = 0xd2a23a;
+  const y0 = t => 0.074 - 0.014 * (1 - Math.cos(t)) / 2, ring = (t, k, y) => [Math.sin(t) * RX * k, y, Math.cos(t) * RZ * k + ZC];
+  const yr = t => y0(t) + 0.098 + 0.034 * Math.pow(Math.max(0, Math.cos(t)), 2) - 0.008 * Math.max(0, -Math.cos(t)); // 帽頂邊緣：前面翹高
+  const rowsBand = [], rowsSide = [], rowsTop = [];
+  for (const [k, dy] of [[1.0, 0], [1.012, 0.004], [1.012, 0.046], [1.0, 0.05]]) { const r = []; for (let i = 0; i <= N; i++) { const t = i / N * TAUp; r.push(ring(t, k, y0(t) + dy)); } rowsBand.push(r); }
+  pb(b, 'cloth'); b.surf(rowsBand, { color: BK, wrap: true, flip: true });
+  for (const [k, f] of [[1.0, 0], [1.08, 0.3], [1.2, 0.62], [1.29, 0.88], [1.31, 1]]) { const r = []; for (let i = 0; i <= N; i++) { const t = i / N * TAUp, ya = y0(t) + 0.05, yb = yr(t); r.push(ring(t, k, ya + (yb - ya) * f)); } rowsSide.push(r); }
+  b.surf(rowsSide, { color: CN, wrap: true, flip: true });
+  for (const [k, d] of [[1.31, 0], [1.2, 0.006], [0.9, 0.012], [0.5, 0.015], [0.02, 0.016]]) { const r = []; for (let i = 0; i <= N; i++) { const t = i / N * TAUp; r.push(ring(t, k, yr(t) * (k / 1.31) + (0.185) * (1 - k / 1.31) + d)); } rowsTop.push(r); }
+  b.surf(rowsTop, { color: CN, wrap: true, flip: true });
+  pb(b, 'cloth'); for (let i = 0; i < N; i++) { const t0 = i / N * TAUp, t1 = (i + 1) / N * TAUp; b.tube(ring(t0, 1.315, yr(t0)), ring(t1, 1.315, yr(t1)), 0.0045, 0.0045, 5, { color: 0x121a30, round: false }); } // 帽頂邊的滾邊
+  // 帽簷：前面半圈往下斜、微微彎，上下兩面＋邊
+  const vt = 1.2, NV = 16, vis = [], vis2 = [];
+  for (const [o, dy] of [[0, 0], [1, 0]]) { const r = []; for (let i = 0; i <= NV; i++) { const t = -vt + 2 * vt * i / NV, L = 0.012 + 0.064 * Math.pow(Math.cos(t / vt * Math.PI / 2), 0.7), sx = Math.sin(t), sz = Math.cos(t), xin = sx * RX * 1.005, zin = sz * RZ * 1.005 + ZC; r.push(o ? [xin + sx * L, y0(t) - 0.036 * (L / 0.076) + 0.004, zin + sz * L] : [xin, y0(t) + 0.004, zin]); } vis.push(r); vis2.push(r.map(q => [q[0], q[1] - 0.005, q[2]])); }
+  b.pbr(0.16, 0.25, 0); b.surf(vis, { color: 0x08090b }); b.surf(vis2, { color: 0x0a0b0d, flip: true });
+  for (let i = 0; i < NV; i++) { const a = vis[1][i], c = vis[1][i + 1]; b.quad(a, c, [c[0], c[1] - 0.005, c[2]], [a[0], a[1] - 0.005, a[2]], [a[0] - vis[0][i][0], 0, a[2] - vis[0][i][2]], null, Batch.rgb(0x08090b)); }
+  // 金色帽帶、兩邊鈕釦
+  b.pbr(0.3, 0.9, 0); const NC = 14; for (let i = 0; i < NC; i++) { const t0 = -1.3 + 2.6 * i / NC, t1 = -1.3 + 2.6 * (i + 1) / NC; b.tube(ring(t0, 1.03, y0(t0) + 0.014), ring(t1, 1.03, y0(t1) + 0.014), 0.0032, 0.0032, 5, { color: GD, round: false }); }
+  for (const s of [-1, 1]) { const q = ring(s * 1.33, 1.04, y0(s * 1.33) + 0.014); b.ell(q[0], q[1], q[2], 0.0075, 0.0075, 0.0075, { color: GD, w: 8, h: 5 }); }
+  // 警徽：貼在帽頂正面的斜面上
+  const yb = y0(0) + 0.088, zb = RZ * 1.19 + ZC + 0.002; b.setM(Batch.M(0, yb, zb, -0.62, 0, 0));
+  b.pbr(0.28, 0.95, 0); b.ell(0, 0, 0, 0.024, 0.028, 0.005, { color: GD, w: 16, h: 6 }); for (const s of [-1, 1]) { b.setM(Batch.M(s * 0.03, yb + 0.004, zb - 0.001, -0.62, 0, s * 0.35)); b.ell(0, 0, 0, 0.024, 0.009, 0.004, { color: GD, w: 10, h: 4 }); for (let k = 0; k < 3; k++) b.box(s * (0.006 + k * 0.006), -0.004, 0.003, 0.003, 0.012 - k * 0.003, 0.002, { color: 0xb8892c }); } // 兩邊翅膀（羽毛紋）
+  b.setM(Batch.M(0, yb, zb, -0.62, 0, 0)); b.pbr(0.35, 0.1, 0); b.ell(0, 0.001, 0.003, 0.016, 0.019, 0.003, { color: 0x1f3d8c, w: 14, h: 5 }); b.pbr(0.25, 0.95, 0.15);
+  for (let i = 0; i < 5; i++) { const a = i / 5 * TAUp; b.tube([0, 0.001, 0.0055], [Math.sin(a) * 0.011, 0.001 + Math.cos(a) * 0.011, 0.0055], 0.0035, 0.0006, 4, { color: 0xf0c75a, round: false }); } // 五角星
+  b.setM(null);
+  GEO.cap = b.geo().rotateX(-0.09); return GEO.cap; // 帽子微微往後戴：帽簷在眉毛上面，不會遮住眼睛
+}
+/* 制服胸前的配件（脊椎骨頭座標，+x 左、+z 前）：左胸金色警徽、右胸名牌、胸口密錄器（鏡頭、紅燈）、左肩無線電麥克風（捲線）、兩肩肩章（銀色橫槓、金鈕釦） */
+function kitGeo() {
+  if (GEO.kit) return GEO.kit;
+  const b = new Batch(), ZS = KIT.z, GD = 0xd2a23a;
+  b.pbr(0.28, 0.95, 0); b.ell(0.085, 0.17, ZS, 0.021, 0.026, 0.005, { color: GD, w: 14, h: 6 }); b.pbr(0.35, 0.1, 0); b.ell(0.085, 0.171, ZS + 0.003, 0.014, 0.018, 0.003, { color: 0x1f3d8c, w: 12, h: 5 }); b.pbr(0.25, 0.95, 0.15); b.ell(0.085, 0.172, ZS + 0.0055, 0.006, 0.006, 0.002, { color: 0xf0c75a, w: 8, h: 4 }); // 警徽
+  b.pbr(0.4, 0.2, 0); b.box(-0.085, 0.185, ZS + 0.001, 0.072, 0.019, 0.004, { color: 0x0e1420 }); b.pbr(0.3, 0.8, 0); b.box(-0.085, 0.185, ZS + 0.0032, 0.05, 0.004, 0.001, { color: 0xd8dde2 }); b.box(-0.085, 0.1765, ZS + 0.0032, 0.074, 0.0016, 0.0012, { color: 0xc9a227 }); // 名牌
+  pb(b, 'plastic'); b.box(0, 0.115, ZS + 0.016, 0.052, 0.078, 0.028, { color: 0x121314 }); b.box(0, 0.158, ZS + 0.006, 0.03, 0.012, 0.012, { color: 0x1a1a1a }); // 密錄器＋夾子
+  b.pbr(0.08, 0.6, 0); b.ell(0, 0.128, ZS + 0.031, 0.011, 0.011, 0.005, { color: 0x10203a, w: 12, h: 5 }); b.pbr(0.3, 0, 1); b.ell(0.017, 0.09, ZS + 0.0305, 0.003, 0.003, 0.002, { color: 0xff2020, w: 6, h: 4 }); // 鏡頭、紅燈
+  pb(b, 'plastic'); b.box(0.115, 0.255, 0.075, 0.034, 0.05, 0.022, { color: 0x111214 }); b.ell(0.115, 0.265, 0.087, 0.012, 0.014, 0.004, { color: 0x1c1c1c, w: 8, h: 4 });
+  for (let i = 0; i < 16; i++) { const u0 = i / 16, u1 = (i + 1) / 16, P2 = u => [0.13 + Math.cos(u * 40) * 0.008, 0.23 - u * 0.2, 0.09 + Math.sin(u * 40) * 0.008]; b.tube(P2(u0), P2(u1), 0.0028, 0.0028, 4, { color: 0x111111, round: false }); } // 捲線
+  for (const s of [-1, 1]) { b.setM(Batch.M(s * 0.145, KIT.sy, 0.0, 0, 0, -s * 0.28)); pb(b, 'cloth'); b.box(0, 0, 0, 0.1, 0.012, 0.052, { color: 0x18213a }); b.pbr(0.3, 0.85, 0); for (let k = 0; k < 2; k++) b.box(s * (0.012 - k * 0.018), 0.0068, 0, 0.007, 0.002, 0.04, { color: 0xd4d8dc }); b.ell(-s * 0.042, 0.007, 0, 0.007, 0.004, 0.007, { color: GD, w: 8, h: 4 }); b.setM(null); } // 肩章
+  GEO.kit = b.geo(); return GEO.kit;
+}
+const KIT = { z: 0.138, sy: 0.3 }; // 胸口表面、肩膀的高度（量過再調）
+/* 反光背心（交通勤務）：螢光黃綠、兩圈銀色反光條、過肩反光條、背後「警察 POLICE」 */
+function hivizGeo() {
+  if (GEO.hiviz) return GEO.hiviz;
+  const b = new Batch(), RX = 0.19, RZ = 0.147, ys = [-0.2, -0.12, -0.04, 0.04, 0.12, 0.2, 0.27, 0.31];
+  b.pbr(0.85, 0, 0.18); shell(b, RX, RZ, ys, 0xb8f02a, true);
+  b.pbr(0.35, 0.55, 0.22); for (const yc of [-0.11, 0.0]) shell(b, RX * 1.012, RZ * 1.012, [yc - 0.018, yc + 0.018], 0xdfe5ea, false);
+  for (const tc of [0.42, -0.42, Math.PI + 0.42, Math.PI - 0.42]) { const rows = []; for (const dt of [-0.07, 0.07]) { const r = []; for (let j = 0; j <= 6; j++) { const y = 0.02 + j / 6 * 0.29, k = (1 - Math.max(0, y - 0.12) * 0.9) * 1.012, t = tc + dt * (1 + Math.max(0, y - 0.2) * 3); r.push([Math.sin(t) * RX * k, y, Math.cos(t) * RZ * k + 0.01]); } rows.push(r); } b.surf(rows, { color: 0xdfe5ea }); b.surf(rows, { color: 0xdfe5ea, flip: true }); }
+  pb(b, 'plastic'); b.box(0.0, 0.08, RZ + 0.012, 0.014, 0.17, 0.006, { color: 0x9aa41a }); // 前面的拉鍊
+  GEO.hiviz = b.geo(); return GEO.hiviz;
+}
 let MATS = null;
 function mats() {
   if (MATS) return MATS;
@@ -79,6 +133,10 @@ function mats() {
     riot: new THREE.MeshStandardMaterial({ color: 0xd6e6f2, metalness: 0.1, roughness: 0.06, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }),
     riotTxt: new THREE.MeshBasicMaterial({ map: txt([['警察', 70], ['POLICE', 50]], null, '#ffffff', 256, 200), transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     swatTxt: new THREE.MeshBasicMaterial({ map: txt([['POLICE', 60], ['警察', 50]], null, '#f2f2f2', 256, 200), transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    hvBack: new THREE.MeshLambertMaterial({ map: txt([['警察', 62], ['POLICE', 44]], null, '#13204c', 256, 160), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), // 反光背心背後的字
+    hvFront: new THREE.MeshLambertMaterial({ map: txt([['警察', 64]], null, '#13204c', 160, 80), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    laser: new THREE.MeshBasicMaterial({ color: 0xff2414, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), // 雷射瞄準器的光束
+    dot: new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(255,80,60,0.95)'); g.addColorStop(0.5, 'rgba(255,30,20,0.25)'); g.addColorStop(1, 'rgba(255,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(), color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false }), // 打在人身上的紅點
   };
   return MATS;
 }
@@ -105,16 +163,42 @@ function shieldGroup(kind) { // 盾牌（世界座標，跟著人的 root 走）
 /* ---------- 依通緝星數決定配備 ---------- */
 const PICK = (list) => { let r = Math.random(), a = 0; for (const [v, p] of list) { a += p; if (r < a) return v; } return list[list.length - 1][0]; };
 function loadout(wanted, swat) {
-  if (swat || wanted >= 4) {
-    const shield = Math.random() < (wanted >= 5 ? 0.3 : 0.22);
-    const weapon = shield ? 'pistol' : wanted >= 5 ? PICK([['rifle', 0.5], ['lmg', 0.15], ['ashotgun', 0.2], ['smg', 0.15]]) : PICK([['rifle', 0.45], ['smg', 0.3], ['ashotgun', 0.25]]);
-    return { weapon, vest: 'swat', helmet: 'swat', shield: shield ? 'swat' : null, hp: shield ? 190 : 175, name: shield ? '特勤隊（持盾）' : '霹靂小組' };
+  if (swat || wanted >= 4) { // 霹靂小組：黑色制服、防彈背心、頭盔護目鏡、黑色面罩；長槍都裝雷射瞄準器
+    const shield = Math.random() < (wanted >= 5 ? 0.25 : 0.2);
+    const weapon = shield ? 'pistol' : wanted >= 5 ? PICK([['rifle', 0.42], ['lmg', 0.18], ['ashotgun', 0.14], ['sniper', 0.1], ['smg', 0.16]]) : PICK([['rifle', 0.5], ['smg', 0.25], ['ashotgun', 0.25]]);
+    return { weapon, vest: 'swat', helmet: 'swat', shield: shield ? 'swat' : null, hp: shield ? 200 : 185, name: shield ? '特勤隊（持盾）' : weapon === 'sniper' ? '特勤狙擊手' : '霹靂小組', laser: !shield };
   }
-  if (wanted >= 3) {
-    const shield = Math.random() < 0.15, helmet = shield || Math.random() < 0.5;
-    return { weapon: shield ? 'pistol' : PICK([['smg', 0.4], ['shotgun', 0.35], ['pistol', 0.25]]), vest: 'tac', helmet: helmet ? 'riot' : null, shield: shield ? 'riot' : null, hp: 140, name: shield ? '鎮暴警察' : '員警' };
+  if (wanted >= 3) { // 戰術背心；沒戴鎮暴頭盔的戴大盤帽
+    const shield = Math.random() < 0.15, helmet = shield || Math.random() < 0.5, weapon = shield ? 'pistol' : PICK([['smg', 0.5], ['shotgun', 0.3], ['pistol', 0.2]]);
+    return { weapon, vest: 'tac', helmet: helmet ? 'riot' : null, cap: !helmet, shield: shield ? 'riot' : null, hp: 150, name: shield ? '鎮暴警察' : '員警', laser: weapon === 'smg' && Math.random() < 0.5 };
   }
-  return { weapon: 'pistol', vest: null, helmet: null, shield: null, hp: 110, name: null };
+  if (wanted >= 2) { const smg = Math.random() < 0.35; return { weapon: smg ? 'smg' : 'pistol', vest: null, helmet: null, shield: null, cap: true, kit: true, hp: 125, name: smg ? '員警（衝鋒槍）' : null }; } // 兩顆星：三分之一換衝鋒槍
+  return { weapon: 'pistol', vest: null, helmet: null, shield: null, cap: true, kit: true, hiviz: Math.random() < 0.3, hp: 115, name: null }; // 巡邏員警：大盤帽、警徽、密錄器、肩章，三成穿反光背心
+}
+/* ---------- 台灣新式深藍制服、每個人不同的臉：用 looks.js 路人的換色模型（同一組「身體｜臉｜髮型」共用網格和貼圖，每個人只是自己的一組顏色） ---------- */
+const PFACE = [['Male_Adult_09', 'Male_Adult_01'], ['Male_Adult_01', 'Male_Adult_01'], ['Business_Male_01', 'Business_Male_01'], ['Male_Adult_06', 'Male_Adult_12'], ['Male_Adult_12', 'Male_Adult_12'], ['Male_Adult_09', 'Business_Male_01']];
+const NSK = [0xd2a084, 0xc79474, 0xb88160];
+const lite = () => !!(G.looks && G.looks.npc && G.looks.npc.lite); // 手機：只用兩張臉、自己的頭髮
+function uniformSpec(L, k) {
+  const f = PFACE[k === undefined ? Math.floor(Math.random() * (lite() ? 2 : PFACE.length)) : k], swat = L.vest === 'swat';
+  return { body: 'Police_Male_01', face: f[0], cut: lite() ? f[0] : f[1], hair: U.pick([0x141414, 0x1c1714, 0x221a14]), skin: U.pick(NSK), shirt: swat ? 0x1b1d21 : 0x1f2b47, pants: swat ? 0x18191c : 0x161d30, g: 'm', shoe: 0x0c0c0e,
+    hat: null, hatC: null, pom: false, glass: !swat && !L.helmet && !L.hiviz && Math.random() < 0.18 ? 'sun' : null, mask: swat, maskC: 0x121314 };
+}
+PO.uniformSpec = uniformSpec;
+/* 讓這個人換上組好的模型（還沒組好就排隊，先維持原本的真人模型） */
+function wearLK(n) {
+  const LK = G.looks, PP = G.people; if (!LK || !LK.npcPick || !PP || !n.h.lkSpec) return false;
+  const nm = LK.npcPick(n.h, null); if (!nm) return false;
+  if (n.h.avFix !== nm) { n.h.avFix = nm; PP.release(n.h); n.h.av = null; }
+  return true;
+}
+PO.wearLK = wearLK;
+/* 幾組臉先在背景組好（每秒問一次，也讓這幾組不會被當成沒人用的丟掉） */
+const warmH = [];
+function warm() {
+  const LK = G.looks; if (!LK || !LK.npcPick || !G.people || !G.people.ready) return;
+  if (!warmH.length) { if (!lite() && LK.npc) LK.npc.max += 6; for (let k = 0; k < (lite() ? 2 : PFACE.length); k++) warmH.push({ lkSpec: uniformSpec({}, k), seed: k, look: {} }); }
+  for (const h of warmH) LK.npcPick(h, null);
 }
 /* ---------- 穿上裝備 ---------- */
 function outfit(n, L) {
@@ -123,12 +207,18 @@ function outfit(n, L) {
   if (L.hp) n.hp = Math.max(n.hp, L.hp); if (L.name) n.name = L.name;
   const scene = G.scene, gear = n.gear = { L, belt: new THREE.Mesh(beltGeo(), G.mat.pbr) }; scene.add(gear.belt);
   if (L.vest) { const m = new THREE.Mesh(vestGeo(L.vest), G.mat.pbr); m.castShadow = true; const t = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.15), L.vest === 'swat' ? mats().backS : mats().back); t.position.set(0, 0.11, -0.191); t.rotation.y = Math.PI; m.add(t); if (L.vest === 'tac') { const c = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.05), mats().chest); c.position.set(-0.085, 0.2, 0.186); m.add(c); } scene.add(m); gear.vest = m; }
-  gear.patch = new THREE.Mesh(new THREE.CircleGeometry(0.042, 20), mats().patch); scene.add(gear.patch); gear.patchR = new THREE.Mesh(gear.patch.geometry, mats().patch); scene.add(gear.patchR); // 兩邊袖子的臂章（警察），蓋住原本模型袖子上的外國國旗
+  gear.patch = new THREE.Mesh(new THREE.CircleGeometry(0.047, 24), mats().patch); scene.add(gear.patch); gear.patchR = new THREE.Mesh(gear.patch.geometry, mats().patch); scene.add(gear.patchR); // 兩邊袖子的臂章（警察），蓋住原本模型袖子上的外國國旗
   if (L.helmet) { const m = new THREE.Mesh(helmetGeo(L.helmet), G.mat.pbr); m.castShadow = true; if (L.helmet === 'riot') { const v = new THREE.Mesh(new THREE.SphereGeometry(0.15, 18, 10, -1.2, 2.4, 1.3, 0.9), mats().visor); v.position.set(0, 0.08, 0.02); m.add(v); } scene.add(m); gear.helmet = m; }
   if (L.shield) { gear.shield = shieldGroup(L.shield); scene.add(gear.shield); }
-  for (const k of ['belt', 'vest', 'helmet', 'shield', 'patch', 'patchR']) if (gear[k]) gear[k].visible = false;
+  if (L.cap && !L.helmet) { const m = new THREE.Mesh(capGeo(), G.mat.pbr); m.castShadow = true; scene.add(m); gear.cap = m; } // 大盤帽
+  if (L.kit && !L.vest) { const m = new THREE.Mesh(kitGeo(), G.mat.pbr); scene.add(m); gear.kit = m; } // 警徽、名牌、密錄器、麥克風、肩章
+  if (L.hiviz && !L.vest) { const m = new THREE.Mesh(hivizGeo(), G.mat.pbr); m.castShadow = true; const t = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.155), mats().hvBack); t.position.set(0, 0.13, -0.164); t.rotation.y = Math.PI; m.add(t); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.037), mats().hvFront); f.position.set(-0.085, 0.165, 0.158); f.rotation.x = -0.12; m.add(f); scene.add(m); gear.hiviz = m; } // 反光背心
+  if (L.laser) { const m = new THREE.Mesh(LASER_GEO || (LASER_GEO = new THREE.BoxGeometry(0.006, 0.006, 1).translate(0, 0, 0.5)), mats().laser); m.frustumCulled = false; m.renderOrder = 4; scene.add(m); gear.laser = m; const d = new THREE.Sprite(mats().dot); d.scale.set(0.09, 0.09, 1); d.renderOrder = 5; scene.add(d); gear.dot = d; }
+  for (const k of GK) if (gear[k]) gear[k].visible = false;
+  n.h.lkSpec = uniformSpec(L); n.lkWant = true; wearLK(n); // 深藍制服（霹靂小組黑色）、每個人不同的臉
   PO.list.push(n); return n;
 }
+const GK = ['belt', 'vest', 'helmet', 'shield', 'patch', 'patchR', 'cap', 'kit', 'hiviz', 'laser', 'dot']; let LASER_GEO = null;
 PO.outfit = outfit; PO.loadout = loadout;
 const baseSpawnCop = E.spawnCop;
 E.spawnCop = function (x, z, swat) { const n = baseSpawnCop.apply(this, arguments); return outfit(n, loadout(P().wanted, swat)); };
@@ -145,11 +235,12 @@ E.hurtNPC = function (n, dmg, by, kind, dx, dz) {
   return baseHurt.call(this, n, dmg, by, kind, dx, dz);
 };
 /* 員警開槍：每把槍射速、傷害不同（entities.js 的 npcShoot 會查這張表） */
+/* 火力升級：手槍射得快一點、會連開兩槍（dbl）；衝鋒槍、步槍、機槍點放（burst 發一串、pause 停一下）；rng 開火距離（步槍、狙擊槍在遠處就開槍） */
 E.NPCGUN = {
-  pistol: { cd: [0.7, 1.4], dmg: 9 }, revolver: { cd: [1.0, 1.6], dmg: 14 },
-  smg: { cd: [0.12, 0.3], dmg: 6 }, micro: { cd: [0.08, 0.22], dmg: 5 }, pdw: { cd: [0.12, 0.28], dmg: 7 },
-  shotgun: { cd: [1.1, 1.8], dmg: 8, near: 12, dmgN: 20 }, ashotgun: { cd: [0.45, 0.9], dmg: 7, near: 13, dmgN: 17 },
-  rifle: { cd: [0.14, 0.32], dmg: 9, acc: 0.12 }, lmg: { cd: [0.07, 0.18], dmg: 7, acc: 0.05 }, sniper: { cd: [1.6, 2.4], dmg: 30, acc: 0.25 },
+  pistol: { cd: [0.55, 1.1], dmg: 11, dbl: 0.35 }, revolver: { cd: [0.9, 1.5], dmg: 15 }, hpistol: { cd: [0.7, 1.3], dmg: 18 }, mpistol: { cd: [0.08, 0.2], dmg: 5, burst: 6, pause: [0.5, 1.1] },
+  smg: { cd: [0.09, 0.14], dmg: 7, burst: 6, pause: [0.45, 0.95], rng: 40 }, micro: { cd: [0.07, 0.12], dmg: 5, burst: 7, pause: [0.5, 1.0] }, pdw: { cd: [0.09, 0.13], dmg: 8, burst: 6, pause: [0.45, 0.9], rng: 42 },
+  shotgun: { cd: [1.0, 1.6], dmg: 9, near: 12, dmgN: 22 }, ashotgun: { cd: [0.4, 0.8], dmg: 8, near: 13, dmgN: 18 }, dbarrel: { cd: [0.35, 1.6], dmg: 10, near: 11, dmgN: 26 },
+  rifle: { cd: [0.09, 0.12], dmg: 11, acc: 0.18, burst: 3, pause: [0.45, 0.9], rng: 58 }, lmg: { cd: [0.07, 0.1], dmg: 8, acc: 0.1, burst: 7, pause: [0.6, 1.2], rng: 55 }, sniper: { cd: [1.8, 2.6], dmg: 34, acc: 0.42, rng: 100 },
 };
 
 /* ---------- 每格：裝備跟著骨頭 ---------- */
@@ -161,24 +252,43 @@ function pelvisRef(av) { // 骨盆骨頭在綁定姿勢時的方向（people.js 
   return (REF[av.name] = q);
 }
 function follow(m, bone, ref, off) { bone.updateWorldMatrix(true, false); bone.getWorldPosition(m.position); bone.getWorldQuaternion(m.quaternion); m.quaternion.multiply(_q.copy(ref).invert()); if (off) m.position.add(_v.set(off[0], off[1], off[2]).applyQuaternion(m.quaternion)); m.visible = true; }
-function drop(n) { const g = n.gear; if (!g) return; for (const k of ['belt', 'vest', 'helmet', 'shield', 'patch', 'patchR']) if (g[k] && g[k].parent) g[k].parent.remove(g[k]); n.gear = null; }
+function drop(n) { const g = n.gear; if (!g) return; for (const k of GK) if (g[k] && g[k].parent) g[k].parent.remove(g[k]); n.gear = null; }
 const _a = new V3(), _b = new V3(), _s = new V3(), _o = new V3();
-function armPatch(m, inst, S) { // 臂章貼在上臂外側（肩膀往手肘 27% 的地方），面朝外
+function armPatch(m, inst, S) { // 臂章貼在上臂外側（肩膀往手肘 22% 的地方，蓋住原本袖子上的國旗），面朝外
   inst.bones['arm' + S].getWorldPosition(_a); inst.bones['fore' + S].getWorldPosition(_b); inst.bones.spine.getWorldPosition(_s);
-  const px = _a.x + (_b.x - _a.x) * 0.27, py = _a.y + (_b.y - _a.y) * 0.27, pz = _a.z + (_b.z - _a.z) * 0.27;
+  const px = _a.x + (_b.x - _a.x) * 0.22, py = _a.y + (_b.y - _a.y) * 0.22, pz = _a.z + (_b.z - _a.z) * 0.22;
   _o.set(px - _s.x, 0, pz - _s.z).normalize(); m.position.set(px + _o.x * 0.058, py, pz + _o.z * 0.058);
   m.up.copy(_a).sub(_b).normalize(); m.lookAt(m.position.x + _o.x, m.position.y, m.position.z + _o.z); m.visible = true;
 }
+let warmAt = 0; const CAPO = [0, 0.016, -0.006]; // 大盤帽在頭骨頭上的位移（量過再調）
+/* 雷射瞄準器：開火狀態、看得到人的時候，從槍口拉一條紅色光束到瞄準點（身上一個紅點），微微晃動 */
+const _m = new V3(), _t = new V3();
+function laser(n, g, inst) {
+  const p = P(), on = n.hp > 0 && !n.air && n.state === 'fight' && n.sees && !p.dead && n.weapon && !WEAPONS[n.weapon].melee && U.dist(n.x, n.z, p.x, p.z) < 90;
+  if (!on) { g.laser.visible = g.dot.visible = false; return; }
+  const hand = inst.bones.handR; if (hand) { hand.updateWorldMatrix(true, false); hand.getWorldPosition(_m); } else _m.set(n.x, n.y + 1.35, n.z);
+  const fx = Math.sin(n.yaw), fz = Math.cos(n.yaw), long = WEAPONS[n.weapon].long; _m.x += fx * (long ? 0.55 : 0.22); _m.z += fz * (long ? 0.55 : 0.22); _m.y += long ? 0.06 : 0.03;
+  const sw = 0.12 + Math.min(0.5, U.dist(n.x, n.z, p.x, p.z) / 120); _t.set(p.x + Math.sin(G.t * 1.7 + n.h.seed) * sw * 0.5, (p.veh ? p.veh.y + 1.0 : p.y + 1.2) + Math.sin(G.t * 2.3 + n.h.seed * 2) * sw * 0.4, p.z + Math.cos(G.t * 1.3 + n.h.seed) * sw * 0.5);
+  const L = _m.distanceTo(_t); g.laser.position.copy(_m); g.laser.lookAt(_t); g.laser.scale.set(1, 1, L); g.laser.visible = true;
+  g.dot.position.copy(_t).addScaledVector(_t.sub(_m).normalize(), -0.25); g.dot.visible = true;
+}
 function tick() {
+  if (!(G.t < warmAt)) { warmAt = G.t + 1; warm(); }
   for (let i = PO.list.length - 1; i >= 0; i--) {
     const n = PO.list[i], g = n.gear; if (!g) { PO.list.splice(i, 1); continue; }
     if (n.removed) { drop(n); PO.list.splice(i, 1); continue; }
     const inst = n.h.sk, vis = !!inst && n.h.g.visible;
-    if (!vis) { for (const k of ['belt', 'vest', 'helmet', 'shield', 'patch', 'patchR']) if (g[k]) g[k].visible = false; continue; }
+    if (n.lkWant && n.h.g.visible && !(n.lkT > G.t)) { n.lkT = G.t + 0.6; if (wearLK(n) && n.h.sk && n.h.sk.av.name === n.h.avFix) n.lkWant = false; } // 換上深藍制服、自己的臉
+    else if (!n.lkWant && n.h.avFix && G.people && !G.people.avs[n.h.avFix]) n.lkWant = true; // 組好的模型被丟掉了：重新排隊
+    if (!vis) { for (const k of GK) if (g[k]) g[k].visible = false; continue; }
     const av = inst.av;
     if (g.patch) armPatch(g.patch, inst, 'L'); if (g.patchR) armPatch(g.patchR, inst, 'R');
     if (g.vest) follow(g.vest, inst.bones.spine, av.ref.spine);
     if (g.helmet) follow(g.helmet, inst.bones.head, av.ref.head, [0, 0.0, 0.0]);
+    if (g.cap) follow(g.cap, inst.bones.head, av.ref.head, CAPO);
+    if (g.kit) follow(g.kit, inst.bones.spine, av.ref.spine);
+    if (g.hiviz) follow(g.hiviz, inst.bones.spine, av.ref.spine);
+    if (g.laser) laser(n, g, inst);
     const pel = inst.pel || (inst.pel = inst.inner.getObjectByName('Bip01_Pelvis')); if (pel) follow(g.belt, pel, pelvisRef(av), [0, 0.06, 0]);
     if (g.shield) { // 盾牌：舉在身體左前方（倒地時掉在旁邊）
       const s = g.shield, dead = n.hp <= 0 || n.air;

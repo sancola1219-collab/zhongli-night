@@ -2,7 +2,8 @@
 /* 特效、人物、NPC、車輛、交通 AI、警察、掉落物 */
 (function () {
 const W = G.world;
-const E = G.ent = { N_CIV: 110, N_TRAFFIC: 55, polT: 0, tickT: 0, respawnQ: [] };
+const E = G.ent = { N_CIV: 170, N_TRAFFIC: 55, polT: 0, tickT: 0, respawnQ: [] }; // 路上的行人（電腦版）；手機版在 touch.js 壓低
+if (G.people) G.people.MAX = 30; // 人多了：近處用真人模型的人數上限也加一點（手機版 touch.js 改成 8）
 const FX = G.fx = {};
 let scene;
 
@@ -115,14 +116,14 @@ E.PERSONAS = PERSONAS;
 function walkOff(e) { const r = W.roads[e.ri]; return r.sw ? r.w / 2 + 1.3 : Math.max(1, r.w / 2 - 0.45); }
 function walkPt(n) { const w = n.pw; return W.edgePt(w.e, w.s, w.side * walkOff(w.e) * (w.fwd ? 1 : -1)); }
 /* 把人放到玩家附近某條路的人行道上（far：至少離玩家多遠） */
-function placeLane(n, far) {
+function placeLane(n, far, c) { // c：{ x, z, r } 放在這個地點附近（熱鬧的地方多放人），還是離玩家至少 far
   const p = G.player;
   for (let t = 0; t < 30; t++) {
-    const a = Math.random() * Math.PI * 2, d = (far || 0) + Math.random() * (190 - (far || 0) * 0.7), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+    const a = Math.random() * Math.PI * 2, d = c ? Math.sqrt(Math.random()) * c.r : (far || 0) + Math.random() * (190 - (far || 0) * 0.7), x = (c || p).x + Math.cos(a) * d, z = (c || p).z + Math.sin(a) * d;
     const ne = W.nearestEdge(x, z, 50, e => !e.mw); if (!ne) continue; // 行人不走國道
     n.pw = { e: ne.e, s: ne.s, fwd: Math.random() < 0.5, side: Math.random() < 0.5 ? 1 : -1 };
     const q = walkPt(n); if (W.hitsSolid(q.x, q.z, 0.4)) { n.pw.side = -n.pw.side; const q2 = walkPt(n); if (W.hitsSolid(q2.x, q2.z, 0.4)) continue; }
-    const q3 = walkPt(n); if (t < 29 && far && U.dist(q3.x, q3.z, p.x, p.z) < far) continue;
+    const q3 = walkPt(n); if ((t < 29 || c) && far && U.dist(q3.x, q3.z, p.x, p.z) < far) continue;
     n.x = q3.x; n.z = q3.z; n.yaw = Math.atan2(q3.dx * (n.pw.fwd ? 1 : -1), q3.dz * (n.pw.fwd ? 1 : -1));
     return true;
   }
@@ -182,8 +183,8 @@ function mkCiv(o) {
   return E.spawnNPC(Object.assign({ type: 'civ', persona: ps, name: U.pick(ps.names), look, trait: U.pick(TRAITS[ps.id] || ['chill']) }, o));
 }
 /* 生成路人：約三成結伴同行（兩三個人並肩走、邊走邊聊），一成多是站在路邊圍一圈聊天的 */
-E.spawnCiv = function (far) {
-  const n = mkCiv(); placeLane(n, far); n.y = W.groundY(n.x, n.z);
+E.spawnCiv = function (far, at) {
+  const n = mkCiv(); if (!placeLane(n, far, at) && at) { E.removeNPC(n); return null; } n.y = W.groundY(n.x, n.z); if (at) n.hot = at.id;
   const r = Math.random();
   if (r < 0.32) {
     const k = r < 0.1 ? 2 : 1; n.group = true; n.gabT = U.rand(2, 8); n.speed = Math.min(n.speed, 1.5);
@@ -381,6 +382,8 @@ function chase(n, tx, tz, sp, dt) {
 function npcShoot(n, d) {
   const p = G.player, w = n.weapon, ng = E.NPCGUN && E.NPCGUN[w]; // 每把槍的射速、傷害（police.js）
   n.cd = ng ? U.rand(ng.cd[0], ng.cd[1]) : w === 'smg' ? U.rand(0.12, 0.3) : w === 'shotgun' ? U.rand(1.1, 1.8) : U.rand(0.7, 1.4);
+  if (ng && ng.burst) { n.bn = (n.bn || 0) + 1; if (n.bn >= ng.burst + (n.h.seed > 3 ? 1 : 0)) { n.bn = 0; n.cd = U.rand(ng.pause[0], ng.pause[1]); } } // 點放：一串之後停一下
+  else if (ng && ng.dbl) { if (!n.dbl && Math.random() < ng.dbl) { n.dbl = true; n.cd = 0.17; } else n.dbl = false; } // 手槍偶爾連開兩槍
   Sfx.shot((WEAPONS[w] && WEAPONS[w].snd) || w, Sfx.vol(n.x, n.z));
   const ps = p.veh ? Math.abs(p.veh.speed) : p.speed;
   const chance = U.clamp(0.72 - d / 55 * (ng && ng.acc ? 1 - ng.acc * 2 : 1) - (ps > 5 ? 0.2 : 0) - (p.veh ? 0.1 : 0), 0.08, 0.7);
@@ -409,6 +412,7 @@ function updateNPC(n, dt) {
   n.rag = false;
   const dP = U.dist(n.x, n.z, p.x, p.z);
   if (n.inc && G.inc && G.inc.drive(n, dt, dP)) return; // 突發事件裡的人（吵架、小偷、昏倒…）：動作由 incidents.js 控制
+  if (n.crew && G.gangs && G.gangs.drive(n, dt, dP)) return; // 街頭幫派的人（站堂口、火拼）：動作由 gangs.js 控制；被惹火時交回下面的打鬥 AI
   let sp = 0, aim = false, hands = false;
   if (n.report) callTick(n, dP, dt);
   if (n.type === 'civ' && !n.mission && dP < 26) { n.awT -= dt; if (n.awT <= 0) { n.awT = 0.3; const s0 = n.state; if (s0 === 'walk' || s0 === 'idle' || s0 === 'chat' || s0 === 'follow' || s0 === 'return' || s0 === 'watch' || s0 === 'react') aware(n, dP); } }
@@ -502,7 +506,8 @@ function updateNPC(n, dt) {
     case 'fight': {
       const isCop = n.type === 'cop';
       if (p.dead || (isCop && p.wanted === 0)) { n.state = 'return'; n.rt = null; n.aggr = false; break; }
-      n.losT -= dt; if (n.losT <= 0) { n.losT = 0.3; n.sees = dP < 60 && !W.segHit(n.x, n.z, p.x, p.z); }
+      const rg = (n.weapon && E.NPCGUN && E.NPCGUN[n.weapon] && E.NPCGUN[n.weapon].rng) || 34; // 開火距離：步槍、狙擊槍比較遠（police.js）
+      n.losT -= dt; if (n.losT <= 0) { n.losT = 0.3; n.sees = dP < Math.max(60, rg + 10) && !W.segHit(n.x, n.z, p.x, p.z); }
       let tx = p.x, tz = p.z, dT = dP;
       if (isCop && !n.sees) { // 沒看到人：往最後目擊地點搜索
         const ls = p.lastSeen || p;
@@ -513,7 +518,7 @@ function updateNPC(n, dt) {
       const wd = n.weapon ? WEAPONS[n.weapon] : null, gun = wd && !wd.melee;
       const arrest = isCop && p.wanted <= 1;
       if (n.type === 'civ' && n.hp < 30) { n.state = 'flee'; n.fleeT = 8; n.fx = p.x; n.fz = p.z; n.aggr = false; break; }
-      if (gun && !arrest && n.sees && dP < 34) {
+      if (gun && !arrest && n.sees && dP < rg) {
         aim = true; n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 10 * dt);
         n.cd -= dt; if (n.cd <= 0) npcShoot(n, dP);
         if (dP > 16) { const y = n.yaw; sp = chase(n, tx, tz, 2.4, dt); n.yaw = y; }
@@ -1513,6 +1518,20 @@ E.populate = function () {
   for (const s of (W.policePark || [])) { const v = E.spawnVehicle('police', s.x, s.z, s.yaw); v.keep = true; } // 分局門口的警車
   for (const s of W.shops) if (!s.noMarker) s.marker = FX.marker(s.x, s.z, new THREE.Color(s.color).getHex(), s.veh ? 3.4 : 1.1, false);
 };
+/* 熱鬧的地方人特別多：車站前、SOGO、夜市（晚上）、廟口。玩家在附近時，在那一帶多放幾群人（一樣走人行道、結伴、圍著聊天）；手機版 N_CIV 少，跟著按比例少 */
+const HOT = [{ id: 'station', n: 34, h: [6, 24.5], r: 75 }, { id: 'sogo', n: 22, h: [10, 23], r: 60 }, { id: 'market', n: 28, h: [16.5, 25.5], r: 60 }, { id: 'market2', n: 18, h: [16.5, 25.5], r: 55 }, { id: 'temple', n: 14, h: [6, 21.5], r: 45 }];
+E.HOT = HOT; E.hotOn = true;
+function hotTick(popF) {
+  if (!E.hotOn || E.N_CIV <= 0) return; const p = G.player, A = W.anchors, h = G.clock, k0 = E.N_CIV / 170;
+  for (const s of HOT) {
+    const a = A[s.id]; if (!a) continue; const x = a.cx !== undefined ? a.cx : a.x, z = a.cz !== undefined ? a.cz : a.z;
+    const open = (h >= s.h[0] && h < s.h[1]) || (h + 24 >= s.h[0] && h + 24 < s.h[1]);
+    const want = open && U.dist(x, z, p.x, p.z) < 260 ? Math.round(s.n * k0 * Math.max(popF, 0.5)) : 0;
+    let have = 0; for (const n of G.npcs) if (n.hp > 0 && (n.hot === s.id || (n.leader && n.leader.hot === s.id))) have++;
+    for (let k = 0; k < 2 && have < want; k++) { const n = E.spawnCiv(48, { x, z, r: s.r, id: s.id }); if (!n) break; have++; for (const m of G.npcs) if (m.leader === n) have++; }
+  }
+}
+E.hotTick = hotTick;
 function spawnerTick() {
   const p = G.player;
   let civ = 0, traffic = 0, patrol = 0;
@@ -1525,7 +1544,7 @@ function spawnerTick() {
     }
     if (!n.mission && !n.indoor && !n.keep && d > 240 && !n.h.g.visible) { for (const f of G.npcs.slice()) if (f.leader === n) E.removeNPC(f); E.removeNPC(n); continue; } // 離玩家太遠的人收掉
     if (n.mission) continue;
-    if (n.type === 'civ' && !n.temp && !n.indoor) civ++;
+    if (n.type === 'civ' && !n.temp && !n.indoor && !n.hot && !(n.leader && n.leader.hot)) civ++; // 熱鬧地點多放的人另外算（hotTick）
     if (n.type === 'cop' && n.patrol) patrol++;
   }
   for (const v of G.vehicles.slice()) {
@@ -1539,6 +1558,7 @@ function spawnerTick() {
   const cT = Math.round(E.N_CIV * popF), tT = Math.round(E.N_TRAFFIC * trF);
   for (let k = 0; k < 3 && civ < cT; k++) { E.spawnCiv(70); civ += 2; }
   for (let k = 0; k < 3 && traffic < tT; k++) { E.spawnTraffic(85); traffic++; }
+  hotTick(popF);
   if (civ > cT + 8) { let rm = 0; for (const n of G.npcs.slice()) { if (rm >= 4) break; if (n.type !== 'civ' || n.temp || n.indoor || n.mission || n.leader || n.report || n.state !== 'walk' || n.h.g.visible) continue; if (U.dist(n.x, n.z, p.x, p.z) < 60) continue; for (const f of G.npcs.slice()) if (f.leader === n) E.removeNPC(f); E.removeNPC(n); rm++; } }
   if (traffic > tT + 4) { let rm = 0; for (const v of G.vehicles.slice()) { if (rm >= 2) break; if (!v.ai || v.ai.police || v.g.visible || U.dist(v.x, v.z, p.x, p.z) < 90) continue; E.removeVeh(v); rm++; } }
   roomTick();
@@ -1555,7 +1575,14 @@ function spawnerTick() {
 E.update = function (dt) {
   const V = G.vehicles; for (let i = V.length - 1; i >= 0; i--) if (V[i]) updateVehicle(V[i], dt);
   vehCollisions();
-  const N = G.npcs; for (let i = N.length - 1; i >= 0; i--) if (N[i]) updateNPC(N[i], dt);
+  const N = G.npcs, pl = G.player, fr = E.lodFr = ((E.lodFr || 0) + 1) & 3;
+  for (let i = N.length - 1; i >= 0; i--) {
+    const n = N[i]; if (!n) continue;
+    /* 50 公尺外沒畫真人模型（畫成合併的簡化人形或根本沒畫）、只是在走路、站著、聊天的路人：隔一格更新一次，150 公尺外每四格一次，時間累積起來補上（人多了也不拖慢） */
+    let k = 0; if (!E.lodOff && n.type === 'civ' && !n.h.g.visible && n.hp > 0 && !n.air && !n.mission && !n.inc && !n.crew && !n.report && (n.state === 'walk' || n.state === 'follow' || n.state === 'idle' || n.state === 'chat')) { const d2 = (n.x - pl.x) * (n.x - pl.x) + (n.z - pl.z) * (n.z - pl.z); k = d2 > 22500 ? 4 : d2 > 2500 ? 2 : 0; }
+    if (k || n.lodDt) { n.lodDt = (n.lodDt || 0) + dt; if (k && (i + fr) % k) continue; const d = n.lodDt; n.lodDt = 0; updateNPC(n, d); continue; }
+    updateNPC(n, dt);
+  }
   updatePickups(dt);
   E.updatePolice(dt);
   E.tickT -= dt; if (E.tickT <= 0) { E.tickT = 1; spawnerTick(); }

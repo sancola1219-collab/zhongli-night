@@ -835,6 +835,112 @@ window.SelfTest = function () {
       ok('效能：國道交流道附近產生區塊時，國道那一步不比原本最慢的步驟慢，占建區塊時間不到兩成', !res.length || ((mx < 60 || mx <= other) && share < 0.2), res.length ? res.length + ' 個地點的中位數：道路／國道單步最久 ' + mx.toFixed(1) + ' ms、其他步驟最久 ' + other.toFixed(1) + ' ms；道路加國道占 ' + Math.round(share * 100) + '%（整批 ' + Math.round(tt) + ' ms）' : '（區塊已經建好，略過）'); }
     } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; K3.KeyW = K3.KeyS = K3.KeyA = K3.KeyD = false; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
   }
+  // 25. §25 幫派、路人、警察、開局武器：開局帶衝鋒槍和火箭筒；路上人更多（熱鬧地點多一群人，遠處的人隔格更新）；警察新制服、大盤帽、點放、雷射；街頭幫派（堂口、盯人警告、圍攻、叫人、火拼、保護費、入會）
+  if (G.gangs && G.police) {
+    const GK = G.gangs, tick = () => { G.tick(1 / 60); Input.endFrame(); }, keep25 = { char: p.char, pname: p.pname, look: p.look }, clk0 = G.clock;
+    const calm = () => { E.clearWanted(); E.clearPolice(); for (const n of G.npcs) n.report = null; G.lastCrime = null; };
+    const sa = A.station, sx0 = sa.cx !== undefined ? sa.cx : sa.x, sz0 = sa.cz !== undefined ? sa.cz : sa.z;
+    GK.off = false; GK.clear(); /* 自我檢查的其他段落把幫派關掉（gangs.js 的 wrapST）；這一段自己打開 */
+    try {
+      { /* 開局武器 */
+        const allC = G.CHARS.every(c => c.weapons.indexOf('smg') >= 0 && c.weapons.indexOf('rpg') >= 0 && c.ammo && c.ammo.smg >= 200 && c.ammo.rpg >= 5);
+        fresh(); G.newGame(G.CHARS[3] || G.CHARS[0], '測試員', 9); TestKit(); GK.off = false;
+        const has = !!(p.weapons.smg && p.weapons.rpg) && p.ammo.smg === 240 && p.ammo.rpg === 10;
+        T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 90); G.god = true;
+        T.tap('Digit3'); const k3 = p.cur; G.sim(0.5); const a0 = p.ammo.smg; Input.mb[0] = true; G.sim(0.8); Input.mb[0] = false; const shot = a0 - p.ammo.smg;
+        T.tap('Digit8'); const k8 = p.cur; G.sim(0.9); const r0 = p.ammo.rpg; T.click(); G.sim(0.1); const rk = r0 - p.ammo.rpg; G.sim(3);
+        ok('開局就帶衝鋒槍（240 發）和火箭筒（10 發），按 3、按 8 拿出來都打得出去', allC && has && k3 === 'smg' && k8 === 'rpg' && shot >= 5 && rk === 1, '衝鋒槍（' + k3 + '）打了 ' + shot + ' 發、火箭筒（' + k8 + '）打了 ' + rk + ' 發');
+        G.deleteSlot(9); G.slot = slot0; if (keep25.char && G.charOf(keep25.char)) G.applyChar(G.charOf(keep25.char)); p.pname = keep25.pname; if (keep25.look) { p.look = keep25.look; E.relook(p.h, p.look); }
+        fresh(); calm();
+      }
+      { /* 路人：熱鬧地點多一群人；遠處的人隔格更新 */
+        G.clock = 17; T.tp(ST.x, ST.z, ST.yaw); for (const n of G.npcs.slice()) if (n.hot || (n.leader && n.leader.hot)) E.removeNPC(n); /* 上面火箭筒爆炸嚇跑的先收掉，重新放 */
+        for (let i = 0; i < 25; i++) E.hotTick(1);
+        const hs = G.npcs.filter(n => n.hp > 0 && (n.hot === 'station' || (n.leader && n.leader.hot === 'station')));
+        const want = Math.round(34 * E.N_CIV / 170), inside = hs.filter(n => W.hitsSolid(n.x, n.z, 0.15)).length, far = hs.filter(n => U.dist(n.x, n.z, sx0, sz0) > 130).length, desk = !(G.touch && G.touch.on);
+        const side = hs.filter(n => { const ne = W.nearestEdge(n.x, n.z, 25); return !ne || ne.d > W.roads[ne.e.ri].w / 2 - 1.2; }).length; /* 人行道上，或是沒有人行道的路沿著路邊走（跟一般路人一樣） */
+        ok('路上人更多：電腦版 170 人（手機 55）；車站前、SOGO、夜市（晚上）、廟口熱鬧的時段再多一群人，沿著人行道、路邊走', (desk ? E.N_CIV >= 170 && G.people.MAX >= 30 : E.N_CIV <= 60) && E.HOT.length >= 5 && hs.length >= want * 0.8 && side >= hs.length * 0.85 && inside === 0 && far === 0,
+          'N_CIV ' + E.N_CIV + '，車站前多了 ' + hs.length + ' 人（要 ' + want + '），沿路邊、人行道 ' + side + '，在房子裡 ' + inside + '，跑太遠 ' + far);
+        const wk = G.npcs.filter(n => n.type === 'civ' && n.state === 'walk' && !n.leader && n.hp > 0 && !n.h.g.visible && U.dist(n.x, n.z, p.x, p.z) > 60 && U.dist(n.x, n.z, p.x, p.z) < 140).slice(0, 10);
+        const spd = off => { E.lodOff = off; const last = wk.map(n => [n.x, n.z]); let d = 0, ups = 0; for (let i = 0; i < 120; i++) { tick(); wk.forEach((n, j) => { const s = Math.hypot(n.x - last[j][0], n.z - last[j][1]); if (s > 0) ups++; d += s; last[j] = [n.x, n.z]; }); } E.lodOff = false; return { d, ups }; };
+        const f1 = spd(true), f2 = spd(false);
+        ok('遠處（50 公尺外沒畫真人模型）的路人隔格更新，人多了也不拖慢，走路速度不變', wk.length >= 5 && f2.ups < f1.ups * 0.75 && f2.d > f1.d * 0.75 && f2.d < f1.d * 1.3,
+          wk.length + ' 人：每格更新 ' + f1.ups + ' 次 → ' + f2.ups + ' 次，走的距離 ' + f1.d.toFixed(1) + ' → ' + f2.d.toFixed(1) + ' m');
+      }
+      { /* 警察 */
+        fresh(); calm(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 60); const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), hold = (n, x, z) => { n.x = x; n.z = z; n.vx = n.vz = 0; };
+        p.wanted = 1; const pc = E.spawnCop(p.x + fx * 6, p.z + fz * 6, false); p.wanted = 0; const px0 = pc.x, pz0 = pc.z;
+        for (let i = 0; i < 30 && !(pc.h.sk && !pc.lkWant); i++) { hold(pc, px0, pz0); pc.state = 'idle'; G.sim(0.1); }
+        hold(pc, px0, pz0); pc.state = 'idle'; G.sim(0.1); const g = pc.gear || {}, sp = pc.h.lkSpec || {}; let capOn = null;
+        if (pc.h.sk && g.cap && pc.h.sk.bones.head) capOn = g.cap.visible && g.cap.position.distanceTo(pc.h.sk.bones.head.getWorldPosition(new THREE.Vector3())) < 0.3;
+        ok('巡邏員警：深藍新式制服、每人不同的臉、大盤帽戴在頭上、警徽密錄器、勤務腰帶、兩邊臂章', pc.weapon === 'pistol' && !!(g.cap && g.kit && g.belt && g.patch && g.patchR) && sp.body === 'Police_Male_01' && sp.shirt === 0x1f2b47 && capOn !== false,
+          (pc.h.sk ? '帽子' + (capOn ? '戴在頭上' : '沒戴好') : '模型還沒載入') + '；' + Object.keys(g).filter(k => k !== 'L' && g[k]).join('、'));
+        E.removeNPC(pc); p.wanted = 5; let sw = null;
+        for (let t = 0; t < 8 && !sw; t++) { const n = E.spawnCop(p.x + fx * 9, p.z + fz * 9, true); if (n.gear && n.gear.laser && !n.gear.shield) sw = n; else E.removeNPC(n); }
+        let shots = [], las = 0;
+        if (sw) {
+          if (sw.weapon !== 'rifle') { sw.weapon = 'rifle'; E.setHeld(sw.h, 'rifle'); }
+          const sx = sw.x, sz = sw.z; let pb = sw.bn || 0; p.wanted = 4; G.god = true;
+          for (let i = 0; i < 330; i++) { hold(sw, sx, sz); sw.state = 'fight'; sw.aggr = true; p.hp = 100; p.downT = 0; p.bustT = 0; tick(); const b = sw.bn || 0; if (b !== pb) { shots.push(G.t); pb = b; } if (sw.gear && sw.gear.laser && sw.gear.laser.visible) las++; }
+          E.removeNPC(sw);
+        }
+        const gaps = shots.slice(1).map((t, i) => t - shots[i]), longG = gaps.filter(q => q > 0.35).length, shortG = gaps.filter(q => q < 0.2).length, NG = E.NPCGUN;
+        ok('霹靂小組：步槍三發一串點放、停一下再打，雷射瞄準光束；步槍、狙擊槍離遠一點就開火，手槍會連開兩槍', !!sw && shots.length >= 6 && longG >= 2 && shortG >= longG && las > 30 && NG.rifle.burst === 3 && NG.rifle.rng >= 50 && NG.sniper.rng >= 90 && NG.pistol.dbl > 0,
+          shots.length + ' 發、停頓 ' + longG + ' 次、雷射亮 ' + las + ' 格');
+        p.wanted = 0; G.god = false; calm();
+      }
+      { /* 街頭幫派 */
+        fresh(); calm(); G.clock = 16; GK.clear(); GK.rep = {}; GK.job = null; GK.seen = {};
+        const S = GK.sites(), GS = GK.GANGS, REAL = ['竹聯', '四海', '天道', '松聯', '牛埔', '北聯', '飛鷹', '三環', '芳明', '新義安', '和勝和', '山口組', '14K'];
+        const named = GS.length >= 4 && GS.every(g => g.name && g.css && g.boss && g.weapons.filter(Boolean).length && g.turf.length && !REAL.some(r => g.name.indexOf(r) >= 0 || g.boss.indexOf(r) >= 0));
+        const sitesOK = S.length >= 6 && GS.every(g => S.some(s => s.gid === g.id)) && S.every(s => !W.onRoad(s.x, s.z) && !W.hitsSolid(s.x, s.z, 0.5) && U.dist(s.x, s.z, sx0, sz0) >= 44);
+        const sL = S.find(s => s.gid === 'li' && s.turf === 'station') || S[0], dx = ST.x - sL.x, dz = ST.z - sL.z, dl = Math.hypot(dx, dz) || 1;
+        T.tp(sL.x + dx / dl * 100, sL.z + dz / dl * 100, Math.atan2(dx, dz)); GK.tickT = 0; G.sim(1.2); const auto = GK.crews.length;
+        ok('四個虛構的幫派（赤鯉會、黑鴉堂、青蛇社、金蟾會）各有顏色、地盤、老大、武器；堂口在人行道或巷口，走近了自己會有人', named && sitesOK && auto >= 1, GS.map(g => g.name).join('、') + '；堂口 ' + S.length + ' 個，自己出現 ' + auto + ' 群');
+        GK.clear();
+        /* 一群人：外型 */
+        const near = m => { const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw); T.tp(m.x + fx * 1.3, m.z + fz * 1.3, m.yaw + Math.PI); };
+        T.tp(sL.x + Math.sin(sL.yaw) * 12, sL.z + Math.cos(sL.yaw) * 12, sL.yaw + Math.PI); const c = GK.spawnCrew(sL, { k: 5 }), L = c.list; for (let i = 0; i < 12; i++) G.sim(0.25);
+        const names = L.map(m => m.name), loaded = L.filter(m => m.h.sk), dressed = loaded.filter(m => m.dressed).length;
+        ok('幫派成員：老大加五個小弟、名字不重複、花襯衫刺青金項鍊（每個人不同的臉）、傢伙先藏著', L.length === 6 && L.filter(m => m.boss).length === 1 && L[0].name === c.g.boss && new Set(names).size === 6 && L.every(m => m.type === 'gang' && m.keep && !m.weapon && m.h.lkSpec) && L.some(m => m.tat) && L.some(m => m.pat) && (!loaded.length || dressed >= loaded.length - 1),
+          names.join('、') + '；模型 ' + loaded.length + ' 個，換上花襯衫刺青 ' + dressed + ' 個');
+        const blip = MS.blips().some(b => b.ch === c.g.ch && U.dist(b.x, b.z, sL.x, sL.z) < 1);
+        /* 說話：繳保護費、說想加入 */
+        const m1 = L.find(m => !m.boss) || L[0]; near(m1); p.money = 5000; const it = GK.interact(); if (it) it.act(); const opts = UI.el.dchoices.children.length; G.sim(0.05); T.tap('Digit1'); G.sim(0.1);
+        const paid = 5000 - p.money, fr = (GK.rep[c.g.id] || 0) - G.t; for (let i = 0; i < 28; i++) G.sim(0.25); const friendOK = c.mode === 'hang' && c.warn === 0;
+        UI.closeAll(); GK.rep = {}; near(m1); const it2 = GK.interact(); if (it2) it2.act(); G.sim(0.05); T.tap('Digit2'); G.sim(0.1); const job = GK.job;
+        const sR = job && S.find(s => job.rivals.indexOf(s.gid) >= 0), cR = sR && GK.spawnCrew(sR, { k: 4, car: false }), mny = p.money;
+        if (cR) for (const m of cR.list.slice(0, 3)) E.hurtNPC(m, 999, 'player', 'pistol', 1, 0);
+        const joined = !!cR && !GK.job && GK.rep[c.g.id] > 1e11 && p.money - mny === 1200; if (cR) GK.removeCrew(cR); calm();
+        ok('跟幫派的人說話：繳保護費（之後站旁邊盯著看也不會被找麻煩）、說想加入（收拾三個敵對幫派的人就變自己人，+$1200）；小地圖看得到堂口', !!it && opts === 4 && paid === c.g.fee && fr > 800 && friendOK && !!job && joined && blip,
+          '繳了 $' + paid + '，' + (friendOK ? '盯著看沒事' : '被警告了') + '，' + (joined ? '入會成功' : '入會沒成功') + (blip ? '' : '，小地圖沒有堂口'));
+        /* 站太近一直盯著看 → 警告 → 亮傢伙 → 圍上來 */
+        UI.closeAll(); GK.rep = {}; GK.job = null; c.warn = 0; c.stare = 0; c.warnT = 0; near(m1); const w = []; let shown = false;
+        for (let i = 0; i < 44 && c.mode !== 'hostile'; i++) { G.sim(0.25); w.push(c.warn); if (L.some(m => m.hp > 0 && m.weapon && WEAPONS[m.weapon].melee)) shown = true; }
+        const fighting = L.filter(m => m.hp > 0 && m.state === 'fight').length, armed = L.filter(m => m.hp > 0 && m.gw && m.weapon === m.gw).length, melee0 = L.some(m => m.gw && WEAPONS[m.gw].melee);
+        ok('站太近一直盯著看：先警告、再亮出刀棍，第三次就整群拿傢伙圍上來', c.mode === 'hostile' && w.indexOf(1) >= 0 && w.indexOf(2) >= 0 && (shown || !melee0) && fighting >= L.length - 1 && armed >= L.filter(m => m.gw).length - 1,
+          '警告 ' + Math.max(0, ...w) + ' 次，' + fighting + ' 人圍上來，' + armed + ' 人拿傢伙');
+        /* 動手、叫人 */
+        const n0 = L.length, newD = []; let dmg = 0;
+        for (let i = 0; i < 16 * 60 && L.length < n0 + 2; i++) { const h0 = p.hp, len = L.length; tick(); if (p.hp < h0) dmg += h0 - p.hp; if (p.hp < 45) p.hp = 100; if (p.dead) break; if (L.length > len) for (const m of L.slice(len)) newD.push(U.dist(m.x, m.z, p.x, p.z)); }
+        ok('惹火了會真的動手（刀棍、開槍），過幾秒叫來三四個援兵，從看不到的遠處跑過來', !p.dead && dmg > 10 && L.length >= n0 + 2 && newD.length >= 2 && Math.min(...newD) > 28,
+          '被打掉 ' + Math.round(dmg) + ' 血，援兵 ' + (L.length - n0) + ' 人，出現在 ' + newD.map(d => d.toFixed(0)).join('/') + ' m 外');
+        if (p.dead) G.sim(5);
+        T.tp(sL.x + dx / dl * 150, sL.z + dz / dl * 150); G.sim(1.5);
+        ok('跑遠了就算了：回堂口、傢伙收起來', c.mode === 'hang' && L.every(m => !(m.hp > 0) || m.state === 'down' || !m.weapon), c.mode);
+        GK.clear(); calm();
+        /* 火拼 */
+        const sY = S.find(s => s.gid === 'ya' && s.turf === 'gas') || S.find(s => s.gid !== 'li'); fresh(); G.clock = 16;
+        T.tp(sY.x + Math.sin(sY.yaw) * 18, sY.z + Math.cos(sY.yaw) * 18, sY.yaw + Math.PI); G.god = true;
+        const cY = GK.spawnCrew(sY, { k: 5, car: false }); G.sim(1); const war = GK.startWar(cY, cY.g.rivals[0]), at = war ? war.a.list.slice() : [], startD = at.map(m => U.dist(m.x, m.z, sY.x, sY.z));
+        let fightAt = -1, endAt = -1;
+        for (let i = 0; i < 480 && war && endAt < 0; i++) { p.hp = 100; G.sim(0.25); if (fightAt < 0 && war.phase === 'fight') fightAt = i / 4; if (war.phase === 'end') endAt = i / 4; }
+        const all = war ? war.a.list.concat(war.d.list) : [], hurt = all.filter(m => !(m.hp > 0) || m.hp < 60).length;
+        ok('幫派火拼：敵對幫派四到六個人帶傢伙從遠處殺過來，兩邊打起來（刀棍、開槍），打完有輸贏；剛打完的堂口一陣子不會再被打', !!war && at.length >= 4 && at.length <= 6 && Math.min(...startD) > 40 && fightAt >= 0 && endAt >= 0 && hurt >= 2 && cY.warCool > G.t + 150,
+          war ? '【' + war.a.g.name + '】' + at.length + ' 人從 ' + Math.min(...startD).toFixed(0) + ' m 外過來，' + fightAt + ' 秒打起來、' + endAt + ' 秒結束，' + (war.win ? '【' + war.win.g.name + '】贏' : '沒分輸贏') + '，倒下或重傷 ' + hurt + ' 人' : '火拼沒開始');
+      }
+    } finally { GK.clear(); GK.off = true; G.god = false; p.wanted = 0; calm(); G.clock = clk0; G.slot = slot0; fresh(); T.tp(ST.x, ST.z, ST.yaw); }
+  }
   // 23. 流血與爆炸：血滴順著子彈噴、地上血跡、牆上血漬、傷口、倒地血泊慢慢變大；火箭打車分層爆炸、車殼燒黑繼續燒、油罐車炸得更大、很多爆炸同時也不卡
   if (G.vfx) {
     const VF = G.vfx, AR = G.arms, tick = () => { G.tick(1 / 60); Input.endFrame(); };

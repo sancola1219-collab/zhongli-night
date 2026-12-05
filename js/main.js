@@ -388,6 +388,7 @@ function callTaxi() {
 function nearestInteract() {
   for (const g of MS.givers) if (U.dist(g.npc.x, g.npc.z, P.x, P.z) < 2.8) return { label: '和' + g.name + '交談', act: () => MS.talk(g) };
   { const ic = G.inc && G.inc.interact(); if (ic) return ic; } // 路上的突發事件：勸架、撲倒小偷、急救…
+  { const gi = G.gangs && G.gangs.interact && G.gangs.interact(); if (gi) return gi; } // 街頭幫派：繳保護費、說想加入、嗆聲（gangs.js）
   { const ti = G.train && G.train.interact(); if (ti) return ti; } // 火車站：買票進站、上車、出站（train.js）
   for (const s of W.shops) if (U.dist(s.x, s.z, P.x, P.z) < s.r) return { label: s.name + (s.veh ? '（要把車開進來）' : '') + (E.isOpen(s.id) ? '' : '（打烊）'), act: () => openShop(s) };
   for (const b of (W.busStops || [])) if (U.dist(b.x, b.z, P.x, P.z) < 2.4) return { label: '搭公車（$15）', act: () => UI.menu(G.life.menus.bus()) };
@@ -823,10 +824,12 @@ G.newGame = function (c, name, slot) {
   G.slot = slot; P.pname = name || c.name; applyChar(c);
   P.money = c.money; P.bank = 0; P.hp = 100; P.armor = c.armor || 0; P.weapons = { fist: true }; for (const k of WORDER) if (!WEAPONS[k].melee) P.ammo[k] = 0;
   for (const w of (c.weapons || [])) P.weapons[w] = true;
+  for (const k in (c.ammo || {})) if (WEAPONS[k] && !WEAPONS[k].melee) P.ammo[k] = c.ammo[k] | 0; if (G.arms) G.arms.mag = {}; // 開局的子彈（衝鋒槍、火箭筒），彈匣重新裝滿
   P.items = Object.assign({ paper: 0, umb: false }, c.items || {}); P.food = 80; P.energy = 90; P.clean = 90; P.rentUntil = 0; P.luckDay = -1;
   MS.done = {}; G.clock = c.clock || 9;
   const st = W.anchors.station; if (st) placeAt(st.cx, st.cz, st.cyaw + Math.PI);
   G.setWeapon('fist'); G.started = false; G.resume(); save();
+  if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。身上帶著衝鋒槍和火箭筒（' + (G.touch && G.touch.on ? '點「換武器」拿出來' : '按 3 拿衝鋒槍、按 8 拿火箭筒') + '）。去找【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 9);
 };
 /* 讀檔 */
 G.loadSlot = function (slot) {

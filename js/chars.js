@@ -24,7 +24,7 @@ const CHARS = G.CHARS = [
     perks: ['跑步比較快（＋6%）', '起始現金 $1200', '一大早就出門'], money: 1200, runMul: 1.06, clock: 7.5, items: { paper: 1 },
     look: { female: true, shirt: 0xc2187a, top: 'tank', pants: 0x1a1a1c, skin: 0xf1c9a5, hair: 0x141414, hairStyle: 'long', shoes: 'sneaker', shoe: 0xffffff, scale: 0.96 } },
 ];
-for (const c of CHARS) { c.weapons = ['machete'].concat(c.weapons || []); c.perks = ['開局帶一把開山刀'].concat(c.perks); } // 每個角色開局都有開山刀
+for (const c of CHARS) { c.weapons = ['machete'].concat(c.weapons || [], ['smg', 'rpg']); c.ammo = Object.assign({ smg: 240, rpg: 10 }, c.ammo || {}); c.perks = ['開局帶開山刀、衝鋒槍（240 發）、火箭筒（10 發）'].concat(c.perks); } // 每個角色開局都有開山刀、衝鋒槍、火箭筒（main.js 的 G.newGame 發子彈）
 G.charOf = id => CHARS.find(c => c.id === id) || null;
 if (G.people) G.people.first = CHARS.map(c => c.av); // 先載入可選角色的模型
 if (G.looks) G.looks.preload(); // 再來是可以換的臉、髮型
