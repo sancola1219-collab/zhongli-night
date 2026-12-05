@@ -861,11 +861,13 @@ window.SelfTest = function () {
         const side = hs.filter(n => { const ne = W.nearestEdge(n.x, n.z, 25); return !ne || ne.d > W.roads[ne.e.ri].w / 2 - 1.2; }).length; /* 人行道上，或是沒有人行道的路沿著路邊走（跟一般路人一樣） */
         ok('路上人更多：電腦版 170 人（手機 55）；車站前、SOGO、夜市（晚上）、廟口熱鬧的時段再多一群人，沿著人行道、路邊走', (desk ? E.N_CIV >= 170 && G.people.MAX >= 30 : E.N_CIV <= 60) && E.HOT.length >= 5 && hs.length >= want * 0.8 && side >= hs.length * 0.85 && inside === 0 && far === 0,
           'N_CIV ' + E.N_CIV + '，車站前多了 ' + hs.length + ' 人（要 ' + want + '），沿路邊、人行道 ' + side + '，在房子裡 ' + inside + '，跑太遠 ' + far);
-        const wk = G.npcs.filter(n => n.type === 'civ' && n.state === 'walk' && !n.leader && n.hp > 0 && !n.h.g.visible && U.dist(n.x, n.z, p.x, p.z) > 60 && U.dist(n.x, n.z, p.x, p.z) < 140).slice(0, 10);
-        const spd = off => { E.lodOff = off; const last = wk.map(n => [n.x, n.z]); let d = 0, ups = 0; for (let i = 0; i < 120; i++) { tick(); wk.forEach((n, j) => { const s = Math.hypot(n.x - last[j][0], n.z - last[j][1]); if (s > 0) ups++; d += s; last[j] = [n.x, n.z]; }); } E.lodOff = false; return { d, ups }; };
-        const f1 = spd(true), f2 = spd(false);
-        ok('遠處（50 公尺外沒畫真人模型）的路人隔格更新，人多了也不拖慢，走路速度不變', wk.length >= 5 && f2.ups < f1.ups * 0.75 && f2.d > f1.d * 0.75 && f2.d < f1.d * 1.3,
-          wk.length + ' 人：每格更新 ' + f1.ups + ' 次 → ' + f2.ups + ' 次，走的距離 ' + f1.d.toFixed(1) + ' → ' + f2.d.toFixed(1) + ' m');
+        const wk = G.npcs.filter(n => n.type === 'civ' && n.state === 'walk' && !n.leader && n.hp > 0 && !n.h.g.visible && U.dist(n.x, n.z, p.x, p.z) > 60 && U.dist(n.x, n.z, p.x, p.z) < 140).slice(0, 16);
+        /* 分級開、關每半秒交替（等紅燈、停下來聊天兩邊都碰得到），比走的距離；開的時候數被跳過更新的格數 */
+        const last = wk.map(n => [n.x, n.z]); let dOn = 0, dOff = 0, skip = 0, fr = 0;
+        for (let w = 0; w < 8; w++) { const on = w % 2 === 0; E.lodOff = !on; for (let i = 0; i < 30; i++) { tick(); wk.forEach((n, j) => { const s = Math.hypot(n.x - last[j][0], n.z - last[j][1]); last[j] = [n.x, n.z]; if (on) { dOn += s; fr++; if (n.lodDt > 0) skip++; } else dOff += s; }); } }
+        E.lodOff = false;
+        ok('遠處（50 公尺外沒畫真人模型）的路人隔格更新，人多了也不拖慢，走路速度不變', wk.length >= 5 && skip > fr * 0.2 && dOn > dOff * 0.75 && dOn < dOff * 1.33,
+          wk.length + ' 人：跳過更新 ' + Math.round(skip / Math.max(1, fr) * 100) + '% 的格數，走的距離 分級 ' + dOn.toFixed(1) + ' m／每格更新 ' + dOff.toFixed(1) + ' m');
       }
       { /* 警察 */
         fresh(); calm(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 60); const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), hold = (n, x, z) => { n.x = x; n.z = z; n.vx = n.vz = 0; };
@@ -939,7 +941,10 @@ window.SelfTest = function () {
         ok('幫派火拼：敵對幫派四到六個人帶傢伙從遠處殺過來，兩邊打起來（刀棍、開槍），打完有輸贏；剛打完的堂口一陣子不會再被打', !!war && at.length >= 4 && at.length <= 6 && Math.min(...startD) > 40 && fightAt >= 0 && endAt >= 0 && hurt >= 2 && cY.warCool > G.t + 150,
           war ? '【' + war.a.g.name + '】' + at.length + ' 人從 ' + Math.min(...startD).toFixed(0) + ' m 外過來，' + fightAt + ' 秒打起來、' + endAt + ' 秒結束，' + (war.win ? '【' + war.win.g.name + '】贏' : '沒分輸贏') + '，倒下或重傷 ' + hurt + ' 人' : '火拼沒開始');
       }
-    } finally { GK.clear(); GK.off = true; G.god = false; p.wanted = 0; calm(); G.clock = clk0; G.slot = slot0; fresh(); T.tp(ST.x, ST.z, ST.yaw); }
+    } finally {
+      GK.clear(); GK.off = true; G.god = false; p.wanted = 0; calm(); G.clock = clk0; G.slot = slot0; fresh(); T.tp(ST.x, ST.z, ST.yaw);
+      if (G.vfx && G.vfx.decalList) { for (const d of G.vfx.decalList()) d.t = d.life + d.fade + 1; tick(); } /* 火拼噴的血、檳榔汁把地上的貼花（200 格輪流用）佔滿了：收掉，下一段量新血跡才準 */
+    }
   }
   // 23. 流血與爆炸：血滴順著子彈噴、地上血跡、牆上血漬、傷口、倒地血泊慢慢變大；火箭打車分層爆炸、車殼燒黑繼續燒、油罐車炸得更大、很多爆炸同時也不卡
   if (G.vfx) {
