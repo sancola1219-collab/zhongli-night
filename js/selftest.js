@@ -1113,6 +1113,50 @@ window.SelfTest = function () {
       ok('路邊停的車沒有壓到房子、牆、路燈、樹', pk >= 4 && pb === 0, pk + ' 台、壓到 ' + pb);
     } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
   }
+  // 30. 背包、身上的武器：每把沒拿在手上的武器都看得到、拿起來的那把從身上消失、不擋第一人稱、坐躺放旁邊；警察和幫派身上的武器
+  if (G.gear) {
+    const GR = G.gear, w30 = Object.assign({}, p.weapons), a30 = Object.assign({}, p.ammo), ck30 = G.clock, made = [];
+    const BACK = ['rpg', 'machete', 'bat', 'sniper', 'dbarrel', 'lmg', 'shotgun', 'ashotgun', 'gl', 'smg', 'rifle', 'micro', 'knife', 'pdw'], HOL = ['pistol', 'revolver', 'hpistol', 'mpistol'], ALL = BACK.concat(HOL).filter(id => WEAPONS[id]);
+    const seen = o => { let q = o, top = null; for (; q; q = q.parent) { if (!q.visible) return false; top = q; } return top === G.scene; }, step = n => { for (let i = 0; i < n; i++) { G.tick(1 / 60); Input.endFrame(); } };
+    const settle30 = () => { for (let i = 0; i < 6; i++) { step(2); GR.flush(); } step(3); }, gunOf = (r, id) => r && (r.items[id] || r.hol[id]), here = (r, id) => { const q = gunOf(r, id); return !!q && seen(q.gun) && q.gun.geometry.attributes.position.count > 20; };
+    const loose = () => { let n = 0; G.scene.traverse(o => { if (o.isMesh && seen(o)) for (let q = o; q; q = q.parent) if (q.name && (q.name === 'gear:skin' || q.name.indexOf('gear:Bip') === 0)) { let pl = false; for (let z = q; z; z = z.parent) if (z === p.h.sk.root || z === p.h.g) pl = true; if (pl) n++; break; } }); return n; };
+    try {
+      fresh(); E.clearWanted(); E.clearPolice(); G.clock = 12; T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 25); for (let i = 0; i < 20 && !p.h.sk; i++) G.sim(0.25);
+      p.weapons = { fist: true }; G.setWeapon('fist'); settle30(); const r0 = GR.player();
+      ok('一開始就背著背包（蒙皮的肩帶、腰帶跟著身體的骨頭）', !!r0 && r0.inst === p.h.sk && seen(r0.pack) && Object.keys(r0.skins).length === 4 && seen(r0.skins.sf) && r0.skins.sf.skeleton.bones.length > 40 && r0.S.B.pk.fab.attributes.position.count > 2000, r0 ? '背包 ' + r0.S.B.pk.fab.attributes.position.count + ' 個頂點' : '沒有背包' + (GR.err ? '：' + GR.err : ''));
+      for (const id of ALL) p.weapons[id] = true; if (G.fillAmmo) { const ia = G.infAmmo; G.infAmmo = true; G.fillAmmo(); G.infAmmo = ia; } settle30(); const r1 = GR.player();
+      const miss = ALL.filter(id => !here(r1, id)), dim = r1 ? r1.S.back.list.filter(q => q.vis < 0.3).map(q => q.id) : ALL; const bx = new THREE.Box3(), pt = new THREE.Vector3(), far = []; if (r1) for (const id of ALL) { const q = gunOf(r1, id); if (!q) continue; q.gun.updateWorldMatrix(true, false); bx.setFromBufferAttribute(q.gun.geometry.attributes.position).applyMatrix4(q.gun.matrixWorld).getCenter(pt); if (Math.hypot(pt.x - p.x, pt.z - p.z) > 1 || pt.y < p.y + 0.3 || pt.y > p.y + 2.4) far.push(id); }
+      ok('身上 ' + ALL.length + ' 把武器每一把都看得到（長槍刀棍在背上、手槍在腰間槍套），沒有被擋住', !!r1 && !miss.length && !dim.length && !far.length, miss.length ? '沒有：' + miss.join(',') : dim.length ? '被擋住：' + dim.join(',') : far.length ? '位置怪：' + far.join(',') : '最少露出 ' + Math.round(Math.min(...r1.S.back.list.map(q => q.vis)) * 100) + '%');
+      const bad = []; for (const id of ALL) { G.setWeapon(id); step(6); const r = GR.player(); if (p.h.heldId !== id || here(r, id) || ALL.some(o => o !== id && !here(r, o))) bad.push(id); } G.setWeapon('fist'); step(4);
+      ok('切換武器：拿在手上的那把從身上消失，收起來就回到原位', !bad.length && ALL.every(id => here(GR.player(), id)), bad.join(',') || ALL.length + ' 把都試過');
+      { // 各種動作：身體沒有跑進背包、武器裡面
+        let mx = 0, at = '', n = 0; const chk = k => { const c = GR.clip(5); if (!c) return; n++; const v = c.pack + Object.keys(c.items).reduce((s, q) => s + c.items[q], 0); if (v > mx) { mx = v; at = k + ' ' + JSON.stringify(c.items) + ' 背包 ' + c.pack; } };
+        const keys = (ks, k, m, f) => { for (const q of ks) Input.keys[q] = true; for (let i = 0; i < m; i++) { step(f); chk(k); } for (const q of ks) Input.keys[q] = false; };
+        step(20); chk('站著'); keys(['KeyW'], '走路', 5, 6); keys(['KeyW', 'ShiftLeft'], '跑步', 10, 5); step(30); T.tap('Space'); for (let i = 0; i < 12; i++) { step(5); chk('跳'); } step(30); G.toggleCrouch(); for (let i = 0; i < 4; i++) { step(8); chk('蹲'); } G.toggleCrouch(); step(30);
+        for (let i = 0; i < 6; i++) { Input.mpressed[0] = true; step(1); for (let k = 0; k < 4; k++) { step(4); chk('揮拳'); } } G.setWeapon('rifle'); Input.mb[2] = true; step(30); chk('瞄準'); Input.mb[2] = false; step(20); G.setWeapon('fist'); step(5);
+        ok('站、走、跑、跳、蹲、揮拳、瞄準：身體不會穿進背包和背上的武器', n > 30 && mx <= 3, n + ' 個姿勢，最多 ' + mx + ' 個點' + (mx ? '（' + at + '）' : ''));
+      }
+      { G.startAct('sitf'); step(50); const r = GR.player(), dn = r && r.drop && seen(r.drop) && Math.hypot(r.drop.position.x - p.x, r.drop.position.z - p.z) > 0.3 && Math.abs(r.drop.position.y - p.y) < 0.6 && !r.skins.sf.visible; G.stopAct(); step(40); G.startAct('lie'); step(60); const dn2 = !!(GR.player().drop && seen(GR.player().drop)); G.stopAct(); step(40); const r2 = GR.player();
+        ok('坐在地上、躺下：背包放在旁邊的地上，起來又背回去', dn && dn2 && !r2.drop && here(r2, 'rpg') && r2.skins.sf.visible); }
+      { if (G.fpv.on) T.tap('KeyV'); const n0 = loose(); T.tap('KeyV'); step(10); const n1 = loose(); G.setWeapon('rifle'); step(10); const n2 = loose(); T.tap('KeyV'); step(10); const n3 = loose(); let n4 = 0, sc = true; if (G.arms && G.arms.scoped && WEAPONS.sniper) { G.setWeapon('sniper'); Input.mb[2] = true; step(40); sc = !!G.arms.scoped(); n4 = loose(); Input.mb[2] = false; step(10); } G.setWeapon('fist'); step(4);
+        const v = E.spawnVehicle('sedan', p.x + 3, p.z, p.yaw, { fuel: 1 }); G.enterVehicle(v); step(10); const n5 = loose(); G.exitVehicle(true); step(10); E.removeVeh(v); const n6 = loose();
+        ok('第一人稱、狙擊鏡、開車：背包和武器不會擋到畫面', n0 > 10 && n1 === 0 && n2 === 0 && n3 > 10 && n4 === 0 && n5 === 0 && n6 > 10, '第三人稱 ' + n0 + '、第一人稱 ' + n1 + '/' + n2 + '、狙擊鏡 ' + n4 + (sc ? '' : '（沒開鏡）') + '、開車 ' + n5); }
+      { delete p.weapons.rpg; delete p.weapons.pistol; settle30(); const r = GR.player(); ok('丟掉、被沒收的武器：身上也跟著不見', !!r && !gunOf(r, 'rpg') && !gunOf(r, 'pistol') && here(r, 'sniper')); }
+      { // 警察、幫派
+        p.wanted = 0; fresh(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 30); const at30 = (i) => ({ x: p.x + Math.sin(ST.yaw) * 4 + Math.cos(ST.yaw) * (i - 1.5) * 1.3, z: p.z + Math.cos(ST.yaw) * 4 - Math.sin(ST.yaw) * (i - 1.5) * 1.3 });
+        const c1 = E.spawnCop(at30(0).x, at30(0).z, false), c2 = E.spawnCop(at30(1).x, at30(1).z, true), g1 = E.spawnNPC({ type: 'civ', name: '小弟', x: at30(2).x, z: at30(2).z, state: 'idle' }), g2 = E.spawnNPC({ type: 'civ', name: '小弟二', x: at30(3).x, z: at30(3).z, state: 'idle' }); made.push(c1, c2, g1, g2); g1.gw = 'bat'; g2.gw = 'pistol';
+        const pin = () => made.forEach((q, i) => { q.x = at30(i).x; q.z = at30(i).z; q.hp = Math.max(q.hp, 100); }), cut = i => { for (let k = 0; k < i; k++) { pin(); step(4); GR.flush(); } };
+        cut(20); const rdy = made.filter(q => q.h && q.h.sk), on = (q, id) => { const r = GR.npcRigs.get(q.h), m = r && r.parts.find(z => z.id === id); return !!m && seen(m.gun); };
+        const bad2 = []; for (const q of rdy) { const ws = q.type === 'cop' ? [q.weapon, 'pistol'] : [q.gw]; for (const id of ws) if (id && q.h.heldId !== id && !on(q, id)) bad2.push((q.name || q.type) + ':' + id); }
+        ok('警察的槍在腰間槍套或背上、幫派的刀棍手槍在身上看得到', rdy.length === 0 || !bad2.length, rdy.length ? (bad2.join(',') || rdy.length + ' 個人都有') : '真人模型還沒載入，略過');
+        const c = [c2, c1].find(q => rdy.includes(q) && !(q.gear && q.gear.shield)); /* 拿盾牌的槍一直在手上 */ let calm = true, fight = true; if (c) { calm = !c.h.heldId && on(c, c.weapon); p.wanted = 2; c.state = 'fight'; GR.tick(1 / 60); GR.tick(1 / 60); GR.tick(1 / 60); GR.tick(1 / 60); GR.tick(1 / 60); fight = c.h.heldId === c.weapon && !on(c, c.weapon); }
+        ok('警察沒事時槍收著，要動手才拔出來（身上那把就不見）', calm && fight, c ? (calm ? '' : '沒有收起來 ') + (fight ? '' : '沒有拔出來 ' + c.h.heldId) : '真人模型還沒載入，略過');
+        p.wanted = 0; T.tp(p.x + 150, p.z); step(12); ok('走遠以後路人身上的武器就不畫（省效能）', made.every(q => !GR.npcRigs.has(q.h)));
+        const t0 = performance.now(); for (let i = 0; i < 300; i++) GR.tick(1 / 60); const ms = (performance.now() - t0) / 300; ok('背包每格的計算很輕', ms < 0.6, ms.toFixed(3) + ' 毫秒');
+      }
+    } catch (e) { ok('第 30 段（背包和武器）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
+    finally { for (const q of made) if (q && !q.removed) E.removeNPC(q); G.stopAct(); if (G.fpv.on) T.tap('KeyV'); Input.mb[2] = false; p.crouch = false; p.weapons = w30; p.ammo = a30; G.setWeapon('fist'); G.clock = ck30; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
+  }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false; G.infAmmo = ia0;
   const fails = out.filter(q => q[0] === '✘').length;

@@ -44,7 +44,7 @@ function beltGeo() { // 勤務腰帶（骨盆骨頭座標，+z 前、+x 左）�
   const b = new Batch(), RX = 0.175, RZ = 0.13, C = Batch.rgb(0x101012), N = 22;
   pb(b, 'leather'); for (let i = 0; i < N; i++) { const t0 = i / N * TAUp, t1 = (i + 1) / N * TAUp, Pq = (t, y) => [Math.sin(t) * RX, y, Math.cos(t) * RZ + 0.0], n0 = [Math.sin(t0), 0, Math.cos(t0)], n1 = [Math.sin(t1), 0, Math.cos(t1)]; b.quadN(Pq(t0, -0.03), Pq(t1, -0.03), Pq(t1, 0.03), Pq(t0, 0.03), n0, n1, n1, n0, C); }
   pb(b, 'metal'); b.box(0, 0, RZ + 0.006, 0.05, 0.04, 0.012, { color: 0x9aa0a6 }); // 皮帶扣
-  pb(b, 'leather'); b.box(-RX - 0.02, -0.08, 0.02, 0.05, 0.16, 0.07, { color: 0x111111 }); pb(b, 'plastic'); b.box(-RX - 0.022, 0.03, 0.035, 0.03, 0.08, 0.035, { color: 0x1a1a1a }); // 槍套＋握把
+  /* 右邊的槍套＋手槍在 gear.js（真的槍模型） */
   pb(b, 'plastic'); b.box(RX * 0.6, -0.02, -RZ - 0.02, 0.06, 0.09, 0.035, { color: 0x101010 }); b.tube([RX * 0.6 + 0.02, 0.03, -RZ - 0.03], [RX * 0.6 + 0.02, 0.12, -RZ - 0.03], 0.004, 0.003, 4, { color: 0x111111, round: false }); // 無線電
   pb(b, 'leather'); b.box(-RX * 0.5, -0.01, -RZ - 0.015, 0.09, 0.05, 0.035, { color: 0x111111 }); // 手銬套
   pb(b, 'plastic'); b.tube([RX + 0.02, -0.01, 0.0], [RX + 0.03, -0.42, 0.02], 0.014, 0.014, 8, { color: 0x151515 }); b.tube([RX + 0.018, -0.06, 0.0], [RX + 0.06, -0.06, 0.0], 0.01, 0.01, 6, { color: 0x151515 }); // 警棍
