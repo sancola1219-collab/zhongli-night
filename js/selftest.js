@@ -1173,7 +1173,7 @@ window.SelfTest = function () {
       const bar = EQ.el(), vis = !!bar && bar.style.display !== 'none' && bar.getBoundingClientRect().width > 100, txt = bar ? bar.textContent : '', imgs = bar ? bar.querySelectorAll('img').length : 0;
       const first = bar && bar.firstChild; Input.mb[0] = true; for (let i = 0; i < 40; i++) { tick(); if (i % 10 === 0) { E.clearWanted(); E.clearPolice(); } } Input.mb[0] = false; const same = bar && bar.firstChild === first;
       G.setWeapon('pistol'); for (let i = 0; i < 8; i++) tick(); const txt2 = bar ? bar.textContent : '';
-      const r = bar ? bar.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 }, mm = document.getElementById('mapwrap').getBoundingClientRect(), noOverlap = r.left >= mm.right - 1 || r.bottom <= mm.top;
+      const r = bar ? bar.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 }, mm = document.getElementById('mapwrap').getBoundingClientRect(), noOverlap = r.left >= mm.right - 1 || r.bottom <= mm.top || r.top >= mm.bottom - 1; /* 手機放在小地圖下面 */
       ok('裝備欄：一直看得到手上的武器（彈匣／∞）、身上的武器（真的槍縮圖）、防彈衣剩多少、戰車（0）；開槍時面板不重畫、換槍會更新；不壓到小地圖', vis && /步槍/.test(txt) && /身上武器/.test(txt) && /60 \/ 100/.test(txt) && /戰車/.test(txt) && imgs >= 4 && same && /手槍/.test(txt2) && noOverlap,
         '看得到 ' + vis + '、縮圖 ' + imgs + ' 張、開槍時沒重畫 ' + same + '、內容「' + txt.replace(/\s+/g, ' ').slice(0, 60) + '…」、換手槍後「' + txt2.slice(0, 12) + '」');
       // 27-4 警察死掉掉防彈衣（約三成）：細緻的背心模型，撿到護甲補滿

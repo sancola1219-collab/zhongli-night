@@ -287,12 +287,21 @@ const css = `
 #eqbar .tank canvas{display:block;margin:0 auto}#eqbar .tank .st{font-size:11px;color:#bfe8a8;white-space:nowrap}#eqbar .tank.cd .st{color:#ff9b8a}#eqbar .tank.out .st{color:#ffe9a8}
 #eqbar .pack img,#eqbar .pack canvas{display:block;margin:0 auto}
 body.eqon:not(.touch) #sub{bottom:104px}
-body.touch #eqbar{left:50%;bottom:4px;transform:translateX(-50%) scale(.78);transform-origin:bottom center;gap:4px}
+/* 手機：小地圖正下方一排小格子（不再是一大條） */
+body.touch #eqbar{left:max(8px,env(safe-area-inset-left));top:142px;bottom:auto;transform:none;gap:3px;font-size:10px;line-height:1.1}
 body.touch #eqbar .arms,body.touch.eqveh #eqbar .eq:not(.tank){display:none}
-body.touch.eqveh #eqbar{left:calc(50% - 170px);bottom:6px}
-body.touch #eqbar .tank{min-width:64px}
-@media (max-aspect-ratio:1/1){body.touch #eqbar{left:8px;bottom:auto;top:262px;transform:scale(.7);transform-origin:top left;flex-direction:column}}
-@media (max-height:520px){body.touch #eqbar{transform:translateX(-50%) scale(.66)}}
+body.touch #eqbar .eq{min-width:0;width:40px;height:40px;padding:2px;border-radius:7px;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden}
+body.touch #eqbar .eq .k{display:none}
+body.touch #eqbar .hand{width:76px;min-width:0}
+body.touch #eqbar .hand img{width:56px;height:20px;margin:0 auto}
+body.touch #eqbar .hand .ico{font-size:17px;height:20px;line-height:20px}
+body.touch #eqbar .hand>div:last-child{white-space:nowrap;text-align:center;max-width:72px;overflow:hidden;text-overflow:ellipsis}
+body.touch #eqbar .hand .nm{font-size:10px;letter-spacing:-.3px}body.touch #eqbar .hand .am{font-size:9px;margin-left:2px}
+body.touch #eqbar .ico{font-size:19px;height:24px;line-height:24px}
+body.touch #eqbar .vest img{width:26px;height:26px}body.touch #eqbar .vest .bar{width:30px;height:4px;margin-top:2px}
+body.touch #eqbar .tank{width:46px}body.touch #eqbar .tank canvas{width:40px!important;height:21px!important}
+body.touch #eqbar .tank .st{font-size:9px}
+body.touch.eqon #objective{top:188px}body.touch.eqon #timer{top:218px}
 @media (max-width:1100px){#eqbar .guns{grid-template-columns:repeat(3,54px)}}
 `;
 function tankIcon(w, h, k) { // 戰車的剪影（車身、砲塔、砲管、負重輪、履帶）
