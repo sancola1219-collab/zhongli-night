@@ -1068,6 +1068,32 @@ window.SelfTest = function () {
       p.hp = 100; fresh(); E.clearWanted(); T.tp(ST.x, ST.z, ST.yaw);
     }
   }
+  // 29. 真人 NPC（韋辰、三元）：站在天晟醫院旁邊、不擋急診和老K 的店、按 E 聊天、挨打跑開會走回來、倒下過一陣子在原位重新出現、半夜也在、走遠再回來還在
+  if (G.realnpc) {
+    const RN = G.realnpc, IDS = ['weichen', 'sanyuan'], ck0 = G.clock, h = A.hospital, hs = RN.homes(), NM = { weichen: '韋辰', sanyuan: '三元' }, at = id => RN.npc[id] && !RN.npc[id].removed ? RN.npc[id] : null;
+    const off = id => { const n = at(id); return n ? U.dist(n.x, n.z, hs[id].x, hs[id].z) : 99; }, home = id => !!at(id) && at(id).hp > 0 && off(id) < 0.5 && at(id).state === 'idle', settle = (ids, s) => { let t = 0; for (; t < s && !ids.every(home); t += 0.5) { E.clearWanted(); E.clearPolice(); G.sim(0.5); } return t; };
+    try {
+      fresh(); G.clock = 12; T.tp(h.cx, h.cz); G.sim(2); settle(IDS, 20);
+      const bm = G.blackmkt && G.blackmkt.rm, dH = IDS.map(id => U.dist(hs[id].x, hs[id].z, h.cx, h.cz)), dB = bm ? IDS.map(id => U.dist(hs[id].x, hs[id].z, bm.x, bm.z)) : [99, 99];
+      ok('韋辰、三元站在天晟醫院旁邊，不擋急診入口、不擋老K 的店、沒有站在車道上', IDS.every(id => home(id) && at(id).name === NM[id] && !W.hitsSolid(hs[id].x, hs[id].z, 0.3) && !W.onRoad(hs[id].x, hs[id].z)) && dH.every(d => d > 5 && d < 25) && dB.every(d => d > 15),
+        '離急診 ' + dH.map(d => d.toFixed(0)).join('、') + ' m、離老K ' + dB.map(d => d.toFixed(0)).join('、') + ' m');
+      const rdy = !!G.looks && !!G.people && G.people.ready && IDS.every(id => G.looks.ready(RN.DEF[id].rb));
+      if (rdy) { for (const id of IDS) if (!RN.av[id]) RN.build(id, null); G.sim(0.5); }
+      const belly = id => { const P = RN.av[id].geo.attributes.position.array; let m = 0; for (let i = 0; i < P.length; i += 3) if (P[i + 2] > 98 && P[i + 2] < 122 && Math.abs(P[i]) < 16) m = Math.max(m, -P[i + 1]); return m; }; // 模型的綁定空間：z 往上、-y 往前（公分）
+      const acc = id => RN.av[id].rnAcc ? RN.av[id].rnAcc.children.length : 0, bl = rdy ? IDS.map(belly) : [0, 0];
+      ok('韋辰、三元的真人模型：各自的臉、頭髮（三元多眼鏡、耳機），韋辰肚子明顯比較大', !rdy || (IDS.every(id => at(id).h.sk && at(id).h.sk.av.name === 'RN:' + id) && acc('weichen') === 1 && acc('sanyuan') === 3 && bl[0] > bl[1] + 5), rdy ? '肚子往前 ' + bl.map(v => v.toFixed(0)).join('／') + ' 公分' : '模型還沒載完，略過');
+      const talk = IDS.map(id => { const o = hs[id === 'weichen' ? 'sanyuan' : 'weichen'], q = hs[id], dx = q.x - o.x, dz = q.z - o.z, l = Math.hypot(dx, dz) || 1, x = q.x + dx / l * 0.8 + Math.sin(q.yaw) * 0.7, z = q.z + dz / l * 0.8 + Math.cos(q.yaw) * 0.7;
+        T.tp(x, z, Math.atan2(q.x - x, q.z - z)); G.sim(0.3); T.tap('KeyE'); const nm = G.busy ? UI.el.dname.textContent : '', who = nm.indexOf(NM[id]) === 0 && at(id).state === 'talk', nc = UI.D && UI.D.o.choices ? UI.D.o.choices.length : 0; toEnd(); T.tap(pickC('打招呼')); const hi = !!UI.D && UI.D.o.lines[0] === RN.DEF[id].hi; let k = 0; while (G.busy && k++ < 8) T.tap('KeyE'); UI.closeAll(); G.sim(0.3); return who && nc >= 5 && hi && at(id).state === 'idle' ? nm : '✘' + nm; });
+      ok('站到韋辰、三元旁邊按 E 可以聊天（各自的台詞、三元標明是遊戲作者）', talk[0] === '韋辰' && /三元.*作者/.test(talk[1]), talk.join('、'));
+      G.god = true; const w = at('weichen'); E.hurtNPC(w, 15, 'player', 'fist', 0.7, 0.7); G.sim(0.3); const ran = w.state; G.sim(2); T.tp(h.cx, h.cz); const far = off('weichen'), tb = settle(IDS, 120);
+      ok('打韋辰一拳：會跑開，過一陣子自己走回原位', ran !== 'idle' && far > 1 && IDS.every(home), '挨打後 ' + ran + '、跑開 ' + far.toFixed(1) + ' m、' + tb.toFixed(0) + ' 秒後回到原位（差 ' + off('weichen').toFixed(2) + ' m）');
+      const y0 = at('sanyuan'); E.hurtNPC(y0, 999, null, 'gun'); G.sim(1); const dead = y0.hp <= 0 && at('sanyuan') === y0; let tr = 0; for (; tr < 70 && (at('sanyuan') === y0 || !at('sanyuan')); tr++) G.sim(1); settle(IDS, 60); // 旁邊的人會被嚇跑，等走回來
+      ok('三元被打倒：過一陣子在原位重新出現', dead && at('sanyuan') !== y0 && IDS.every(home), '倒下 ' + tr + ' 秒後回來、離原位 ' + off('sanyuan').toFixed(2) + ' m');
+      G.clock = 2.5; G.sim(2); settle(IDS, 20); const night = IDS.every(home); G.clock = 12; T.tp(ST.x, ST.z, ST.yaw); G.sim(1); const gone = IDS.every(id => !at(id)); T.tp(h.cx, h.cz); G.sim(2); settle(IDS, 20);
+      ok('半夜也站在那邊；走到很遠的地方再回來，兩個人都還在', night && gone && IDS.every(home), '半夜 ' + night + '、走遠收起來 ' + gone);
+    } catch (e) { ok('第 29 段（真人 NPC）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
+    finally { G.god = false; G.clock = ck0; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
+  }
   // 26. 車流不疊車、不插進房子：沒有紅綠燈的路口兩台同時到（一台等另一台過）、紅燈排隊不往前擠、熱鬧路口一分鐘取樣、停車位不壓房子
   { const NT = E.N_TRAFFIC, NC = E.N_CIV, Q = W.geo;
     const pen = (a, b) => { const fa = Math.sin(a.yaw), ga = Math.cos(a.yaw), fb = Math.sin(b.yaw), gb = Math.cos(b.yaw), dx = b.x - a.x, dz = b.z - a.z; let m = 1e9; for (const [ax, az] of [[fa, ga], [ga, -fa], [fb, gb], [gb, -fb]]) { const R = a.spec.len / 2 * Math.abs(fa * ax + ga * az) + a.spec.wid / 2 * Math.abs(ga * ax - fa * az) + b.spec.len / 2 * Math.abs(fb * ax + gb * az) + b.spec.wid / 2 * Math.abs(gb * ax - fb * az), q = R - Math.abs(dx * ax + dz * az); if (q <= 0) return 0; m = Math.min(m, q); } return m; };
