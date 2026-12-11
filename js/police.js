@@ -165,7 +165,7 @@ const PICK = (list) => { let r = Math.random(), a = 0; for (const [v, p] of list
 function loadout(wanted, swat) {
   if (swat || wanted >= 4) { // 霹靂小組：黑色制服、防彈背心、頭盔護目鏡、黑色面罩；長槍都裝雷射瞄準器
     const shield = Math.random() < (wanted >= 5 ? 0.25 : 0.2);
-    const weapon = shield ? 'pistol' : wanted >= 5 ? PICK([['rifle', 0.42], ['lmg', 0.18], ['ashotgun', 0.14], ['sniper', 0.1], ['smg', 0.16]]) : PICK([['rifle', 0.5], ['smg', 0.25], ['ashotgun', 0.25]]);
+    const weapon = shield ? 'pistol' : wanted >= 5 ? PICK([['rifle', 0.4], ['lmg', 0.08], ['ashotgun', 0.17], ['sniper', 0.05], ['smg', 0.3]]) : PICK([['rifle', 0.5], ['smg', 0.25], ['ashotgun', 0.25]]);
     return { weapon, vest: 'swat', helmet: 'swat', shield: shield ? 'swat' : null, hp: shield ? 200 : 185, name: shield ? '特勤隊（持盾）' : weapon === 'sniper' ? '特勤狙擊手' : '霹靂小組', laser: !shield };
   }
   if (wanted >= 3) { // 戰術背心；沒戴鎮暴頭盔的戴大盤帽

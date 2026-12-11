@@ -1139,6 +1139,108 @@ window.SelfTest = function () {
       ok('路邊停的車沒有壓到房子、牆、路燈、樹', pk >= 4 && pb === 0, pk + ' 台、壓到 ' + pb);
     } finally { E.N_TRAFFIC = NT; E.N_CIV = NC; G.god = false; if (p.veh) G.exitVehicle(true); T.tp(ST.x, ST.z); E.repopulate(); }
   }
+  { /* 27. 火箭筒連發、警察火力弱化、裝備欄、警察掉防彈衣、常駐戰車（數字鍵 0） */
+    const EQ = G.equip, AR = G.arms, VF = G.vfx, w0 = Object.assign({}, p.weapons), a0 = Object.assign({}, p.ammo), drop0 = EQ ? EQ.vestDrop : 0.3, ia = G.infAmmo;
+    const tick = () => { G.tick(1 / 60); Input.endFrame(); };
+    try {
+      if (!EQ) throw new Error('沒有 G.equip（equip.js 沒載入）');
+      // 27-1 火箭筒：按住一直發射，不用換彈匣；連發 3 秒畫面不會卡（粒子在上限內）
+      fresh(); E.clearWanted(); E.clearPolice(); G.infAmmo = true; G.god = true; const S = W.spot('park'); T.tp(S.x, S.z, S.yaw); clearAround(p.x, p.z, 80); for (const v of G.vehicles.slice()) if (v !== p.veh && !v.keep && U.dist(v.x, v.z, p.x, p.z) < 80) E.removeVeh(v);
+      p.weapons.rpg = true; G.fillAmmo(); AR.rl = null; AR.kickP = 0; G.setWeapon('rpg'); G.sim(0.3);
+      const fx = Math.sin(S.yaw), fz = Math.cos(S.yaw), tg = { x: p.x + fx * 32, y: W.groundY(p.x + fx * 32, p.z + fz * 32), z: p.z + fz * 32 };
+      let shots = 0, rl = false, worst = 0, sum = 0, maxPj = 0, maxP = 0; const sp0 = AR.spent; AR.spent = function (id) { if (id === 'rpg') shots++; return sp0.apply(this, arguments); };
+      const b0 = AR.booms;
+      try { for (let i = 0; i < 180; i++) { T.aimAt(tg, 0); Input.mb[0] = true; const t0 = performance.now(); tick(); const ms = performance.now() - t0; sum += ms; worst = Math.max(worst, ms); rl = rl || !!AR.rl; maxPj = Math.max(maxPj, AR.pj.length); const c = VF && VF.count ? VF.count() : null; if (c) maxP = Math.max(maxP, c.alpha + c.add); if (i % 30 === 0) { E.clearWanted(); E.clearPolice(); } } }
+      finally { Input.mb[0] = false; AR.spent = sp0; }
+      for (let i = 0; i < 40 && AR.pj.length; i++) G.sim(0.1);
+      const booms = AR.booms - b0, hud = AR.hud();
+      ok('火箭筒沒有間隔時間：按住 3 秒一直連發、不用換彈匣，爆炸照樣有，畫面不會卡（粒子在上限內）', shots >= 25 && !rl && booms >= 20 && maxP <= 1900 && sum / 180 < 45 && /連發/.test(hud),
+        '3 秒發射 ' + shots + ' 發、爆炸 ' + booms + ' 次、換彈匣 ' + rl + '、天上最多 ' + maxPj + ' 顆、粒子最多 ' + maxP + '、每格平均 ' + (sum / 180).toFixed(1) + ' ms（最久 ' + worst.toFixed(0) + '）、畫面「' + hud + '」');
+      G.god = false;
+      // 27-2 警察火力弱化：兩顆星三個警察圍住、站著不動要撐比較久（改之前平均 3.8 秒），特勤也是；但還是會被打死
+      const ttk = (stars, nCop, swat) => {
+        fresh(); E.clearWanted(); E.clearPolice(); G.setWeapon('fist'); T.tp(ST.x, ST.z, Math.PI); for (const q of G.npcs.slice()) if (!q.keep && !q.mission && U.dist(q.x, q.z, p.x, p.z) < 80) E.removeNPC(q);
+        p.hp = 100; p.armor = 0; const H = [0, 1, 5, 12, 24, 42][stars]; p.heat = H; p.wanted = stars; p.seen = true; p.lastSeen = { x: p.x, z: p.z }; E.dispatched = true;
+        const cops = []; for (let i = 0; i < nCop; i++) { let x, z; for (let r = 20; r > 6; r -= 2) { const a = i / nCop * 6.283 + 0.3; x = p.x + Math.sin(a) * r; z = p.z + Math.cos(a) * r; if (!W.blocked(x, z, 0.5) && !W.segHit(x, z, p.x, p.z)) break; } const c = E.spawnCop(x, z, swat); c.state = 'fight'; cops.push(c); }
+        let t = 0; for (; t < 90 && !p.dead; t += 0.25) { E.polT = 999; p.wanted = stars; p.heat = Math.max(p.heat, H); p.evadeT = 0; G.sim(0.25); }
+        for (const c of cops) if (!c.removed) E.removeNPC(c); const r = p.dead ? t : 90; if (p.dead) G.sim(6); E.clearWanted(); E.clearPolice(); return r;
+      };
+      const t2 = [ttk(2, 3, false), ttk(2, 3, false)], t4 = [ttk(4, 5, true), ttk(4, 5, true)], av = a => a.reduce((x, y) => x + y, 0) / a.length, K = E.COPK;
+      ok('警察火力弱化：傷害、準度、射速、射程都降低；兩顆星三個警察圍住站著不動要撐約 3 倍久，霹靂小組也慢一點，但還是會被打死', K.dmg < 1 && K.acc < 1 && K.rof > 1 && K.rng < 1 && av(t2) >= 7.5 && av(t2) < 60 && av(t4) >= 4 && av(t4) < 40,
+        '兩顆星三個警察 ' + t2.map(x => x.toFixed(1)).join('、') + ' 秒（改之前約 3.8）、四顆星五個特勤 ' + t4.map(x => x.toFixed(1)).join('、') + ' 秒（改之前約 2.1）');
+      // 27-3 裝備欄：手上的武器、身上的武器（縮圖）、防彈衣、戰車格都看得到；開槍時面板不會整個重畫（只改數字）
+      fresh(); T.tp(ST.x, ST.z, ST.yaw); for (const w of ['pistol', 'smg', 'shotgun', 'rifle', 'rpg']) p.weapons[w] = true; G.fillAmmo(); p.armor = 60; G.setWeapon('rifle'); for (let i = 0; i < 40; i++) tick();
+      const bar = EQ.el(), vis = !!bar && bar.style.display !== 'none' && bar.getBoundingClientRect().width > 100, txt = bar ? bar.textContent : '', imgs = bar ? bar.querySelectorAll('img').length : 0;
+      const first = bar && bar.firstChild; Input.mb[0] = true; for (let i = 0; i < 40; i++) { tick(); if (i % 10 === 0) { E.clearWanted(); E.clearPolice(); } } Input.mb[0] = false; const same = bar && bar.firstChild === first;
+      G.setWeapon('pistol'); for (let i = 0; i < 8; i++) tick(); const txt2 = bar ? bar.textContent : '';
+      const r = bar ? bar.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 }, mm = document.getElementById('mapwrap').getBoundingClientRect(), noOverlap = r.left >= mm.right - 1 || r.bottom <= mm.top;
+      ok('裝備欄：一直看得到手上的武器（彈匣／∞）、身上的武器（真的槍縮圖）、防彈衣剩多少、戰車（0）；開槍時面板不重畫、換槍會更新；不壓到小地圖', vis && /步槍/.test(txt) && /身上武器/.test(txt) && /60 \/ 100/.test(txt) && /戰車/.test(txt) && imgs >= 4 && same && /手槍/.test(txt2) && noOverlap,
+        '看得到 ' + vis + '、縮圖 ' + imgs + ' 張、開槍時沒重畫 ' + same + '、內容「' + txt.replace(/\s+/g, ' ').slice(0, 60) + '…」、換手槍後「' + txt2.slice(0, 12) + '」');
+      // 27-4 警察死掉掉防彈衣（約三成）：細緻的背心模型，撿到護甲補滿
+      fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 40); for (const pk of G.pickups.slice()) if (pk.kind === 'armor' && pk.cop) E.removePickup(pk);
+      let nd = 0; EQ.vestDrop = drop0; for (let i = 0; i < 30; i++) { const c = E.spawnCop(p.x + 6, p.z + 6, false); const n0 = G.pickups.filter(q => q.kind === 'armor' && q.cop).length; E.hurtNPC(c, 9999, null, 'gun'); if (G.pickups.filter(q => q.kind === 'armor' && q.cop).length > n0) nd++; E.removeNPC(c); }
+      for (const pk of G.pickups.slice()) if (pk.kind === 'armor' && pk.cop) E.removePickup(pk);
+      EQ.vestDrop = 1; const cop = E.spawnCop(p.x + 4, p.z, false); E.hurtNPC(cop, 9999, 'player', 'gun'); E.clearWanted(); E.clearPolice(); const pk = EQ.lastVest; let verts = 0, meshes = 0; if (pk && pk.g) pk.g.traverse(o => { if (o.isMesh) { meshes++; verts += o.geometry.attributes.position.count; } });
+      p.armor = 10; if (pk) { p.x = pk.x; p.z = pk.z; } tick(); tick(); const got = p.armor === 100 && !!pk && pk.taken;
+      ok('警察死掉約三成會掉防彈衣，是細緻的背心模型（不是方塊），撿到護甲補滿', nd >= 3 && nd <= 18 && verts > 3000 && meshes >= 3 && got, '打倒 30 個掉了 ' + nd + ' 件、模型 ' + verts + ' 個頂點 ' + meshes + ' 個物件、撿到後護甲 ' + p.armor);
+      EQ.vestDrop = drop0;
+      // 27-5 常駐戰車：按 0 叫到附近空的路面（不卡進房子、車子），再按一次開過來（只有一台），被打爆 45 秒後才能再叫
+      fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); G.sim(0.5);
+      const mine = () => G.vehicles.filter(v => v.mine && !v.removed && !v.dead);
+      T.tap('Digit0'); G.sim(0.2); const v1 = EQ.tank.v, d1 = v1 ? U.dist(v1.x, v1.z, p.x, p.z) : -1, clear1 = !!v1 && E.bodyClear(v1.x, v1.z, v1.yaw, v1.spec, true) && EQ.freeAt(v1.x, v1.z, v1.yaw, v1.spec, v1) !== undefined && W.nearestEdge(v1.x, v1.z, 4, null) !== null;
+      let carHit = 0; if (v1) for (const v of G.vehicles) if (v !== v1 && !v.removed && U.dist(v.x, v.z, v1.x, v1.z) < (v1.spec.len + v.spec.len) / 2 - 0.3 && U.dist(v.x, v.z, v1.x, v1.z) < 3.2) carHit++;
+      const q = W.nearestEdge(p.x + 60, p.z + 40, 40); if (q) T.tp(q.x, q.z, 0); G.sim(0.5); T.tap('Digit0'); G.sim(0.2); const v2 = EQ.tank.v, d2 = v2 ? U.dist(v2.x, v2.z, p.x, p.z) : -1, one = mine().length;
+      if (v2) { G.enterVehicle(v2); G.sim(0.2); } const inT = p.veh === v2; T.tap('Digit0'); G.sim(0.1); const stay = p.veh === v2; G.exitVehicle(true); G.sim(0.3);
+      G.god = true; /* 站在爆炸的戰車旁邊，不要被炸死 */ if (v2) { E.damageVeh(v2, 1e6, false); G.sim(5.2); } const dead = !!v2 && v2.dead; T.tap('Digit0'); G.sim(0.2); const refused = EQ.tank.v === v2 && mine().length === 0; const al = p.wanted;
+      G.sim(46); T.tap('Digit0'); G.sim(0.2); const v3 = EQ.tank.v, again = !!v3 && v3 !== v2 && !v3.dead && mine().length === 1;
+      ok('常駐戰車：按 0 叫到附近空的路面（沒有卡進房子、車子），換個地方再按 0 同一台開過來（同時只有一台），被打爆後要等 45 秒才能再叫', !!v1 && d1 > 6 && d1 < 70 && clear1 && carHit === 0 && v2 === v1 && d2 > 6 && d2 < 70 && one === 1 && inT && stay && dead && refused && again && al === 0,
+        '第一次 ' + d1.toFixed(1) + ' m、第二次同一台 ' + (v2 === v1) + ' ' + d2.toFixed(1) + ' m、只有 ' + one + ' 台、壓到車 ' + carHit + '、坐在上面再按不會動 ' + stay + '、打爆後馬上叫 ' + (refused ? '不行' : '可以') + '、45 秒後 ' + (again ? '叫到新的' : '沒叫到'));
+      G.god = false; if (v3) E.removeVeh(v3); if (v2 && !v2.removed) E.removeVeh(v2); EQ.tank.v = null; EQ.tank.deadAt = -1e9;
+    } catch (e) { ok('第 27 段（火箭連發、警察弱化、裝備欄、防彈衣、戰車）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
+    finally { Input.mb[0] = false; G.god = false; G.infAmmo = ia; if (EQ) EQ.vestDrop = drop0; for (const k in p.weapons) if (!w0[k]) delete p.weapons[k]; Object.assign(p.weapons, w0); Object.assign(p.ammo, a0); if (p.veh) G.exitVehicle(true); fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
+  }
+  { /* 28. 常駐直升機：叫出、起飛、飛行、撞房子、屋頂降落、飛彈、導彈、被打爆 */
+    const EQ = G.equip, HL = G.heli, AR = G.arms, w0 = Object.assign({}, p.weapons), KS = Input.keys; let v = null; const clr = () => { for (const k of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space', 'KeyC']) KS[k] = false; Input.mb[0] = false; };
+    const fly = (keys, sec) => { for (const k of keys) KS[k] = true; for (let t = 0; t < sec; t += 0.25) { G.sim(0.25); E.clearWanted(); E.clearPolice(); p.hp = 100; } clr(); };
+    const boom = x => { x.burn = 0; x.hp = 0; };
+    try {
+      if (!HL || !E.VSPEC.heli) throw new Error('沒有 G.heli（heli.js 沒載入）');
+      fresh(); E.clearWanted(); E.clearPolice(); const S = W.spot('park'); T.tp(S.x, S.z, S.yaw); G.sim(0.4);
+      // 28-1 按「-」叫出來、只有一台、上機、起飛、上升、前進、平移、轉向、下降、降落下機
+      T.tap('Minus'); G.sim(0.3); v = EQ.heli.v; const d1 = v ? U.dist(v.x, v.z, p.x, p.z) : -1, free = !!v && !HL.blocked(v, v.x, v.z, v.y + 0.05); if (!v) throw new Error('按 - 沒有叫出直升機');
+      const x0 = v.x; T.tap('Minus'); G.sim(0.2); const one = G.vehicles.filter(q => q.hl && !q.dead && !q.removed).length;
+      let vt = 0, ms = 0; v.g.traverse(o => { if (o.isMesh) { ms++; vt += o.geometry.attributes.position.count; } });
+      G.enterVehicle(v); const y0 = v.y; fly([], 2.2); fly(['Space'], 3); const y1 = v.y, air = v.hl.air; T.tap('KeyF'); G.sim(0.1); const noExit = p.veh === v;
+      fly(['Space'], 3.5); G.cam.yaw = v.yaw; const a = { x: v.x, z: v.z, yaw: v.yaw }; fly(['KeyW'], 2); const fwd = (v.x - a.x) * Math.sin(a.yaw) + (v.z - a.z) * Math.cos(a.yaw); fly([], 5);
+      const e = { x: v.x, z: v.z }; fly(['KeyD'], 2); const rt = (v.x - e.x) * -Math.cos(a.yaw) + (v.z - e.z) * Math.sin(a.yaw); fly([], 4);
+      G.cam.yaw = U.angDiff(0, v.yaw + 1.5); const yw = v.yaw; fly([], 2.5); const turn = U.angDiff(yw, v.yaw), y2 = v.y; fly([], 1); const hover = Math.abs(v.y - y2);
+      fly(['KeyC'], 25); const landed = !v.hl.air, spin = v.hl.rpm; if (landed) { T.tap('KeyF'); G.sim(0.3); } const out1 = !p.veh, onG = Math.abs(p.y - W.groundY(p.x, p.z)) < 0.6 || !!p.roof;
+      ok('常駐直升機：按 - 叫到附近空地（只有一台），上機起飛、上升、前進、平移、機頭跟著鏡頭轉、放開會停在空中，天上不能下機，降落後可以下機', d1 > 5 && d1 < 85 && free && one === 1 && air && y1 > y0 + 5 && noExit && fwd > 20 && rt > 8 && turn > 1.1 && hover < 0.5 && landed && out1 && onG && vt > 8000,
+        '叫到 ' + d1.toFixed(0) + ' m 外、' + one + ' 台、模型 ' + vt + ' 頂點／' + ms + ' 個物件、上升 ' + (y1 - y0).toFixed(1) + ' m、前進 ' + fwd.toFixed(0) + ' m、右移 ' + rt.toFixed(0) + ' m、轉 ' + turn.toFixed(2) + '、懸停晃動 ' + hover.toFixed(2) + '、降落 ' + landed + '、下機 ' + out1);
+      // 28-2 撞房子：對著大樓全速飛 → 機身、旋翼都不會穿進去；從上面下來停在屋頂上，下機站在屋頂、可以再上機
+      if (p.roof) { p.roof = null; } let b = null; const bl = []; for (const q of W.blds) { if (q.t === 6 || q.m || q.h < 12 || q.h > 60) continue; const d = U.dist(q.cx, q.cz, ST.x, ST.z), w = Math.min(q.bb[2] - q.bb[0], q.bb[3] - q.bb[1]); if (d > 500 || w < 22 || q.a < 600 || !W.geo.pip(q.p, q.cx, q.cz)) continue; let mn = 1e9; for (let i = 0, n = q.p.length, j = n - 2; i < n; j = i, i += 2) mn = Math.min(mn, W.geo.near(q.cx, q.cz, q.p[j], q.p[j + 1], q.p[i], q.p[i + 1])[3]); if (mn < 64) continue; bl.push([mn - d, q]); }
+      bl.sort((x, y) => y[0] - x[0]); for (let i = 0; i < Math.min(12, bl.length) && !b; i++) if (HL.spotOn(bl[i][1], bl[i][1].cx, bl[i][1].cz, 0)) b = bl[i][1];
+      if (!b) throw new Error('找不到測試用的大樓'); T.tp(b.cx, b.bb[3] + 30, 0); if (v.removed || v.dead) throw new Error('直升機不見了'); Object.assign(v, { x: b.cx, z: b.cz - 70 - (b.bb[3] - b.bb[1]) / 2, yaw: 0, y: b.h * 0.6 }); let k = 0; while (HL.blocked(v, v.x, v.z, v.y, 0) && k++ < 30) v.z -= 4; Object.assign(v.hl, { vx: 0, vy: 0, vz: 0, rpm: 1, air: true }); p.x = v.x; p.z = v.z; W.ensure(v.x, v.z); v.y = b.h * 0.6; G.enterVehicle(v); G.cam.yaw = 0; let pen = 0, far = -1e9; const hp0 = v.hp;
+      KS.KeyW = true; for (let i = 0; i < 360; i++) { G.cam.yaw = 0; G.tick(1 / 60); Input.endFrame(); if (W.geo.pip(b.cp || b.p, v.x, v.z) || HL.blocked(v, v.x, v.z, v.y - 0.02)) pen++; far = Math.max(far, v.z); } clr();
+      const before = far < b.cz; fly(['KeyS'], 1); fly(['Space'], 7); const rs = HL.spotOn(b, b.cx, b.cz, v.yaw) || HL.spotOn(b, b.cx, b.cz, 0); Object.assign(v, { x: rs.x, z: rs.z, yaw: rs.yaw, y: b.h + 9 }); G.cam.yaw = rs.yaw; Object.assign(v.hl, { vx: 0, vy: 0, vz: 0, air: true, rpm: 1 }); fly(['KeyC'], 16); const onRoof = !v.hl.air && Math.abs(v.y - b.h) < 1.5; T.tap('KeyF'); G.sim(0.4);
+      const rf = !!p.roof && Math.abs(p.y - b.h) < 0.5 && !p.veh; fly([], 1); const stand = Math.abs(p.y - b.h) < 0.5; G.enterVehicle(v); G.sim(2.6); const back = p.veh === v && !p.roof; fly(['Space'], 2); const up2 = v.y > b.h + 3;
+      ok('直升機不會穿過房子：全速撞大樓會被擋在外面；可以降落在屋頂上、下機站在屋頂、再上機飛走', pen === 0 && before && onRoof && rf && stand && back && up2, '大樓高 ' + b.h.toFixed(0) + ' m、穿進去 ' + pen + ' 格、撞擊扣血 ' + Math.round(hp0 - v.hp) + '、屋頂降落 ' + onRoof + '、站在屋頂 ' + rf + '、再上機 ' + back + '、飛走 ' + up2);
+      // 28-3 飛彈連發、導彈鎖定追蹤打爆車子（目標會動、不在正前方也追得到）
+      fresh(); E.clearWanted(); G.god = true; v.hp = v.spec.hp; v.burn = 0; T.tp(S.x, S.z, S.yaw); EQ.summon('heli'); G.sim(0.2); clearAround(p.x, p.z, 120); G.enterVehicle(v); fly([], 2.2); fly(['Space'], 4.5);
+      const tgt = E.spawnVehicle('sedan', 0, 0, 0, { fuel: 1 }); const aim = t => { const cp = G.camera.position; for (let i = 0; i < 3; i++) { const ex = t.x - cp.x, ez = t.z - cp.z; G.cam.yaw = Math.atan2(t.x - v.x, t.z - v.z); G.cam.pitch = Math.atan2(v.y + v.spec.camY - 0.8, Math.hypot(t.x - v.x, t.z - v.z)); G.tick(1 / 60); Input.endFrame(); } };
+      let sx = v.x, sz = v.z; for (let r = 60; r < 140; r += 10) { let hit = false; for (let i = 0; i < 24 && !hit; i++) { const a0 = i / 24 * 6.283, x = v.x + Math.sin(a0) * r, z = v.z + Math.cos(a0) * r, dy = 0.8 - v.y - 1.6, L = Math.hypot(r, dy); if (W.blocked(x, z, 2) || W.obstacleH(x, z, 3) > 0.3) continue; if (W.rayHit(v.x, v.y + 1.6, v.z, (x - v.x) / L, dy / L, (z - v.z) / L, L, true) < L - 2) continue; sx = x; sz = z; hit = true; } if (hit) break; }
+      T.place(tgt, sx, sz, 0.7); fly([], 0.1); const r0 = HL.stats.rockets, m0 = HL.stats.missiles; for (let i = 0; i < 100; i++) aim(tgt); Input.mb[0] = false; const L = HL.lock, locked = !!L && L.k >= 1 && L.t === tgt, bx = document.getElementById('hlLock'), seeBox = !!bx && bx.style.display !== 'none' && bx.className === 'ok';
+      Input.mpressed[2] = true; G.tick(1 / 60); Input.endFrame(); const pj = HL.lastMissile, fired = HL.stats.missiles === m0 + 1, homed = !!pj && pj.home === tgt; let minD = 1e9; tgt.speed = 0; for (let i = 0; i < 600 && pj && AR.pj.indexOf(pj) >= 0; i++) { if (!tgt.dead) { tgt.x += Math.sin(0.7) * 6 / 60; tgt.z += Math.cos(0.7) * 6 / 60; } G.tick(1 / 60); Input.endFrame(); minD = Math.min(minD, Math.hypot(pj.x - tgt.x, pj.y - tgt.y - 0.8, pj.z - tgt.z)); } const killed = tgt.dead || tgt.hp <= 0;
+      G.cam.pitch = 0.5; Input.mb[0] = true; for (let i = 0; i < 120; i++) { G.tick(1 / 60); Input.endFrame(); if (i % 30 === 0) { E.clearWanted(); E.clearPolice(); } } Input.mb[0] = false; const rk = HL.stats.rockets - r0; for (let i = 0; i < 30 && AR.pj.length; i++) G.sim(0.2);
+      ok('直升機武器：按住左鍵飛彈連發；準心對著車子會出現鎖定框（變紅＝鎖定），右鍵導彈會自己追著移動的目標打爆', locked && seeBox && fired && homed && killed && minD < 5 && rk >= 12 && v.hp > 0, '鎖定 ' + locked + '、框 ' + seeBox + '、導彈最近離目標 ' + minD.toFixed(1) + ' m、車子打爆 ' + killed + '、2 秒飛彈 ' + rk + ' 發、直升機 hp ' + Math.round(v.hp));
+      if (!tgt.removed) E.removeVeh(tgt);
+      // 28-4 被打爆：冒火打轉往下掉（落地前不會炸），爆炸後馬上叫不到、45 秒後可以再叫
+      if (p.veh !== v) G.enterVehicle(v); const hh = v.y; E.damageVeh(v, 1e6, false); G.sim(0.6); const alive = !v.dead && v.burn > 0; for (let i = 0; i < 80 && v.hl.air; i++) G.sim(0.25); const ground = !v.hl.air && !v.dead; T.tap('KeyF'); G.sim(0.2); const jump = !p.veh; G.sim(4); const dead = v.dead; T.tap('Minus'); G.sim(0.2); const ref = EQ.heli.v === v; G.sim(46); T.tap('Minus'); G.sim(0.2); const v2 = EQ.heli.v, again = !!v2 && v2 !== v && !v2.dead;
+      ok('直升機被打爆：冒火往下掉、落地後來得及跳出去才爆炸；馬上叫不到，45 秒後可以再叫一台', alive && ground && jump && dead && ref && again, '從 ' + hh.toFixed(0) + ' m 掉下來、落地還沒爆 ' + ground + '、跳出去 ' + jump + '、爆炸 ' + dead + '、馬上叫 ' + (ref ? '不行' : '可以') + '、之後 ' + again);
+      if (v2 && v2 !== v) E.removeVeh(v2); if (!v.removed) E.removeVeh(v); EQ.heli.v = null; EQ.heli.deadAt = -1e9;
+    } catch (e) { ok('第 28 段（直升機）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
+    finally { clr(); G.god = false; for (const k in p.weapons) if (!w0[k]) delete p.weapons[k]; Object.assign(p.weapons, w0); if (p.veh) G.exitVehicle(true); if (p.roof) { p.roof = null; if (W.roofDoor) G.scene.remove(W.roofDoor); } for (const q of G.vehicles.slice()) if (q.hl) E.removeVeh(q); if (EQ) EQ.heli.v = null; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
+  }
   // 30. 背包、身上的武器：每把沒拿在手上的武器都看得到、拿起來的那把從身上消失、不擋第一人稱、坐躺放旁邊；警察和幫派身上的武器
   if (G.gear) {
     const GR = G.gear, w30 = Object.assign({}, p.weapons), a30 = Object.assign({}, p.ammo), ck30 = G.clock, made = [];

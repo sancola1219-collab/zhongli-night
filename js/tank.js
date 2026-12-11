@@ -371,7 +371,7 @@ function tick(dt) {
   TK.list = TK.list.filter(v => !v.removed);
   if (s && G.started) { // 營區裡隨時有一台（被炸掉、開遠了，玩家不在附近時補一台新的）
     const home = TK.list.find(v => !v.dead && U.dist(v.x, v.z, s.x, s.z) < 6);
-    if (!home && U.dist(p.x, p.z, s.x, s.z) < 300 && TK.list.filter(v => !v.dead).length < 2) { respawnT -= dt; const away = TK.list.every(v => v === p.veh || U.dist(v.x, v.z, s.x, s.z) > 30); if (respawnT <= 0 && away && U.dist(p.x, p.z, s.x, s.z) > (TK.list.length ? 120 : 0)) { TK.spawn(); respawnT = 5; } }
+    if (!home && U.dist(p.x, p.z, s.x, s.z) < 300 && TK.list.filter(v => !v.dead && !v.mine).length < 2) { respawnT -= dt; const away = TK.list.every(v => v === p.veh || U.dist(v.x, v.z, s.x, s.z) > 30); if (respawnT <= 0 && away && U.dist(p.x, p.z, s.x, s.z) > (TK.list.length ? 120 : 0)) { TK.spawn(); respawnT = 5; } }
     for (const v of TK.list) if (v.dead && v !== p.veh && v.wreckT > 90 && U.dist(v.x, v.z, p.x, p.z) > 200) E.removeVeh(v);
   }
   for (const v of TK.list) {

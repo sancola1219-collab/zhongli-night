@@ -41,7 +41,7 @@ const WEAPONS = {
   rifle:    { name: '突擊步槍',   cat: 5, dmg: 30, cd: 0.1, range: 200, spread: 0.012, auto: true, mag: 30, rl: 2.2, rec: 0.018, kz: 0.8, snd: 'rifle', ammo: '5.56mm 步槍彈', price: 19500, apack: 120, aprice: 1900, long: true },
   sniper:   { name: '狙擊槍',     cat: 6, dmg: 140, cd: 1.25, range: 450, spread: 0.0008, mag: 5, rl: 3.0, rec: 0.12, kz: 2.2, snd: 'sniper', scope: 9, ammo: '.338 狙擊彈', price: 28000, apack: 20, aprice: 2600, long: true },
   lmg:      { name: '輕機槍',     cat: 7, dmg: 26, cd: 0.075, range: 220, spread: 0.03, auto: true, mag: 100, rl: 4.5, rec: 0.02, kz: 0.7, snd: 'lmg', ammo: '7.62mm 彈鏈', price: 36000, apack: 200, aprice: 3800, long: true, heavy: true },
-  rpg:      { name: '火箭筒',     cat: 8, dmg: 260, cd: 0.8, range: 400, spread: 0.004, mag: 1, rl: 2.8, rec: 0.08, kz: 2, snd: 'rpg', proj: 'rocket', vel: 62, blastR: 7.5, blastD: 260, ammo: '火箭彈', price: 52000, apack: 3, aprice: 7500, long: true, heavy: true },
+  rpg:      { name: '火箭筒',     cat: 8, dmg: 260, cd: 0.1, auto: true, noMag: true, range: 400, spread: 0.004, mag: 1, rl: 2.8, rec: 0.08, kz: 2, snd: 'rpg', proj: 'rocket', vel: 62, blastR: 7.5, blastD: 260, ammo: '火箭彈', price: 52000, apack: 3, aprice: 7500, long: true, heavy: true },
   gl:       { name: '榴彈發射器', cat: 8, dmg: 170, cd: 0.6, range: 300, spread: 0.006, mag: 6, rl: 3.5, rec: 0.05, kz: 1.6, snd: 'gl', proj: 'grenade', vel: 34, blastR: 5.5, blastD: 170, ammo: '40mm 榴彈', price: 42000, apack: 12, aprice: 5200, long: true },
 };
 const WORDER = ['fist', 'bat', 'knife', 'machete', 'pistol', 'mpistol', 'revolver', 'hpistol', 'smg', 'micro', 'pdw', 'shotgun', 'dbarrel', 'ashotgun', 'rifle', 'sniper', 'lmg', 'rpg', 'gl'];

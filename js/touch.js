@@ -41,6 +41,8 @@ TC.init = function () {
     '<button data-k="aim" class="tc-b tc-aim" id="tcAim">瞄準</button>' +
     '<button data-k="Space" class="tc-b tc-jump" id="tcJump">跳</button>' +
     '<button data-k="KeyH" class="tc-b tc-horn" id="tcHorn">喇叭</button>' +
+    '<button data-k="KeyC" class="tc-b tc-horn" id="tcDown">下降</button>' + // 直升機
+    '<button data-k="KeyX" class="tc-b tc-mis" id="tcMis">導彈</button>' +
     '<button data-k="KeyG" class="tc-b tc-eat" id="tcEat">吃</button>';
   document.body.appendChild(root);
   stick = $('tcStick'); knob = stick.firstChild;
@@ -97,10 +99,11 @@ TC.update = function () {
   show(btn.tcE, !!eT); label(btn.tcE, eT.length > 9 ? eT.slice(0, 9) + '…' : eT);
   label(btn.tcF, fM ? fM[1].slice(0, 6) : veh ? '下車' : '上車'); show(btn.tcF, veh || !!fM);
   const tank = veh && p.veh.spec && p.veh.spec.turret; // 開戰車：「開砲」按鈕
-  show(btn.tcFire, !veh || tank); label(btn.tcFire, tank ? '開砲' : w.melee ? (p.cur === 'fist' ? '揍' : '揮') : '開槍');
+  const heli = veh && p.veh.spec && p.veh.spec.heli; show(btn.tcDown, heli); show(btn.tcMis, heli); /* 直升機：上升、下降、飛彈、導彈 */
+  show(btn.tcFire, !veh || tank || heli); label(btn.tcFire, heli ? '飛彈' : tank ? '開砲' : w.melee ? (p.cur === 'fist' ? '揍' : '揮') : '開槍');
   show(btn.tcAim, !veh && !w.melee); if ((w.melee || veh) && aimOn) { aimOn = false; Input.mb[2] = false; btn.tcAim.classList.remove('lit'); }
-  show(btn.tcJump, true); label(btn.tcJump, veh ? '手煞車' : p.swim ? '上岸' : '跳'); // 游泳時：游到矮岸邊按這個爬上去
-  show(btn.tcHorn, veh); show(btn.tcWpn, !veh); label(btn.tcWpn, w.name); show(btn.tcTaxi, !veh); show(btn.tcSleep, !veh);
+  show(btn.tcJump, true); label(btn.tcJump, heli ? '上升' : veh ? '手煞車' : p.swim ? '上岸' : '跳'); // 游泳時：游到矮岸邊按這個爬上去
+  show(btn.tcHorn, veh && !heli); show(btn.tcWpn, !veh); label(btn.tcWpn, w.name); show(btn.tcTaxi, !veh); show(btn.tcSleep, !veh);
   show(btn.tcEat, !veh && !!(G.meal && G.meal.carry && !p.sit && !p.eatWalk)); label(btn.tcEat, G.meal && G.meal.carry && /cup|can/.test(G.meal.carry.kind) ? '喝' : '吃');
   show(btn.tcView, !veh); label(btn.tcView, G.fpv && G.fpv.on ? '第三人稱' : '第一人稱'); // 按一下切換第一人稱（開車時不能切）
   show(btn.tcCrouch, !veh && !p.act && !p.sit); label(btn.tcCrouch, p.crouch ? '站起來' : '蹲下'); show(btn.tcAct, !veh && !p.sit); label(btn.tcAct, p.act ? '起來' : '動作'); // 蹲下、動作選單（坐地上、躺、跳舞）

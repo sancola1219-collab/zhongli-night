@@ -42,14 +42,14 @@ const cap = id => (WEAPONS[id] && WEAPONS[id].mag) || 1;
 function magOf(id) { const p = P(), tot = p.ammo[id] | 0; if (A.mag[id] === undefined || A.mag[id] > tot) A.mag[id] = Math.min(cap(id), tot); return A.mag[id]; }
 A.magOf = magOf;
 A.ready = function (id) { // 能不能開這一槍（彈匣空了就開始換）
-  const p = P(); if (A.rl) return false;
+  const p = P(); if (WEAPONS[id] && WEAPONS[id].noMag) return (p.ammo[id] | 0) > 0; /* 火箭筒：不用換彈匣、沒有冷卻，按住連發 */ if (A.rl) return false;
   if (magOf(id) > 0) return true;
   if ((p.ammo[id] | 0) > 0) A.reload(id);
   return false;
 };
-A.spent = function (id) { A.mag[id] = Math.max(0, magOf(id) - 1); if (A.mag[id] === 0 && (P().ammo[id] | 0) > 0) A.autoRl = 0.22; };
+A.spent = function (id) { if (WEAPONS[id] && WEAPONS[id].noMag) { A.lastNoMag = G.t; return; } A.mag[id] = Math.max(0, magOf(id) - 1); if (A.mag[id] === 0 && (P().ammo[id] | 0) > 0) A.autoRl = 0.22; };
 A.reload = function (id) {
-  const p = P(); id = id || p.cur; const wd = WEAPONS[id]; if (!wd || wd.melee || A.rl || p.veh) return false;
+  const p = P(); id = id || p.cur; const wd = WEAPONS[id]; if (!wd || wd.melee || wd.noMag || A.rl || p.veh) return false;
   const tot = p.ammo[id] | 0, m = magOf(id); if (tot <= m || m >= cap(id)) return false;
   A.rl = { id, t: 0, dur: wd.rl || 1.5, s: 0 }; return true;
 };
@@ -73,7 +73,7 @@ for (const id in FPV.extra) {
     info.anim = function (dt, kick, rk) {
       if (a0) a0(dt, kick, rk);
       const u = A.rl && A.rl.id === id ? A.rl.t / A.rl.dur : -1;
-      if (m && id === 'rpg') { const loaded = (A.mag.rpg === undefined ? (P().ammo.rpg | 0) > 0 : A.mag.rpg > 0) && u < 0; const k2 = u >= 0.35 ? U.clamp((u - 0.35) / 0.5, 0, 1) : 0; m.visible = loaded || k2 > 0; m.position.set(m0.x, m0.y - (1 - k2) * (u >= 0 ? 0.08 : 0), m0.z - (u >= 0 ? (1 - k2) * 0.35 : 0)); }
+      if (m && id === 'rpg') { const loaded = (WEAPONS.rpg.noMag ? (P().ammo.rpg | 0) > 0 && !(G.t - (A.lastNoMag || -9) < 0.06) : A.mag.rpg === undefined ? (P().ammo.rpg | 0) > 0 : A.mag.rpg > 0) && u < 0; const k2 = u >= 0.35 ? U.clamp((u - 0.35) / 0.5, 0, 1) : 0; m.visible = loaded || k2 > 0; m.position.set(m0.x, m0.y - (1 - k2) * (u >= 0 ? 0.08 : 0), m0.z - (u >= 0 ? (1 - k2) * 0.35 : 0)); }
       else if (m) { const off = u < 0 ? 0 : u < 0.2 ? u / 0.2 : u < 0.55 ? 1 : u < 0.75 ? 1 - (u - 0.55) / 0.2 : 0; m.position.y = m0.y - off * 0.22; m.visible = off < 0.97; }
     };
     return info;
@@ -111,6 +111,7 @@ A.keys = function () {
 A.hud = function () {
   const p = P(), wd = WEAPONS[p.cur]; if (wd.melee) return wd.name;
   const tot = p.ammo[p.cur] | 0, m = Math.min(magOf(p.cur), tot);
+  if (wd.noMag) return wd.name + '　連發 ' + (G.infAmmo ? '∞' : tot);
   return wd.name + '　' + (A.rl ? '換彈匣…' : m + ' / ' + (G.infAmmo ? '∞' : tot - m)); /* 子彈無限：備用顯示 ∞ */
 };
 
@@ -145,7 +146,7 @@ A.showSel = function () {
     const ws = WORDER.filter(w => WEAPONS[w].cat === c), own = ws.filter(w => p.weapons[w]), on = WEAPONS[p.cur].cat === c;
     h += '<div class="c' + (on ? ' on' : '') + '"><b>' + c + ' ' + WCAT[c] + '</b>' + (own.length ? own.map(w => '<i class="' + (w === p.cur ? 'on' : '') + '">' + WEAPONS[w].name + '</i>').join('') : '<i>—</i>') + '</div>';
   }
-  const wd = WEAPONS[p.cur]; h += '<div class="am">' + (wd.melee ? wd.name : wd.name + '　' + wd.ammo + '　' + Math.min(magOf(p.cur), p.ammo[p.cur] | 0) + ' / ' + (G.infAmmo ? '∞' : p.ammo[p.cur] | 0)) + '　（9：換回上一把）</div>';
+  const wd = WEAPONS[p.cur]; h += '<div class="am">' + (wd.melee ? wd.name : wd.noMag ? wd.name + '　' + wd.ammo + '　連發 ' + (G.infAmmo ? '∞' : p.ammo[p.cur] | 0) : wd.name + '　' + wd.ammo + '　' + Math.min(magOf(p.cur), p.ammo[p.cur] | 0) + ' / ' + (G.infAmmo ? '∞' : p.ammo[p.cur] | 0)) + '　（9：換回上一把）</div>';
   selEl.innerHTML = h; selEl.style.opacity = 1; selT = 2.2;
 };
 A.pick = function () { // 手機：點「武器」打開選單，直接點要拿哪一把
@@ -210,7 +211,8 @@ MD.weaponGeo = function (id) { // 新槍掉在地上：用真的模型（橫躺�
 
 /* ================= 特效：火球、煙、衝擊波、碎片、焦痕（實作在 vfx.js：GPU 粒子、貼花、分層爆炸） ================= */
 const puff = (kind, o) => G.vfx ? G.vfx.puff(kind, o) : null;
-function fxBoom(x, y, z, R, o) { if (G.vfx) G.vfx.boom(x, y, z, R, o); A.booms++; }
+const BT = [];
+function fxBoom(x, y, z, R, o) { /* 連發時短時間很多爆炸：後面的粒子減量（畫面不會卡） */ while (BT.length && G.t - BT[0] > 0.6) BT.shift(); BT.push(G.t); if (BT.length > 3) o = Object.assign({}, o, { lite: true }); if (G.vfx) G.vfx.boom(x, y, z, R, o); A.booms++; }
 A.fxBoom = fxBoom; A.puff = puff; A.toss = toss;
 A.impact = function (x, y, z, wd) { if ((wd.dmg || 0) * (wd.pellets || 1) < 25) return; puff('dust', { x, y, z, vx: U.rand(-0.4, 0.4), vy: U.rand(0.4, 1.2), vz: U.rand(-0.4, 0.4), life: U.rand(0.35, 0.7), s0: 0.25, s1: wd.dmg > 80 ? 1.6 : 0.9, a0: 0.55, a1: 0, c0: 0xb0a690, c1: 0xc8c0b0, drag: 2 }); };
 
@@ -277,7 +279,12 @@ function projGeo() {
   PG = { olive, green, steel, brass, dark, glowT };
   return PG;
 }
-function makeProj(kind) {
+const PTPL = {};
+function makeProj(kind) { /* 同一種彈體共用一份模型（clone 共用幾何、材質），連發時不會一直建新的幾何 */
+  let t = PTPL[kind]; if (!t) { t = PTPL[kind] = buildProj(kind); t.userData.gi = t.userData.glow ? t.children.indexOf(t.userData.glow) : -1; delete t.userData.glow; }
+  const g = t.clone(); g.userData.shared = true; g.userData.glow = t.userData.gi >= 0 ? g.children[t.userData.gi] : null; return g;
+}
+function buildProj(kind) {
   const R = projGeo(), g = new THREE.Group(), M = (geo, m, z) => { const o = new THREE.Mesh(geo, m); o.position.z = z || 0; g.add(o); return o; };
   const cyl = (r0, r1, L, m, z, sg) => { const o = M(new THREE.CylinderGeometry(r1, r0, L, sg || 14), m, z); o.rotation.x = -Math.PI / 2; return o; }; // 沿 -z（往前）
   let glow = null;
@@ -310,7 +317,7 @@ A.launch = function (id, mx, my, mz, dx, dy, dz, cp, owner, o) {
   G.scene.add(pj.mesh); orient(pj); A.pj.push(pj);
   if (kind === 'rocket') { // 後方噴焰、煙
     const bx = mx - ux * 1.1, by = my - uy * 1.1, bz = mz - uz * 1.1;
-    for (let i = 0; i < 6; i++) puff('smoke', { x: bx, y: by, z: bz, vx: -ux * U.rand(5, 12) + U.rand(-1.5, 1.5), vy: -uy * 6 + U.rand(0, 1.5), vz: -uz * U.rand(5, 12) + U.rand(-1.5, 1.5), drag: 2.4, life: U.rand(1.2, 2.2), s0: 0.5, s1: U.rand(2, 3.2), a0: 0.55, a1: 0, c0: 0xcfc8bc, c1: 0xe0dcd4 });
+    const rapid = G.t - (A.lastLaunch || -9) < 0.4; A.lastLaunch = G.t; for (let i = 0; i < (rapid ? 3 : 6); i++) puff('smoke', { x: bx, y: by, z: bz, vx: -ux * U.rand(5, 12) + U.rand(-1.5, 1.5), vy: -uy * 6 + U.rand(0, 1.5), vz: -uz * U.rand(5, 12) + U.rand(-1.5, 1.5), drag: 2.4, life: U.rand(1.2, 2.2), s0: 0.5, s1: U.rand(2, 3.2), a0: 0.55, a1: 0, c0: 0xcfc8bc, c1: 0xe0dcd4 });
     puff('fire', { x: bx, y: by, z: bz, vx: -ux * 6, vy: -uy * 6, vz: -uz * 6, drag: 6, life: 0.18, s0: 0.8, s1: 2.2, a0: 1, a1: 0, c0: 0xffffff, c1: 0xff7020 });
   }
   return pj;
@@ -328,14 +335,14 @@ function tickProj(dt) {
     if (pj.owner !== 'player') { const p = P(); if (!p.dead) { const ex = p.x - pj.x, ez = p.z - pj.z, ey = p.y + 1 - pj.y, t = ex * ddx + ey * ddy + ez * ddz; if (t > 0 && t < sl && Math.hypot(ex - ddx * t, ey - ddy * t, ez - ddz * t) < 0.6) ht = Math.min(ht, t); } }
     if (ht < Infinity && pj.t > 0.015) { const t = Math.max(0, ht - 0.25); detonate(pj, pj.x + ddx * t, pj.y + ddy * t, pj.z + ddz * t); A.pj.splice(i, 1); continue; }
     pj.x = nx; pj.y = ny; pj.z = nz; pj.t += dt; orient(pj);
-    if (pj.kind === 'rocket') { pj.mesh.rotateZ(pj.t * 14); pj.tr -= dt; if (pj.tr <= 0) { pj.tr = 0.022; puff('smoke', { x: pj.x - ddx * 0.45, y: pj.y - ddy * 0.45, z: pj.z - ddz * 0.45, vx: U.rand(-0.3, 0.3), vy: U.rand(0.1, 0.5), vz: U.rand(-0.3, 0.3), drag: 1.5, life: U.rand(1.6, 2.6), s0: 0.35, s1: U.rand(1.6, 2.4), a0: 0.6, a1: 0, c0: 0xd8d2c8, c1: 0xeeebe6, fadeIn: 0.05 }); }
+    if (pj.kind === 'rocket') { pj.mesh.rotateZ(pj.t * 14); pj.tr -= dt; if (pj.tr <= 0) { pj.tr = 0.022 * Math.max(1, A.pj.length / 6); /* 連發時天上很多顆：尾煙跟著變稀 */ puff('smoke', { x: pj.x - ddx * 0.45, y: pj.y - ddy * 0.45, z: pj.z - ddz * 0.45, vx: U.rand(-0.3, 0.3), vy: U.rand(0.1, 0.5), vz: U.rand(-0.3, 0.3), drag: 1.5, life: U.rand(1.6, 2.6), s0: 0.35, s1: U.rand(1.6, 2.4), a0: 0.6, a1: 0, c0: 0xd8d2c8, c1: 0xeeebe6, fadeIn: 0.05 }); }
       if (pj.mesh.userData.glow) pj.mesh.userData.glow.scale.setScalar(0.55 + Math.random() * 0.35); }
     else if (pj.kind === 'grenade') { pj.mesh.rotateZ(pj.t * 30); pj.tr -= dt; if (pj.tr <= 0) { pj.tr = 0.05; puff('smoke', { x: pj.x, y: pj.y, z: pj.z, life: 0.6, s0: 0.12, s1: 0.5, a0: 0.35, a1: 0, c0: 0xcfcac2, c1: 0xdedad4, drag: 1 }); } }
     if (pj.t > pj.life) { detonate(pj, pj.x, pj.y, pj.z); A.pj.splice(i, 1); }
   }
 }
 function detonate(pj, x, y, z) {
-  G.scene.remove(pj.mesh); pj.mesh.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+  G.scene.remove(pj.mesh); if (!pj.mesh.userData.shared) pj.mesh.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
   A.lastBoom = { x, y, z, kind: pj.kind, t: G.t, res: A.blast(x, y, z, pj.R, pj.D, pj.owner, { kind: pj.kind }) };
 }
 

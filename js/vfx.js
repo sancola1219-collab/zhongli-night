@@ -257,7 +257,7 @@ function stepBlood(dt) {
 /* x y z 中心、R 威力半徑；o.kind：rocket／grenade／shell／car／tanker／big／scooter（車子的爆炸由 FX.explosion 自動判斷） */
 function boom(x, y, z, R, o) {
   if (!init()) return; o = o || {}; VF.stats.boom++;
-  const s = R / 7, gy = W.groundY(x, z), low = y - gy < 3.5, Lod = lod(x, z), N = k => Math.max(1, Math.round(k * Lod)), big = s > 1.4;
+  const s = R / 7, gy = W.groundY(x, z), low = y - gy < 3.5, Lod = lod(x, z) * (o.lite ? 0.45 : 1), N = k => Math.max(1, Math.round(k * Lod)), big = s > 1.4;
   VF.lastBoom = { x, y, z, R, big, low, kind: o.kind || null, t: G.t }; VF.boomLog.push(VF.lastBoom); if (VF.boomLog.length > 16) VF.boomLog.shift();
   // 1. 閃光：一瞬間的白光，附近被照亮
   puff('flare', { x, y: y + 0.4 * s, z, life: 0.16, s0: 4 * s, s1: 18 * s, a0: 1, a1: 0, drag: 0, c0: 0xffffff, c1: 0xffd9a0, must: true });

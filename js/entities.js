@@ -384,14 +384,15 @@ function npcShoot(n, d) {
   n.cd = ng ? U.rand(ng.cd[0], ng.cd[1]) : w === 'smg' ? U.rand(0.12, 0.3) : w === 'shotgun' ? U.rand(1.1, 1.8) : U.rand(0.7, 1.4);
   if (ng && ng.burst) { n.bn = (n.bn || 0) + 1; if (n.bn >= ng.burst + (n.h.seed > 3 ? 1 : 0)) { n.bn = 0; n.cd = U.rand(ng.pause[0], ng.pause[1]); } } // 點放：一串之後停一下
   else if (ng && ng.dbl) { if (!n.dbl && Math.random() < ng.dbl) { n.dbl = true; n.cd = 0.17; } else n.dbl = false; } // 手槍偶爾連開兩槍
+  const ck = n.type === 'cop' && E.COPK; if (ck) n.cd *= ck.rof; /* 警察火力弱化（equip.js 的 E.COPK）：射得慢一點、準度低一點、傷害小一點 */
   Sfx.shot((WEAPONS[w] && WEAPONS[w].snd) || w, Sfx.vol(n.x, n.z));
   const ps = p.veh ? Math.abs(p.veh.speed) : p.speed;
-  const chance = U.clamp(0.72 - d / 55 * (ng && ng.acc ? 1 - ng.acc * 2 : 1) - (ps > 5 ? 0.2 : 0) - (p.veh ? 0.1 : 0), 0.08, 0.7);
+  const chance = U.clamp(0.72 - d / 55 * (ng && ng.acc ? 1 - ng.acc * 2 : 1) - (ps > 5 ? 0.2 : 0) - (p.veh ? 0.1 : 0), 0.08, 0.7) * (ck ? ck.acc : 1);
   const mx = n.x + Math.sin(n.yaw) * 0.5, mz = n.z + Math.cos(n.yaw) * 0.5, my = n.y + 1.35;
   FX.part(mx, my, mz, 'spark', 2, 1.5);
   if (Math.random() < chance) {
     FX.tracer(mx, my, mz, p.x, p.y + 1.1, p.z);
-    const dmg = ng ? (ng.near && d < ng.near ? ng.dmgN : ng.dmg) : w === 'smg' ? 6 : w === 'shotgun' ? (d < 12 ? 20 : 8) : 9;
+    const dmg = (ng ? (ng.near && d < ng.near ? ng.dmgN : ng.dmg) : w === 'smg' ? 6 : w === 'shotgun' ? (d < 12 ? 20 : 8) : 9) * (ck ? ck.dmg : 1);
     if (p.veh) E.damageVeh(p.veh, dmg * 0.6, false);
     G.hurtPlayer(dmg, n);
   } else FX.tracer(mx, my, mz, p.x + U.rand(-1.6, 1.6), p.y + U.rand(0.2, 2.4), p.z + U.rand(-1.6, 1.6));
@@ -506,7 +507,7 @@ function updateNPC(n, dt) {
     case 'fight': {
       const isCop = n.type === 'cop';
       if (p.dead || (isCop && p.wanted === 0)) { n.state = 'return'; n.rt = null; n.aggr = false; break; }
-      const rg = (n.weapon && E.NPCGUN && E.NPCGUN[n.weapon] && E.NPCGUN[n.weapon].rng) || 34; // 開火距離：步槍、狙擊槍比較遠（police.js）
+      const rg = ((n.weapon && E.NPCGUN && E.NPCGUN[n.weapon] && E.NPCGUN[n.weapon].rng) || 34) * (isCop && E.COPK ? E.COPK.rng : 1); // 開火距離：步槍、狙擊槍比較遠（police.js）
       n.losT -= dt; if (n.losT <= 0) { n.losT = 0.3; n.sees = dP < Math.max(60, rg + 10) && !W.segHit(n.x, n.z, p.x, p.z); }
       let tx = p.x, tz = p.z, dT = dP;
       if (isCop && !n.sees) { // 沒看到人：往最後目擊地點搜索
@@ -1648,7 +1649,7 @@ E.updatePolice = function (dt) {
       if (p.evadeT > E.evadeNeed()) { E.clearWanted(); UI.sub('你甩掉警察了。', 3); }
     }
     E.polT -= dt;
-    if (E.polT <= 0 && cars < [0, 1, 2, 2, 3, 4][p.wanted] && cops < 2 + p.wanted * 2) { E.polT = p.wanted >= 3 ? 7 : 11; if (spawnPoliceCar()) E.dispatched = true; }
+    if (E.polT <= 0 && cars < [0, 1, 1, 2, 2, 3][p.wanted] && cops < [0, 2, 3, 5, 6, 8][p.wanted]) /* 警車、警察人數比以前少（一兩顆星有逃跑的空間） */ { E.polT = p.wanted >= 3 ? 7 : 11; if (spawnPoliceCar()) E.dispatched = true; }
     if (cops > 0) E.dispatched = true;
   } else p.seen = false;
   Sfx.siren(p.wanted > 0 && sirenD < 120, 1 / (1 + sirenD / 45));

@@ -577,7 +577,7 @@ function updateFoot(dt, busy) {
       for (const n of G.npcs) { const ex = n.x - P.x, ez = n.z - P.z, d = Math.hypot(ex, ez); if (d < 12 && d > 0.1 && (ex * fx + ez * fz) / d > 0.92) E.intimidate(n); }
     }
   }
-  if (!busy && P.atkCd <= 0 && ((wd.auto ? Input.mb[0] : Input.mpressed[0]) || Input.hit('KeyJ') || (wd.auto && K('KeyJ')))) attack();
+  if (!busy && P.atkCd <= 0 && ((wd.auto ? Input.mb[0] || Input.mpressed[0] : Input.mpressed[0]) || Input.hit('KeyJ') || (wd.auto && K('KeyJ')))) attack();
 
   let prompt = '';
   if (!busy) {
@@ -609,11 +609,12 @@ function updateDriving(dt, busy) {
   if (!busy) {
     for (const s of W.shops) if (s.veh && U.dist(s.x, s.z, v.x, v.z) < s.r) {
       prompt = '[E] ' + s.name + '　　[F] 下車';
-      if (Input.hit('KeyE')) { if (Math.abs(v.speed) < 4) openShop(s); else UI.sub('先把車停好。', 1.5); }
+      if (Input.hit('KeyE')) { if (Math.abs(v.speed) < 4 && !v.spec.heli) openShop(s); else UI.sub('先把車停好。', 1.5); }
     }
     if (Input.hit('KeyF')) { G.exitVehicle(false); UI.prompt(''); return; }
   }
   if (v.spec.turret && G.tank) prompt = G.tank.drive(v, dt, busy, prompt); // 戰車：砲塔跟著鏡頭轉、左鍵開砲（tank.js）
+  if (v.spec.heli && G.heli) prompt = G.heli.drive(v, dt, busy, prompt); // 直升機：飛彈、導彈鎖定（heli.js）
   UI.prompt(G.busy ? '' : prompt);
   Sfx.engine(true, Math.abs(v.speed) / v.spec.max, v.type === 'scooter');
   if (v.fuel <= 0 && !v.noFuelMsg) { v.noFuelMsg = true; UI.sub('沒油了！去加油站，或換一台車。', 3); }
@@ -748,7 +749,7 @@ function updateCamera(dt) {
   const v = P.veh; let td, tx = P.x, ty, tz = P.z;
   if (v) {
     td = (v.spec.cam ? v.spec.cam + (v.trl ? 6 : 0) : v.type === 'scooter' ? 6.5 : 9) * U.clamp(cam.want / 5, 0.55, 1.6); ty = P.y + (v.spec.camY || 1.7); /* 滾輪也能拉近拉遠（照比例，不會鑽進車裡） */ // 大車：鏡頭拉遠拉高（聯結車要看得到拖車）
-    if (cam.idle > 1.2 && Math.abs(v.speed) > 2 && !v.spec.turret) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); } // 戰車：鏡頭不自動轉回車頭（砲塔跟著鏡頭）
+    if (cam.idle > 1.2 && Math.abs(v.speed) > 2 && !v.spec.turret && !v.spec.heli) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); } // 戰車：鏡頭不自動轉回車頭（砲塔跟著鏡頭）
   } else {
     const gun = !WEAPONS[P.cur].melee, base = cam.want * (P.room ? 0.54 : 1); td = Math.max(CAM_MIN, gun && Input.mb[2] ? Math.min(3, base) : base); /* 玩家調的距離（室內照比例拉近、舉槍瞄準最遠 3 公尺） */
     const near = U.clamp((2.4 - cam.dist) / (2.4 - CAM_MIN), 0, 1), sh = gun ? 0.55 : 0.4 * near * near * (3 - 2 * near); /* 拉很近時鏡頭移到右肩後面，人不會擋住正前方 */
