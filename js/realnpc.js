@@ -72,9 +72,10 @@ const DEF = RN.DEF = {
     // 身體：襯衫、牛仔褲的 Female_Adult_01，襯衫染白；臉：女性 Female_Adult_03 照照片的特徵點變形、照片按三角形貼上去（陰影那半邊用另一半對稱補）；
     // 頭髮：Female_Adult_03 原本的頭髮網格染黑；草莓髮夾、細金項鍊
     rb: { body: 'Female_Adult_01', face: 'Female_Adult_03', cut: 'Female_Adult_03', hair: 0x141110, skin: 0xe8b4a5, shirt: 0xf1efea, pants: null },
-    tex: 'assets/realnpc/wangfang_face.jpg', face: 'wangfang', rbHair: true, glow: 1, lid: [0.22, 0.05], shape: { alae: 0.22, lips: 0.12 },
-    hairLong: { bottom: -34, front: -26, x0f: 0, vol: 0.4, margin: 1.2, frontZ: 9.5, frontW: 1.8, gamma: 2, dup: [[-0.8, 1.1], [0.7, -0.8]] }, // 長髮略蓬，垂到胸前
-    clip: { dir: [0.75, -0.4, -0.52], along: [0.45, -0.85, 0.1], gap: -0.3, sink: 0.3, size: 1.15 },
+    tex: 'assets/realnpc/wangfang_face.jpg', face: 'wangfang', rbHair: true, glow: 1, lid: [0.13, 0.04], tilt: -0.16, renorm: { smooth: 30 }, // renorm：臉變形以後重算法線（打光跟著飽滿的臉頰，抹平 30 次不會照出折線）
+    shape: { vmap: [0.15, 0.68, 0.78, 0.12], eyeIn: 0.14, tilt: -0.25, zmap: [0.35, 0.55, 0.75, 1.35, 1.35], zA0: [5.4, 3.0, 2.5, 1.9, 0.5], zSmooth: 8, apple: 0.08, appleW: 0.2, pout: 0.15, alae: 0.8, lips: 0.19 }, // 照片 MediaPipe 點量出來：眼到鼻底、人中縮短；臉頰平順、下顎和下巴往兩邊加寬（柔和的鵝蛋臉，蘋果肌只鼓一點點，臉頰不會腫成兩塊；加寬的位移抹平 8 次，不會擠出折線）；外眼角往上抬（tilt 負的＝眼尾上揚，不下垂）、內眼角往外；上眼皮少蓋一點（lid），眼神清楚；嘴唇嘟、加厚；鼻翼收窄
+    hairLong: { bottom: -34, front: -26, x0f: 0, vol: 0.55, margin: 1.2, frontZ: 9.5, frontW: 1.8, sideMax: 7, sideMaxB: 10, sideK: 0.2, gamma: 2, dup: [[-0.8, 1.1], [0.7, -0.8]], bangs: { alpha: 0.72, off: -0.8, part: 0.4, width: 7.4, drop: 4.5, lift: 0.2, cap: 0.9, clear: 0.5, iter: 16, env: 0.2 } }, // 長髮蓬一點，垂到胸前（肩膀那段往內收，不會翹成翅膀）；原本側分蓋半邊額頭的那片改成中分偏一側（分線偏右邊 0.8 公分），左右各幾綹細髮垂到臉旁（半透明、邊緣柔和），髮根貼著頭皮，頭頂、分線那段不超出主要頭髮外面 0.2 公分（不會有一撮翹起來）
+    clip: { dir: [0.62, 0.05, -0.78], along: [-0.6, 0.75, 0.1], gap: -0.3, sink: 0.3, barUp: 0.06, barLen: 3.4, size: 1.15 }, // 草莓在上、藍白格子夾子往臉的方向斜斜露出來（照片那樣）
     look: { female: true, top: 'tee', shirt: 0xf1efea, pants: 0x3b4f6e, bottom: 'pants', hair: 0x16110f, hairStyle: 'long', skin: 0xe6bfa8, build: 0.92, scale: 0.98, face: 2, shoes: 'sneaker', shoe: 0xe8e8e8 },
     lines: ['嗯？你找我喔？', '這個草莓髮夾是在夜市買的，很可愛吧。', '我在等朋友啦，他們每次都說快到了，其實才剛出門。', '下午這邊太陽好大，站一下就好熱。', '你有在玩手機遊戲嗎？我最近一直抽卡，錢包好痛。'],
     hi: '嗨～你好。',
@@ -159,21 +160,67 @@ function headEach(av, fn) { // 每個跟著頭的頂點：fn(頭骨頭座標, �
   for (let i = 0; i < P.length / 3; i++) { let wf = 0; for (let k = 0; k < 4; k++) if (hs.has(si[i * 4 + k])) wf += sw[i * 4 + k]; if (wf < 0.02) continue; v.fromArray(P, i * 3).applyMatrix4(M); if (fn(v, wf, i) === false) continue; v.applyMatrix4(Mi); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z; }
   g.attributes.position.needsUpdate = true;
 }
-function morph(av, D) {
+/* 臉變形以後重算皮膚（臉那個材質）的法線：位置一樣的頂點（UV 接縫兩邊）合在一起算，接縫不會有一條邊；用「變形後的面法線 − 變形前的面法線」加到原本的法線上，沒動到的地方完全不變 → 打光跟著新的臉形（臉頰飽滿的地方有亮面、有陰影）。
+   算法線用的位移先在網格上抹平幾次（位置不動）：各種變形是分段直線內插，轉折的地方打光會照出一條直線，抹平以後光影是圓順的 */
+function renorm(av, P0, o) {
+  const sm = skinOf(av), g = sm.geometry, P1 = g.attributes.position.array, N = g.attributes.normal.array, UV = g.attributes.uv.array, nv = P1.length / 3, k0 = typeof o === 'number' ? o : (o.k || 1), it0 = typeof o === 'number' ? 0 : (o.smooth || 0);
+  const mat = new Int8Array(nv).fill(-1); for (const gr of g.groups) for (let i = gr.start; i < gr.start + gr.count; i++) mat[i] = gr.materialIndex;
+  const key = new Map(), id = new Int32Array(nv); for (let i = 0; i < nv; i++) { if (mat[i] !== 1) continue; const k = P0[i * 3].toFixed(4) + ',' + P0[i * 3 + 1].toFixed(4) + ',' + P0[i * 3 + 2].toFixed(4); let j = key.get(k); if (j === undefined) { j = key.size; key.set(k, j); } id[i] = j; }
+  const nk = key.size, DS = new Float64Array(nk * 3), cnt = new Float64Array(nk), nb = Array.from({ length: nk }, () => new Set()), P = new Float32Array(P1);
+  for (let i = 0; i < nv; i++) { if (mat[i] !== 1 || isEye(UV, i)) continue; const k = id[i]; cnt[k]++; for (let q = 0; q < 3; q++) DS[k * 3 + q] += P1[i * 3 + q] - P0[i * 3 + q]; }
+  for (let k = 0; k < nk; k++) if (cnt[k]) for (let q = 0; q < 3; q++) DS[k * 3 + q] /= cnt[k];
+  if (it0) { for (let t = 0; t < nv; t += 3) { if (mat[t] !== 1 || mat[t + 1] !== 1 || mat[t + 2] !== 1 || isEye(UV, t)) continue; for (let m = 0; m < 3; m++) { const p = id[t + m], q = id[t + (m + 1) % 3]; if (p !== q) { nb[p].add(q); nb[q].add(p); } } }
+    for (let it = 0; it < it0; it++) { const D2 = DS.slice(); for (let k = 0; k < nk; k++) { if (!cnt[k] || !nb[k].size) continue; let x = 0, y = 0, z = 0; for (const q of nb[k]) { x += DS[q * 3]; y += DS[q * 3 + 1]; z += DS[q * 3 + 2]; } const n = nb[k].size; D2[k * 3] = 0.5 * DS[k * 3] + 0.5 * x / n; D2[k * 3 + 1] = 0.5 * DS[k * 3 + 1] + 0.5 * y / n; D2[k * 3 + 2] = 0.5 * DS[k * 3 + 2] + 0.5 * z / n; } DS.set(D2); }
+    for (let i = 0; i < nv; i++) { if (mat[i] !== 1 || isEye(UV, i)) continue; const k = id[i]; for (let q = 0; q < 3; q++) P[i * 3 + q] = P0[i * 3 + q] + DS[k * 3 + q]; } }
+  const A = new Float64Array(nk * 3), B = new Float64Array(nk * 3), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const acc = (Q, R, t) => { a.fromArray(Q, t * 3); b.fromArray(Q, t * 3 + 3).sub(a); c.fromArray(Q, t * 3 + 6).sub(a); b.cross(c); for (let m = 0; m < 3; m++) { const k = id[t + m] * 3; R[k] += b.x; R[k + 1] += b.y; R[k + 2] += b.z; } };
+  for (let t = 0; t < nv; t += 3) { if (mat[t] !== 1 || mat[t + 1] !== 1 || mat[t + 2] !== 1 || isEye(UV, t) || isEye(UV, t + 1) || isEye(UV, t + 2)) continue; acc(P0, A, t); acc(P, B, t); }
+  for (let i = 0; i < nv; i++) { if (mat[i] !== 1 || isEye(UV, i)) continue; const k = id[i] * 3; a.set(A[k], A[k + 1], A[k + 2]); b.set(B[k], B[k + 1], B[k + 2]); if (a.lengthSq() < 1e-12 || b.lengthSq() < 1e-12) continue; b.normalize().sub(a.normalize()); if (b.lengthSq() < 1e-10) continue;
+    c.fromArray(N, i * 3).addScaledVector(b, k0).normalize().toArray(N, i * 3); }
+  g.attributes.normal.needsUpdate = true;
+}
+function morph(av, D) { const P0 = D.renorm ? skinOf(av).geometry.attributes.position.array.slice() : null; morph0(av, D); if (P0) renorm(av, P0, D.renorm); }
+function morph0(av, D) {
   if (D.face && FM[D.face]) {
     const c = []; for (const p of FM[D.face].p) { c.push(p); if (Math.abs(p[2]) > 0.15) c.push([p[0], p[1], -p[2], p[3], p[4], -p[5]]); }
     const k2 = 1 / (FM[D.face].s * FM[D.face].s);
     headEach(av, (v, wf) => { let dx = 0, dy = 0, dz = 0; for (const p of c) { const e = Math.exp(-((v.x - p[0]) ** 2 + (v.y - p[1]) ** 2 + (v.z - p[2]) ** 2) * k2); dx += p[3] * e; dy += p[4] * e; dz += p[5] * e; } v.x += dx * wf; v.y += dy * wf; v.z += dz * wf; });
   }
+  if (D.shape && D.shape.vmap) { /* 臉的上下比例（照片 MediaPipe 點量出來的）：眼線不動，鼻底、上唇、下唇、下巴各往上（＋）移幾公分，中間線性內插，下巴以下到脖子漸漸歸零；眼球不動 */
+    const sm0 = skinOf(av), UV = sm0.geometry.attributes.uv.array, M0 = headM(sm0), vm = D.shape.vmap, sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const A = [[421, 288, 0], [512, 372, vm[0]], [514, 398, vm[1]], [513, 436, vm[2]], [513, 489, vm[3]]].map(([u, w, d]) => { const p = uvPos(sm0, M0, u, w); return p ? [p.x, d] : null; });
+    if (A.every(Boolean)) { const xe = A[0][0], xc = A[4][0], dAt = x => { if (x >= xe) return 0; for (let k = 0; k < 4; k++) { const [x0, d0] = A[k], [x1, d1] = A[k + 1]; if (x >= x1) return d1 + (d0 - d1) * (x - x1) / (x0 - x1); } return A[4][1] * (1 - sst(xc - 0.3, xc - 4.5, x)); };
+      headEach(av, (v, wf, i) => { if (v.x > 7 && isEye(UV, i)) return false; const az = Math.abs(v.z), fr = sst(-3.5, 1, v.y) * (1 - sst(6.8, 8.5, az)); v.x += dAt(v.x) * fr * wf; }); }
+  }
   if (D.shape) { /* 照片疊在正面近照上比出來的臉型差：chin＝下巴往上收（公分）、jaw＝下半臉兩側加寬（＋圓臉）或收窄（－瓜子臉）、lips＝嘴唇上下變厚、bridge＝鼻樑往前、tilt＝眼尾往下、alae＝鼻翼往內收、eye＝眼睛開口放大（倍數） */
     const S = D.shape, sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, sm0 = skinOf(av), UV = sm0.geometry.attributes.uv.array, M0 = headM(sm0);
-    const LC = S.lips ? uvPos(sm0, M0, 511, 414) : null, LCx = LC ? LC.x : 3.95, LCy = LC ? LC.y : 9.7, AL = S.alae ? uvPos(sm0, M0, 483, 392) : null, EC = S.eye ? uvPos(sm0, M0, 582, 291) : null; // 鼻翼外緣、眼睛中心（貼圖座標 → 頭骨頭座標，另一邊用 |z| 對稱）
+    const LC = S.lips || S.mouthW || S.pout ? uvPos(sm0, M0, 511, 414) : null, LCx = LC ? LC.x : 3.95, LCy = LC ? LC.y : 9.7, AL = S.alae ? uvPos(sm0, M0, 478, 366) : null, EC = S.eye ? uvPos(sm0, M0, 582, 291) : null, EO = S.eyeIn ? uvPos(sm0, M0, 603, 288) : null, EI = S.eyeIn ? uvPos(sm0, M0, 555, 290) : null; // 鼻翼外緣、眼睛中心（貼圖座標 → 頭骨頭座標，另一邊用 |z| 對稱）
+    /* zmap：臉的兩側往外（公分，每邊）：眼線、鼻底、嘴、下唇、下巴各一個值，中間內插；a0 以內（五官）不動，往外 2.5 公分漸漸到全額 → 臉頰、下顎變寬變圓，五官位置不變 */
+    const ZA = S.zmap ? [[421, 288], [512, 372], [514, 415], [513, 436], [513, 489]].map(([u, w]) => { const p = uvPos(sm0, M0, u, w); return p ? p.x : null; }) : null, ZOK = ZA && ZA.every(q => q !== null), A0 = S.zA0 || [4.6, 2.6, 2.4, 2.0, 0.8];
+    const zLerp = (vs, x, top, bot) => { if (x >= ZA[0]) return vs[0] * top(x); for (let k = 0; k < 4; k++) if (x >= ZA[k + 1]) return vs[k + 1] + (vs[k] - vs[k + 1]) * (x - ZA[k + 1]) / (ZA[k] - ZA[k + 1]); return vs[4] * bot(x); };
+    const XA = ZOK ? ZA[1] + 0.35 * (ZA[0] - ZA[1]) : 0;
+    if (ZOK) { /* 加寬、蘋果肌先算成位移，在網格上抹平幾次再加上去（位置一樣的頂點一起算，UV 接縫兩邊一樣）：衰減平順，臉頰不會擠出一條折線、45 度輪廓不會鼓出一塊 */
+      const P0 = sm0.geometry.attributes.position.array, nv = P0.length / 3, DY = new Float32Array(nv), DZ = new Float32Array(nv), on = new Uint8Array(nv), zr = S.zRamp || 2.5;
+      headEach(av, (v, wf, i) => { if (isEye(UV, i)) return false; const az = Math.abs(v.z), sg = Math.sign(v.z); let dy = 0, dz = 0;
+        const zs = zLerp(S.zmap, v.x, x => 1 - sst(ZA[0], ZA[0] + 3, x), x => 1 - sst(ZA[4] - 0.5, ZA[4] - 4.5, x)); if (zs) { const a0 = zLerp(A0, v.x, () => 1, () => 1); dz += sg * zs * sst(a0, a0 + zr, az) * sst(-6, -1, v.y) * wf; }
+        if (S.apple) dy += S.apple * Math.exp(-(((v.x - XA) / 1.5) ** 2) - ((az - 3.4) / 1.3) ** 2) * sst(-1, 2, v.y) * wf; /* 蘋果肌：眼睛下面、鼻子旁邊的臉頰往前鼓一點 */
+        if (S.appleW) dz += sg * S.appleW * Math.exp(-(((v.x - XA + 0.4) / 1.7) ** 2) - ((az - 4.4) / 1.5) ** 2) * sst(-2, 1.5, v.y) * wf; /* 臉頰肉往兩邊鼓（飽滿，不凹） */
+        DY[i] = dy; DZ[i] = dz; on[i] = 1; return false; });
+      const key = new Map(), id = new Int32Array(nv); for (let i = 0; i < nv; i++) { const k = P0[i * 3].toFixed(4) + ',' + P0[i * 3 + 1].toFixed(4) + ',' + P0[i * 3 + 2].toFixed(4); let j = key.get(k); if (j === undefined) { j = key.size; key.set(k, j); } id[i] = j; }
+      const nk = key.size, nb = Array.from({ length: nk }, () => new Set()), ky = new Float32Array(nk), kz = new Float32Array(nk), kc = new Float32Array(nk), ko = new Uint8Array(nk);
+      for (let t = 0; t < nv; t += 3) for (let a = 0; a < 3; a++) { const p = id[t + a], q = id[t + (a + 1) % 3]; if (p !== q) { nb[p].add(q); nb[q].add(p); } }
+      for (let i = 0; i < nv; i++) { const k = id[i]; ky[k] += DY[i]; kz[k] += DZ[i]; kc[k]++; if (on[i]) ko[k] = 1; } for (let k = 0; k < nk; k++) { ky[k] /= kc[k]; kz[k] /= kc[k]; }
+      for (let it = 0; it < (S.zSmooth || 0); it++) { const y2 = ky.slice(), z2 = kz.slice(); for (let k = 0; k < nk; k++) { if (!ko[k] || !nb[k].size) continue; let sy = 0, sz = 0; for (const q of nb[k]) { sy += ky[q]; sz += kz[q]; } y2[k] = 0.5 * ky[k] + 0.5 * sy / nb[k].size; z2[k] = 0.5 * kz[k] + 0.5 * sz / nb[k].size; } ky.set(y2); kz.set(z2); }
+      headEach(av, (v, wf, i) => { if (!on[i]) return false; v.y += ky[id[i]]; v.z += kz[id[i]]; }); }
     headEach(av, (v, wf, i) => { if (isEye(UV, i)) return false; const az = Math.abs(v.z), fr = sst(-3, 1.5, v.y);
       if (S.chin) v.x += S.chin * sst(5.2, 0.4, v.x) * sst(-4.5, -1, v.x) * fr * wf;
       if (S.jaw) v.z *= 1 + S.jaw * sst(-0.8, 2.2, v.x) * (1 - sst(4.5, 7.8, v.x)) * sst(1.2, 4.5, az) * sst(-5, 0, v.y) * wf;
       if (S.lips && az < 2.8 && v.y > LCy - 2.2 && v.x > LCx - 1.35 && v.x < LCx + 1.35) { const w = (1 - sst(1.6, 2.8, az)) * wf * (1 - sst(0.9, 1.35, Math.abs(v.x - LCx))), dm = v.x - LCx, sh = sst(0.05, 0.35, Math.abs(dm)); v.x = v.x + dm * S.lips * w * sh; v.y += S.lips * 0.5 * w * (1 - sst(0.5, 1.4, Math.abs(dm))); } // 嘴縫那一圈不動（不然嘴巴會被拉開）
       if (S.bridge && az < 1.6 && v.x > 7 && v.x < 11) v.y += S.bridge * (1 - sst(0.6, 1.6, az)) * sst(7, 8.2, v.x) * (1 - sst(9.8, 11, v.x)) * wf;
       if (S.tilt && v.y > 6 && v.x > 8.6 && v.x < 12 && az > 1.5 && az < 6) v.x -= S.tilt * Math.max(0, (az - 3.2) / 2.3) * (1 - sst(4.8, 6, az)) * sst(8.6, 9.6, v.x) * (1 - sst(11, 12, v.x)) * wf;
+      if (S.eyeIn && EO && EI && v.y > EI.y - 2.5) { const zo = Math.abs(EO.z), zi = Math.abs(EI.z), xe = (EO.x + EI.x) / 2, fx = Math.exp(-(((v.x - xe) / 1.3) ** 2)), k = az >= zi ? Math.max(0, 1 - (az - zi) / (zo - zi)) : sst(zi - 1.4, zi, az); v.z += Math.sign(v.z) * S.eyeIn * k * fx * wf; } /* 內眼角往外移（外眼角不動）：眼睛短一點、兩眼內角距離寬一點 */
+      if (S.mouthW && LC && az < 3.4 && Math.abs(v.x - LCx) < 1.6 && v.y > LCy - 3) v.z *= 1 + S.mouthW * (1 - sst(0.9, 1.6, Math.abs(v.x - LCx))) * sst(0.6, 1.8, az) * (1 - sst(2.6, 3.4, az)) * wf; /* 嘴角往兩邊 */
+      if (S.pout && LC && az < 2.6 && Math.abs(v.x - LCx) < 1.5 && v.y > LCy - 1.5) v.y += S.pout * (1 - sst(0.8, 1.5, Math.abs(v.x - LCx))) * (1 - sst(1.4, 2.6, az)) * wf; /* 嘴唇往前嘟 */
       if (S.alae && AL) { const w = Math.exp(-(((v.x - AL.x) / 0.9) ** 2) - ((az - Math.abs(AL.z)) / 0.75) ** 2 - ((v.y - AL.y) / 1.3) ** 2) * wf; v.z -= Math.sign(v.z) * Math.min(az, S.alae * w); }
       if (S.eye && EC && v.y > EC.y - 2) { const dx = v.x - EC.x, dz = az - Math.abs(EC.z), w = Math.exp(-((dx / 1.5) ** 2) - (dz / 2.1) ** 2) * wf; v.x = EC.x + dx * (1 + S.eye * w); v.z = Math.sign(v.z) * (Math.abs(EC.z) + dz * (1 + S.eye * w)); } });
   }
@@ -395,6 +442,7 @@ function hairLonger(av, sm, M, o) {
     if (!r) { const ax0 = F.axis(V.x), wf = compF(i), x0e = x0 + (x0f - x0) * wf; if (V.x >= x0e) { cache.set(key, r = { skip: 1 }); continue; } const tE = tgt + ((o.front !== undefined ? o.front : tgt) - tgt) * wf, bE = bot + (Math.min(cmin.get(fd(i)), x0f - 1) - bot) * wf, kk = Math.min(o.kMax || 12, (x0e - tE) / (x0e - bE)), tt = Math.max(0, (x0e - V.x) / Math.max(0.5, x0e - bE)), gm = 1 + ((o.gamma || 1) - 1) * wf, nx = x0e - (x0e - bE) * kk * Math.pow(tt, gm), /* 胸前那幾綹：上面髮根（密的那段）少拉一點、下面髮尾多拉，不會拉出一大片實心的黑 */ a0 = F.axis(Math.max(V.x, F.xTop - 200)), a1 = F.axis(nx), t = sst(x0, tgt, nx), dy = V.y - a0[0], dz = V.z - a0[1], f = 1 + vol * t;
       const p = new THREE.Vector3(nx, a1[0] + dy * f, a1[1] + dz * f);
       if (wf > 0.5 && o.frontZ) { const c0 = cs.get(fd(i)), zmean = c0 ? c0.z / c0.n - a1[1] : p.z - a1[1], rz = sst(x0f - 3, x0f - 13, nx); p.z += Math.sign(zmean || 1) * Math.max(0, o.frontZ - Math.abs(zmean)) * rz; } /* 胸前那幾綹往兩邊靠（直直垂在肩膀前面，不要斜斜橫過胸口） */
+      if (o.sideMax) { const dz = p.z - a1[1], lim = wf > 0.5 ? o.sideMax : (o.sideMaxB || 1e9), ex = Math.abs(dz) - lim; if (ex > 0) p.z -= Math.sign(dz) * ex * (1 - (o.sideK || 0.35)) * sst(x0f - 1, x0f - 7, nx); } /* 肩膀那一段不要往外翹成翅膀：離中心線超過 sideMax 的部分往內收 */
       if (o.collarM && wf <= 0.5) { const rc = sst(xC + 2, xC - 2, nx) * sst(xS - 6, xS, nx); m2 = m + o.collarM * rc; } else m2 = m;
       { /* 前面的髮（脖子兩側、靠前）垂到胸前，後面的貼著背：照身體這一層的截面（超橢圓）找前、後表面 */ const sl = F.slice(nx), q = 3.2, ez = Math.abs(p.z - sl[1]) / sl[3], front = wf > 0.5, mm = m2 + (o.cornerM || 1.2) * ez * ez;
         if (ez < 1) { const yf = sl[2] * Math.pow(1 - Math.pow(ez, q), 1 / q), ramp = sst(x0 - 3, x0 - 12, nx); if (front) p.y = Math.max(p.y, p.y * (1 - ramp) + (sl[0] + yf + mm) * ramp); else p.y = Math.min(p.y, p.y * (1 - ramp) + (sl[0] - yf - mm) * ramp); } } for (let it = 0; it < 10; it++) { const s = F.sd(p.x, p.y, p.z); if (s >= m2) break; F.grad(p, Gd); p.addScaledVector(Gd, m2 - s + 0.05); }
@@ -419,9 +467,14 @@ function hairBangs(av, sm, M, o) {
   const B = [...cs.values()].filter(c => c.n < 400 && c.y / c.n > 5 && c.x / c.n > 12 && c.x0 < (o.low || 11.5)).sort((a, b) => b.n - a.n)[0]; if (!B) return 0;
   const m3 = av.mats[3], mb = m3.clone(); mb.onBeforeCompile = m3.onBeforeCompile; mb.customProgramCacheKey = m3.customProgramCacheKey; mb.userData = Object.assign({}, m3.userData); mb.opacity = o.alpha || 0.6; const mi = av.mats.length; av.mats.push(mb);
   const Fd = bodyField(sm, M), part = o.part || 0.5, wid = o.width || 6.4, lift = o.lift || 1.6, drop = o.drop || 0.6, side = B.z1 + B.z0 < 0 ? -1 : 1; /* 原本偏哪一邊 */
+  const ENV = o.env ? (() => { /* env：主要頭髮（材質 3，不含要改的瀏海那幾片）每個方向往外最遠到哪；瀏海在頭頂、髮際線那段不准超出它 env 公分（頭頂、分線那邊不會有一撮翹出去） */
+    const bt = new Set(); for (const t of B.tris) bt.add(t); let sx = 0, sy = 0, sn = 0; for (let i = 0; i < n; i++) { if (mat[i] !== 1) continue; V.fromArray(P, i * 3).applyMatrix4(M); if (V.x > 2) { sx += V.x; sy += V.y; sn++; } }
+    const c0 = [sx / sn, sy / sn], NT = 24, NP = 48, R = new Float32Array(NT * NP), bin = (x, y, z) => { const dx = x - c0[0], dy = y - c0[1], r = Math.hypot(dx, dy, z) || 1e-3; return [Math.min(NT - 1, Math.floor(Math.acos(Math.max(-1, Math.min(1, dx / r))) / Math.PI * NT)) * NP + Math.floor((Math.atan2(z, dy) + Math.PI) / (2 * Math.PI) * NP) % NP, r, dx, dy]; };
+    let xm = -1e9; for (let i = 0; i < n; i++) { if (mat[i] !== 3 || bt.has(i - i % 3)) continue; V.fromArray(P, i * 3).applyMatrix4(M); const [k, r] = bin(V.x, V.y, V.z); R[k] = Math.max(R[k], r); xm = Math.max(xm, V.x); } return { c0, R, bin, xm }; })() : null;
   const map = (src, s, out) => { V.fromArray(P, src * 3).applyMatrix4(M); const d0 = Fd.sdHead(V.x, V.y, V.z), tz = side < 0 ? (V.z - B.z0) / (B.z1 - B.z0) : (B.z1 - V.z) / (B.z1 - B.z0), xr = (V.x - B.x0) / (B.x1 - B.x0); /* tz：0＝外側、1＝靠分線；xr：0＝髮尾、1＝髮根 */
-    const p = new THREE.Vector3(V.x + lift * tz * (1 - xr) - drop * (1 - tz) * (1 - xr), V.y, s * (part + (1 - tz) * wid));
-    for (let it = 0; it < 6; it++) { const sd = Fd.sdHead(p.x, p.y, p.z), want = Math.max(o.clear || 0.8, d0); if (Math.abs(sd - want) < 0.05) break; Fd.grad(p, Gd); p.addScaledVector(Gd, want - sd); }
+    const p = new THREE.Vector3(V.x + lift * tz * (1 - xr) - drop * (1 - tz) * (1 - xr), V.y, (o.off || 0) * tz + s * (part + (1 - tz) * wid)); /* off：分線偏一邊（中分偏一側）；髮尾那端左右還是對稱 */
+    for (let it = 0; it < (o.iter || 6); it++) { const sd = Fd.sdHead(p.x, p.y, p.z), want = Math.min(Math.max(o.clear || 0.8, d0), o.cap || 99); /* cap：離頭皮最多幾公分（不要有幾根翹在頭頂外面） */ if (Math.abs(sd - want) < 0.05) break; Fd.grad(p, Gd); p.addScaledVector(Gd, want - sd); }
+    if (ENV && p.x > (o.envX || 15)) { const [k, r, dx, dy] = ENV.bin(p.x, p.y, p.z), lim = ENV.R[k] ? ENV.R[k] + o.env : 0; if (lim && r > lim) { const f = lim / r; p.x = ENV.c0[0] + dx * f; p.y = ENV.c0[1] + dy * f; p.z *= f; } if (p.x > ENV.xm - 0.3) p.x = ENV.xm - 0.3; }
     p.applyMatrix4(Mi).toArray(out, 0); };
   const src = []; for (const t of B.tris) src.push(t, t + 1, t + 2); const add = src.length * 2, names = Object.keys(g.attributes), tmp = [0, 0, 0];
   for (const nm of names) { const a = g.attributes[nm], isz = a.itemSize, arr = new a.array.constructor((n + add) * isz); arr.set(a.array.subarray(0, n * isz));
@@ -565,13 +618,13 @@ function strawberryClip(lh, o) {
   const n = F.grad(P, new THREE.Vector3()), tb = new THREE.Vector3(...o.along); tb.addScaledVector(n, -tb.dot(n)).normalize(); const bn = new THREE.Vector3().crossVectors(n, tb).normalize();
   const g = new THREE.Group(), cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
   const gingham = cv(64, 16, (x, w, h) => { x.fillStyle = '#f4f6fa'; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(52,96,190,0.55)'; for (let i = 0; i < w; i += 8) x.fillRect(i, 0, 4, h); for (let j = 0; j < h; j += 8) x.fillRect(0, j, w, 4); });
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.32, 1.2), new THREE.MeshStandardMaterial({ map: gingham, roughness: 0.55 })), R = new THREE.Matrix4().makeBasis(tb, n, bn);
-  bar.quaternion.setFromRotationMatrix(R); bar.position.copy(P).addScaledVector(n, 0.12); g.add(bar);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(o.barLen || 4.4, 0.32, 1.2), new THREE.MeshStandardMaterial({ map: gingham, roughness: 0.55 })), R = new THREE.Matrix4().makeBasis(tb, n, bn);
+  bar.quaternion.setFromRotationMatrix(R); bar.position.copy(P).addScaledVector(n, 0.12 + (o.barUp || 0)); g.add(bar); /* barUp：草莓壓進頭髮時，格子夾子本身還是露在頭髮上面 */
   const berryT = cv(128, 128, (x, w, h) => { const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#9e0d14'); gr.addColorStop(0.45, '#d8212b'); gr.addColorStop(1, '#e8414a'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
     for (let j = 10; j < h - 6; j += 13) for (let i = ((j / 13) % 2) * 8; i < w; i += 16) { x.fillStyle = '#f2d56a'; x.beginPath(); x.ellipse(i, j, 1.6, 2.6, 0, 0, TAU2); x.fill(); x.fillStyle = 'rgba(90,0,0,0.35)'; x.beginPath(); x.ellipse(i, j + 2.5, 2.4, 1.2, 0, 0, TAU2); x.fill(); } }); // 一顆顆黃色小籽，下面一點小凹影
   const prof = [[0.02, -1.25], [0.35, -1.05], [0.66, -0.62], [0.86, -0.1], [0.92, 0.3], [0.8, 0.62], [0.48, 0.82], [0.02, 0.86]].map(p => new THREE.Vector2(p[0], p[1]));
   const berry = new THREE.Mesh(new THREE.LatheGeometry(prof, 20), new THREE.MeshStandardMaterial({ map: berryT, roughness: 0.32 })), up = tb.clone().negate().addScaledVector(n, 0.35).normalize(); // 草莓尖朝外
-  berry.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), up); berry.scale.setScalar(o.size || 1.15); berry.position.copy(P).addScaledVector(tb, -2.75).addScaledVector(n, 0.55); g.add(berry);
+  berry.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), up); berry.scale.setScalar(o.size || 1.15); berry.position.copy(P).addScaledVector(tb, -(o.barLen || 4.4) / 2 - 0.55).addScaledVector(n, 0.55); g.add(berry);
   if (lh.hit) { const d2 = berry.position.clone().sub(F.c).normalize(), t2 = lh.hit(F.c, d2); if (t2) berry.position.copy(F.c).addScaledVector(d2, t2 + (o.sink !== undefined ? o.sink : 0.75) * (o.size || 1.15)); } // 頭往下往前是彎的：草莓貼回頭髮表面，不要懸空
   const leafM = new THREE.MeshStandardMaterial({ color: 0x2f7a2c, roughness: 0.6 }), top = berry.position.clone().addScaledVector(up, -0.9 * (o.size || 1.15));
   for (let i = 0; i < 5; i++) { const a = i / 5 * TAU2, lf = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 5), leafM), dirL = new THREE.Vector3().addScaledVector(n, Math.cos(a)).addScaledVector(bn, Math.sin(a)).addScaledVector(up, 0.35).normalize();
@@ -608,7 +661,7 @@ function fatten(av, D) {
   }
   g.attributes.position.needsUpdate = true; g.computeBoundingSphere();
 }
-function loadTex(url) { return new Promise(res => { new THREE.TextureLoader().load(url + '?v=6', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; res(t); }, undefined, () => res(null)); }); }
+function loadTex(url) { return new Promise(res => { new THREE.TextureLoader().load(url + '?v=9', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; res(t); }, undefined, () => res(null)); }); }
 /* 身體貼圖修一修：原本模型的衣服印花、手臂刺青、腿上的深色斑塊照片裡沒有，拿掉。座標是 800×800 的比例。
    copy：把 (sx,sy) 那一塊（fx/fy 左右、上下翻）羽化蓋到 (x,y,w,h)；even：皮膚上比平均暗很多的地方補成平均膚色；cloth：整塊布照明暗重新上色；cap：太亮的邊染成布的顏色 */
 function fixBody(av, ops) {
@@ -769,7 +822,16 @@ RN.tick = function (dt) {
     else if (n.state === 'idle') { n.homeYaw = hm.yaw; const d = Math.hypot(n.x - hm.x, n.z - hm.z); if (d > 0.5) goHome(n, hm, dt); }
   }
 };
-{ const up0 = E.update; E.update = function (dt) { try { RN.tick(dt); } catch (e) { RN.err = String(e && e.stack || e); } return up0.apply(this, arguments); }; }
+/* 站著的時候頭微微歪一邊（照片的神韻）：動作算完以後再轉頭骨頭；走路、跑開、挨打、倒下都不歪。遠處隔格才更新的那一格不要重複轉 */
+const QT2 = new THREE.Quaternion(), AXF = new THREE.Vector3(0, 1, 0);
+RN.post = function (dt) {
+  for (const id in DEF) { const D = DEF[id], n = RN.npc[id]; if (!D.tilt || !n || n.removed || !n.h || !n.h.sk || !n.h.sk.bones || !n.h.sk.bones.head) continue;
+    const st = n.state, still = n.hp > 0 && !n.downT && (st === 'idle' || st === 'talk' || st === 'chat' || st === 'watch') && Math.hypot(n.vx || 0, n.vz || 0) < 0.3;
+    n.tiltW = (n.tiltW || 0) + ((still ? 1 : 0) - (n.tiltW || 0)) * Math.min(1, dt * 2.5); if (n.tiltW < 0.01) continue;
+    const b = n.h.sk.bones.head; if (b.userData.rnTq && b.quaternion.equals(b.userData.rnTq)) continue;
+    b.quaternion.multiply(QT2.setFromAxisAngle(AXF, D.tilt * n.tiltW)); (b.userData.rnTq || (b.userData.rnTq = new THREE.Quaternion())).copy(b.quaternion); }
+};
+{ const up0 = E.update; E.update = function (dt) { try { RN.tick(dt); } catch (e) { RN.err = String(e && e.stack || e); } const r = up0.apply(this, arguments); try { RN.post(dt); } catch (e) { RN.err = String(e && e.stack || e); } return r; }; }
 
 /* ---------- 聊天 ---------- */
 RN.talk = function (n) {
