@@ -48,7 +48,7 @@ const DEF = RN.DEF = {
     mean: '欸，做遊戲的人也是有脾氣的喔。', ouch: ['欸欸！我是做這個遊戲的人耶！', '打作者？下個版本把你的拳頭改成棉花！', '很痛耶！'], back: ['好險有存檔。', '……重新載入完成。'],
   },
   chengrong: {
-    name: '成蓉', seed: 0.8, across: 0.6, trait: 'friendly', female: true,
+    name: '成蓉', seed: 0.8, across: 27.3, trait: 'friendly', female: true,
     // 身體：長袖、長褲的 Female_Adult_09，上衣染淺灰；臉：亞洲臉 Female_Adult_03 照照片變形；長直髮＋空氣瀏海（longHair），髮根偏黑
     rb: { body: 'Female_Adult_09', face: 'Female_Adult_03', cut: 'Male_Adult_09', hair: 0x6b4a33, skin: 0xd9ad94, shirt: 0x9a9893, pants: 0x1d1d22 },
     tex: 'assets/realnpc/chengrong_face.jpg', face: 'chengrong', cheek: 1.05, round: 0.45, collar: { color: 0xa3a19c }, smoothN: { z0: 98, z1: 154, y1: 4, x: 26, r: 3 },
@@ -66,7 +66,7 @@ const DEF = RN.DEF = {
     mean: '欸，你這樣講話很沒禮貌耶。', ouch: ['哎唷！很痛耶！', '你幹嘛啦！', '不要這樣啦！'], back: ['……剛剛是怎樣，嚇死我了。', '還好沒事，繼續等韋辰好了。'],
   },
   wangfang: {
-    name: '王芳', seed: 2.1, across: -2.2, trait: 'friendly', female: true,
+    name: '王芳', seed: 2.1, across: 33.4, trait: 'friendly', female: true,
     // 身體：襯衫、牛仔褲的 Female_Adult_01，襯衫染白；臉：Female_Adult_03 照照片變形；黑色長髮（longHair）、草莓髮夾、細金項鍊
     rb: { body: 'Female_Adult_01', face: 'Female_Adult_03', cut: 'Male_Adult_09', hair: 0x16110f, skin: 0xd6a990, shirt: 0xf1efea, pants: null },
     tex: 'assets/realnpc/wangfang_face.jpg', face: 'wangfang', clip: { dir: [0.85, 0.05, -0.52], along: [0.25, -0.35, 1], lift: 1.5, size: 1.15 }, hair: { style: 'long', n: 600, part: 1.2, endX: -33, vol: 0.45, w: 2.5, wisp: 3, c0: [0.022, 0.018, 0.016], c1: [0.075, 0.058, 0.05] },
@@ -98,13 +98,14 @@ function homes() {
   }
   const a = out.weichen, b = out.sanyuan; // 兩個人斜斜地面對面聊天，臉朝向馬路那一側（走過來的人看得到臉）
   for (const [m, o] of [[a, b], [b, a]]) { const dx = o.x - m.x, dz = o.z - m.z, l = Math.hypot(dx, dz) || 1, fx = nx * 0.95 + dx / l * 0.85, fz = nz * 0.95 + dz / l * 0.85; m.yaw = Math.atan2(fx, fz); }
-  /* 馬路對面的人行道：從韋辰那邊沿路走 across 公尺再橫過馬路，找到對面路緣，站在離路緣 0.9 公尺的人行道上（那段人行道寬約 1.8 公尺，正對韋辰、三元）。
-     （對面往醫院反方向 14 公尺有一棵行道樹，但那棵樹要看區塊產生的先後才會長出來，不一定在，所以不拿它當兩人中間的位置） */
+  /* 馬路對面的人行道：從韋辰那邊沿路走 across 公尺再橫過馬路，找到對面路緣，站在離路緣 1.2 公尺的人行道上。
+     兩個女生中間隔一棵行道樹：對面沿路 30.4 公尺那棵（這段人行道約 3 公尺寬、靠牆沒有店門、沒有機車格，公車站牌在 21.7 公尺），兩人各離樹 3 公尺。
+     更近的樹不用：往醫院反方向 14 公尺那棵要看區塊產生的先後才會長出來（隔壁店家的區塊還沒產生時，碰撞用的是原本整塊的輪廓，連騎樓一起算進去，樹就不種），19.4 公尺那棵緊貼公車站牌 */
   for (const id in DEF) {
     const A0 = DEF[id].across; if (A0 === undefined) continue; const bx = a.x + tx * A0, bz = a.z + tz * A0; let r0 = -1, r1 = -1;
     for (let d = 0; d < 45 && r1 < 0; d += 0.25) { const rd = W.onRoad(bx + nx * d, bz + nz * d); if (r0 < 0) { if (rd) r0 = d; } else if (!rd) r1 = d; }
     if (r1 < 0) { out[id] = { x: bx, z: bz, tx, tz, nx, nz }; continue; }
-    const d = r1 + 0.9; out[id] = { x: bx + nx * d, z: bz + nz * d, tx, tz, nx: -nx, nz: -nz }; /* 只看路面（不看碰撞框：那邊的區塊還沒產生時算出來會差半公尺，原位就對不上） */
+    const d = r1 + 1.2; out[id] = { x: bx + nx * d, z: bz + nz * d, tx, tz, nx: -nx, nz: -nz }; /* 只看路面（不看碰撞框：那邊的區塊還沒產生時算出來會差半公尺，原位就對不上） */
   }
   const c1 = out.chengrong, c2 = out.wangfang; // 兩個女生：臉朝馬路（看得到對面的韋辰、三元），稍微轉向對方
   if (c1 && c2) for (const [m, o] of [[c1, c2], [c2, c1]]) { const dx = o.x - m.x, dz = o.z - m.z, l = Math.hypot(dx, dz) || 1, fx = m.nx + dx / l * 0.45, fz = m.nz + dz / l * 0.45; m.yaw = Math.atan2(fx, fz); }
@@ -563,11 +564,11 @@ function goHome(n, hm, dt) { // 跑開、被嚇走之後：遠的用尋路走回
   n.leader = { rnFake: true, x: hm.x + fz * sd * lat + fx * bk, z: hm.z - fx * sd * lat + fz * bk, yaw: hm.yaw, state: 'walk', speed: 0.9, hp: 1, pause: 0, sideS: -1, t: 0 };
   n.slot = 2; n.state = 'follow'; n.rt = null; n.pw = null;
 }
-function clearParking(hs) { /* 對面那段人行道靠路邊是機車停車格：真人 NPC 站的地方 1.6 公尺內不停機車（不然機車停在原位上，跑開以後走不回去） */
+function clearParking(hs) { /* 真人 NPC 站的地方附近不停車：機車格 1.6 公尺內、汽車格 4 公尺內（機車停在原位上、或路邊的車被撞上人行道，跑開以後就走不回去） */
   const P = E.parkSpots; if (!P) return;
   for (const s of P) {
-    if (s.rnChk) continue; s.rnChk = true; if (s.car) continue;
-    for (const id in DEF) { const h = hs[id]; if (Math.hypot(s.x - h.x, s.z - h.z) > 1.6) continue; s.gone = true; const v = s.v;
+    if (s.rnChk) continue; s.rnChk = true; const R0 = s.car ? 4 : 1.6;
+    for (const id in DEF) { const h = hs[id]; if (Math.hypot(s.x - h.x, s.z - h.z) > R0) continue; s.gone = true; const v = s.v;
       if (v && !v.removed && G.player.veh !== v && !v.ai && !v.mission && !v.dead && v.home0 && Math.hypot(v.x - v.home0.x, v.z - v.home0.z) < 3) E.removeVeh(v); s.v = null; break; }
   }
 }
