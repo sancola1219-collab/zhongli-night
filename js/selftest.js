@@ -9,7 +9,7 @@ window.SelfTest = function () {
   const civ = react => G.npcs.find(n => n.type === 'civ' && n.state === 'walk' && n.persona && !n.temp && !n.group && !n.leader && !n.indoor && !G.npcs.some(m => m !== n && Math.hypot(m.x - n.x, m.z - n.z) < 3) && (!react || n.persona.react === react));
   const clearAround = (x, z, r, keep) => { for (const q of G.npcs.slice()) if (q !== keep && !q.mission && !q.keep && U.dist(q.x, q.z, x, z) < r) E.removeNPC(q); for (const v of G.vehicles.slice()) if (v.ai && !v.mission && U.dist(v.x, v.z, x, z) < r) E.removeVeh(v); };
   const ST = W.spot('station'), SG = A.sogo;
-  const slot0 = G.slot, ia0 = G.infAmmo; G.infAmmo = false; /* 其他項目測的是原本要買子彈的規則；子彈無限另外測 */ G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
+  const slot0 = G.slot, ia0 = G.infAmmo; G.infAmmo = false; if (G.copHeavy) G.copHeavy.on = false; /* 五星時警方的戰車、直升機只在第 32 段測 */ /* 其他項目測的是原本要買子彈的規則；子彈無限另外測 */ G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
   try {
   MS.done = {}; p.money = 5000; p.bank = 0; p.weapons = { fist: true }; p.ammo = { pistol: 0, smg: 0, shotgun: 0 }; G.raining = false; G.rain = 0; G.wT = 9999; p.runMul = 1;
 
@@ -1269,6 +1269,69 @@ window.SelfTest = function () {
     } catch (e) { ok('第 28 段（直升機）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
     finally { clr(); G.god = false; for (const k in p.weapons) if (!w0[k]) delete p.weapons[k]; Object.assign(p.weapons, w0); if (p.veh) G.exitVehicle(true); if (p.roof) { p.roof = null; if (W.roofDoor) G.scene.remove(W.roofDoor); } for (const q of G.vehicles.slice()) if (q.hl) E.removeVeh(q); if (EQ) EQ.heli.v = null; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
   }
+  { /* 32. 五星通緝：警方出動戰車、直升機（警方塗裝、威力兩成、最多各 1 台、星數降下來就撤走、打得爆、坐在自己的戰車裡也會被打、手機減量） */
+    const CH = G.copHeavy, HL = G.heli, AR = G.arms, q0 = G.quality, L0 = AR.launch, rec = []; let own = null;
+    const noCops = () => { E.polT = 999; for (const n of G.npcs.slice()) if (n.type === 'cop' && n.temp) E.removeNPC(n); for (const v of G.vehicles.slice()) if (v.police && v.ai) E.removeVeh(v); };
+    try {
+      if (!CH) throw new Error('沒有 G.copHeavy（copheavy.js 沒載入）');
+      fresh(); E.clearWanted(); E.clearPolice(); const ST = W.spot('station'); T.tp(ST.x, ST.z, ST.yaw); G.sim(0.5);
+      AR.launch = function (id, x, y, z, dx, dy, dz, cp, owner, o) { if (owner === 'police') rec.push({ kind: o.kind, D: o.D, R: o.R, vel: o.vel }); return L0.apply(this, arguments); };
+      CH.on = true; G.god = true; p.wanted = 5; p.seen = true; E.polT = 0; const s0 = Object.assign({}, CH.stats);
+      const hold5 = (sec, x, z) => { for (let t = 0; t < sec; t += 0.25) { p.wanted = 5; p.evadeT = 0; p.seen = true; p.x = x === undefined ? ST.x : x; p.z = z === undefined ? ST.z : z; p.hp = Math.max(p.hp, 60); G.sim(0.25); } };
+      // 32-1 五星：出動戰車和直升機、警方塗裝、沿路開過來、不穿房子、一直叫也最多各 1 台
+      let tIn = -1, hIn = -1, bad = 0, maxT = 0, maxH = 0, minTD = 1e9, tk = null, hl = null;
+      for (let t = 0; t < 60; t += 0.25) {
+        hold5(0.25); if (CH.tank) tk = CH.tank; if (CH.heli) hl = CH.heli; if (tIn < 0 && CH.tank) tIn = t; if (hIn < 0 && CH.heli) hIn = t;
+        const us = CH.units().filter(v => !v.dead); maxT = Math.max(maxT, us.filter(v => v.copUnit === 'tank').length); maxH = Math.max(maxH, us.filter(v => v.copUnit === 'heli').length);
+        if (CH.tank) { minTD = Math.min(minTD, U.dist(CH.tank.x, CH.tank.z, p.x, p.z)); if (W.collide({ x: CH.tank.x, z: CH.tank.z }, 0.8)) bad++; }
+        if (CH.heli && HL.blocked(CH.heli, CH.heli.x, CH.heli.z, CH.heli.y, CH.heli.yaw)) bad++;
+        if (t > 30 && t < 31) for (let i = 0; i < 8; i++) CH.update(0.02);
+      }
+      const look = v => !!(v && v.gopt.police && v.cop && v.cop.dec.length >= 4 && v.cop.bars.length >= 1), lit = v => !!(v && v.cop.bars.some(b => b.L.some(q => q.m.material.isMeshBasicMaterial)));
+      ok('五星通緝：警方出動戰車和直升機（深藍警方塗裝、「警察 POLICE」字樣、紅藍警示燈會閃），戰車沿著馬路開過來，兩台都不會穿進房子，一直叫也最多各 1 台', tIn >= 0 && hIn >= 0 && look(tk) && look(hl) && lit(tk) && lit(hl) && minTD < 100 && bad === 0 && maxT === 1 && maxH === 1,
+        '戰車 ' + tIn + ' 秒到、最近 ' + Math.round(minTD) + ' m、直升機 ' + hIn + ' 秒到、塗裝 ' + look(tk) + '/' + look(hl) + '、警示燈 ' + lit(tk) + '/' + lit(hl) + '、穿房子 ' + bad + ' 格、最多 ' + maxT + '／' + maxH + ' 台');
+      // 32-2 威力兩成：主砲、飛彈、導彈的傷害是玩家版的 0.2 倍，爆炸範圍 0.6 倍；真的有開砲、射飛彈、發導彈
+      const by = k => rec.filter(q => q.kind === k), sh = by('shell'), rk = rec.filter(q => q.kind === 'rocket' && q.vel > 50), ms = rec.filter(q => q.kind === 'rocket' && q.vel <= 50), eq = (a, b) => Math.abs(a - b) < 0.01;
+      const pw = sh.length && rk.length && ms.length && sh.every(q => eq(q.D, 430 * 0.2) && eq(q.R, 8.5 * 0.6)) && rk.every(q => eq(q.D, 170 * 0.2) && eq(q.R, 5.5 * 0.6)) && ms.every(q => eq(q.D, 520 * 0.2) && eq(q.R, 7.5 * 0.6));
+      ok('警方戰車、直升機的威力是玩家版的兩成（主砲 430→86、飛彈 170→34、導彈 520→104，爆炸範圍 ×0.6）', !!pw, '主砲 ' + sh.length + ' 發（' + (sh[0] ? sh[0].D : '-') + '）、飛彈 ' + rk.length + ' 發（' + (rk[0] ? rk[0].D : '-') + '）、導彈 ' + ms.length + ' 枚（' + (ms[0] ? ms[0].D : '-') + '）');
+      // 32-3 手機、省電畫質：直升機一次射 3 發（電腦 4 發）
+      const burst = () => { const c = CH.heli && CH.heli.copAI; if (!c) return -1; for (let k = 0; k < 12; k++) { c.rk = 0; c.burst = 0; const r0 = CH.stats.rockets; hold5(1); if (CH.stats.rockets > r0) return CH.stats.rockets - r0; } return -1; };
+      const bPC = burst(); G.quality = 0; const bLow = burst(); G.quality = q0;
+      ok('手機／省電畫質：警方直升機一次射的飛彈比電腦少（3 發對 4 發），主砲的火光煙霧也減量', bPC === 4 && bLow === 3, '電腦 ' + bPC + ' 發、手機 ' + bLow + ' 發');
+      // 32-4 導彈閃得掉：站著不動會被打中；往旁邊跑就閃掉
+      const park = W.spot('park'), mis = run => {
+        E.clearPolice(); noCops(); T.tp(park.x, park.z, park.yaw); G.sim(0.3); CH.cdT = 999; const h = CH.spawnHeli(park.x + 70, park.z, W.groundY(park.x, park.z) + 30); const c = h.copAI; c.rk = 999; c.ms = 999; c.R = 70;
+        for (let i = 0; i < 16; i++) { hold5(0.25, park.x, park.z); noCops(); } const m0 = CH.stats.missiles; let px = park.x, pz = park.z, hp0 = 0, bm = null;
+        for (let i = 0; i < 12 && CH.stats.missiles === m0; i++) { c.ms = 0; c.los = true; hold5(0.25, px, pz); noCops(); }
+        hp0 = p.hp; const pj = CH.lastMissile, b0 = AR.lastBoom; const dx = -(h.z - pz), dz = h.x - px, dl = Math.hypot(dx, dz) || 1;
+        for (let i = 0; i < 60 && AR.pj.includes(pj); i++) { if (run) { px += dx / dl * 7.4 / 12; pz += dz / dl * 7.4 / 12; } G.god = false; p.hp = 100; hp0 = 100; p.wanted = 5; p.x = px; p.z = pz; G.sim(1 / 12); noCops(); }
+        bm = AR.lastBoom !== b0 ? AR.lastBoom : null; const hurt = 100 - p.hp; G.god = true; p.hp = 100; if (!h.removed) E.removeVeh(h);
+        return { fired: CH.stats.missiles > m0, d: bm ? Math.hypot(bm.x - px, bm.z - pz) : -1, hurt };
+      };
+      const st = mis(false), rn = mis(true);
+      ok('警方導彈閃得掉：站著不動會被打中受傷；往旁邊跑（轉彎慢、最後一段不修正）就閃掉', st.fired && rn.fired && st.hurt > 5 && rn.hurt === 0 && rn.d > 3, '站著：離爆點 ' + st.d.toFixed(1) + ' m、扣 ' + Math.round(st.hurt) + ' 血；跑開：離爆點 ' + rn.d.toFixed(1) + ' m、扣 ' + Math.round(rn.hurt) + ' 血');
+      // 32-5 打得爆：戰車變殘骸、直升機冒火掉下來才爆；警方的不能上；之後 60 秒內不會再派
+      E.clearPolice(); noCops(); T.tp(ST.x, ST.z, ST.yaw); G.sim(0.3);
+      const t2 = CH.spawnTank(ST.x + 40, ST.z, 0), h2 = CH.spawnHeli(ST.x - 40, ST.z), noRide = E.reachDist(t2, p.x, p.z) > 1e8 && E.reachDist(h2, p.x, p.z) > 1e8, sT = CH.stats.spawnT, sH = CH.stats.spawnH;
+      E.damageVeh(t2, 1e6, true); E.damageVeh(h2, 1e6, true); G.sim(0.5); const falling = !h2.dead && h2.hl.air && h2.burn > 0, hy0 = h2.y;
+      for (let i = 0; i < 60 && !(t2.dead && h2.dead); i++) { hold5(0.25); noCops(); }
+      const fl = HL.floorAt(h2.x, h2.z, h2.y + 1, h2.yaw), down = h2.dead && h2.y - fl < 1.5; hold5(20); noCops();
+      ok('警方戰車、直升機打得爆：戰車變燒黑的殘骸，直升機冒火打轉掉下來、落地才爆；警方的不能搶來開；打爆後 60 秒內不再派', noRide && t2.dead && falling && down && CH.stats.spawnT === sT && CH.stats.spawnH === sH && CH.cdT > 0 && CH.cdH > 0,
+        '不能上 ' + noRide + '、戰車殘骸 ' + t2.dead + '、直升機從 ' + Math.round(hy0 - fl) + ' m 掉下來 ' + falling + '／落地 ' + down + '、冷卻 ' + Math.round(CH.cdT) + ' 秒、新派 ' + (CH.stats.spawnT - sT) + '／' + (CH.stats.spawnH - sH));
+      // 32-6 坐在自己的戰車裡也會被打，但撐得住
+      E.clearPolice(); noCops(); CH.cdT = CH.cdH = 0; T.tp(ST.x, ST.z, ST.yaw); G.sim(0.3); own = G.tank.spawn(ST.x, ST.z, ST.yaw); own.mine = true; own.stolen = true; G.enterVehicle(own); G.god = false; p.hp = 100; p.armor = 0;
+      const ot = CH.spawnTank(ST.x + 60, ST.z + 10, -1.5), oh = CH.spawnHeli(ST.x - 50, ST.z), vh0 = own.hp, sh0 = CH.stats.shells + CH.stats.rockets + CH.stats.missiles;
+      for (let t = 0; t < 40 && !p.dead; t += 0.25) { p.wanted = 5; p.evadeT = 0; p.seen = true; G.sim(0.25); noCops(); }
+      const hitN = CH.stats.shells + CH.stats.rockets + CH.stats.missiles - sh0;
+      ok('坐在自己的戰車裡，警方戰車、直升機一樣會開火打你（車子會受損），但撐得住', hitN > 5 && (own.hp < vh0 || p.hp < 100) && !p.dead && !own.dead, '40 秒打了 ' + hitN + ' 發、戰車 ' + Math.round(vh0) + '→' + Math.round(own.hp) + '、人 ' + Math.round(p.hp) + ' 血');
+      G.god = true; if (p.veh) G.exitVehicle(true); E.removeVeh(own); own = null;
+      // 32-7 星數降到 5 以下：撤走（直升機飛走、戰車開走後收掉），也不會再派
+      E.clearPolice(); noCops(); CH.cdT = CH.cdH = 0; p.wanted = 5; hold5(1); const lt = CH.spawnTank(ST.x + 60, ST.z, 0), lh = CH.spawnHeli(ST.x - 60, ST.z); hold5(2);
+      E.clearWanted(); p.wanted = 4; const sT3 = CH.stats.spawnT + CH.stats.spawnH; let gone = -1; for (let t = 0; t < 60; t += 0.5) { p.wanted = 4; G.sim(0.5); noCops(); if (gone < 0 && lt.removed && lh.removed) gone = t; }
+      ok('星數降到 5 顆以下：警方戰車、直升機撤走（離開後收掉），不再補', gone >= 0 && CH.stats.spawnT + CH.stats.spawnH === sT3 && CH.units().length === 0, (gone >= 0 ? gone + ' 秒後都走了' : '還在') + '、新派 ' + (CH.stats.spawnT + CH.stats.spawnH - sT3));
+    } catch (e) { ok('第 32 段（警方戰車、直升機）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
+    finally { AR.launch = L0; G.quality = q0; G.god = false; if (p.veh) G.exitVehicle(true); if (own && !own.removed) E.removeVeh(own); if (CH) { CH.clear(); CH.on = false; } E.clearWanted(); E.clearPolice(); p.hp = 100; }
+  }
   // 30. 背包、身上的武器：每把沒拿在手上的武器都看得到、拿起來的那把從身上消失、不擋第一人稱、坐躺放旁邊；警察和幫派身上的武器
   if (G.gear) {
     const GR = G.gear, w30 = Object.assign({}, p.weapons), a30 = Object.assign({}, p.ammo), ck30 = G.clock, made = [];
@@ -1314,7 +1377,7 @@ window.SelfTest = function () {
     finally { for (const q of made) if (q && !q.removed) E.removeNPC(q); G.stopAct(); if (G.fpv.on) T.tap('KeyV'); Input.mb[2] = false; p.crouch = false; p.weapons = w30; p.ammo = a30; G.setWeapon('fist'); G.clock = ck30; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
   }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
-  if (G.inc) G.inc.off = false; G.infAmmo = ia0;
+  if (G.inc) G.inc.off = false; G.infAmmo = ia0; if (G.copHeavy) G.copHeavy.on = true;
   const fails = out.filter(q => q[0] === '✘').length;
   out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
   return out.join('\n');

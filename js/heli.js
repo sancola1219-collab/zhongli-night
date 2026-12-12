@@ -243,6 +243,7 @@ E.physDrive = function (v, thr, st, hb, dt) { if (!v.spec.heli) return basePhys.
 const _d = new V3(), _c = new V3(), _m = new V3();
 function muzzle(v, x, y, z) { v.g.position.set(v.x, v.y, v.z); v.g.rotation.set(v.hl.pitch, v.yaw, v.hl.roll); v.g.updateMatrixWorld(true); return _m.set(x, y, z).applyMatrix4(v.g.matrixWorld); }
 HL.stats = { rockets: 0, missiles: 0, hits: 0 };
+HL.missileMesh = old => missileMesh(old); /* 警方直升機（copheavy.js）也用 */
 function fireRocket(v) {
   const T = v.hl; T.cd = 0.12; T.side = -T.side; const m = muzzle(v, T.side * 1.38 + U.rand(-0.12, 0.12), 1.0 + U.rand(-0.1, 0.1), 0.6), cam = G.camera; cam.getWorldDirection(_d);
   const ws = 88 + Math.max(0, v.speed); A.launch('rpg', m.x, m.y, m.z, _d.x, _d.y, _d.z, cam.position, 'player', { kind: 'rocket', vel: ws, R: 5.5, D: 170, ignore: v, wd: { spread: 0.006, vel: ws } });
@@ -265,11 +266,11 @@ function fireMissile(v) {
 /* 導彈追蹤：每格把飛行方向轉向目標（轉得動的角度有上限），速度慢慢加上去 */
 function homing(dt) {
   for (const pj of A.pj) {
-    if (!pj.heli) continue; pj.sp = Math.min(115, pj.sp + 62 * dt); let l = Math.hypot(pj.vx, pj.vy, pj.vz) || 1, dx = pj.vx / l, dy = pj.vy / l, dz = pj.vz / l;
+    if (!pj.heli) continue; pj.sp = Math.min(pj.spMax || 115, pj.sp + 62 * dt); let l = Math.hypot(pj.vx, pj.vy, pj.vz) || 1, dx = pj.vx / l, dy = pj.vy / l, dz = pj.vz / l;
     if (pj.home && !tgtOK(pj.home)) pj.home = null;
     if (pj.home && pj.t > 0.12) {
       tgtPos(pj.home, _c); let ux = _c.x - pj.x, uy = _c.y - pj.y, uz = _c.z - pj.z; const d = Math.hypot(ux, uy, uz) || 1; ux /= d; uy /= d; uz /= d;
-      const a = Math.acos(U.clamp(ux * dx + uy * dy + uz * dz, -1, 1)), mx = (d < 25 ? 5 : 2.8) * dt, k = a < 1e-4 ? 1 : Math.min(1, mx / a); dx += (ux - dx) * k; dy += (uy - dy) * k; dz += (uz - dz) * k; const q = Math.hypot(dx, dy, dz) || 1; dx /= q; dy /= q; dz /= q;
+      if (pj.blindD && d < pj.blindD) pj.home = null; /* 警方導彈：最後一段不再修正 */ const a = Math.acos(U.clamp(ux * dx + uy * dy + uz * dz, -1, 1)), mx = (pj.turn || (d < 25 ? 5 : 2.8)) * dt, k = a < 1e-4 ? 1 : Math.min(1, mx / a); dx += (ux - dx) * k; dy += (uy - dy) * k; dz += (uz - dz) * k; const q = Math.hypot(dx, dy, dz) || 1; dx /= q; dy /= q; dz /= q;
     }
     pj.vx = dx * pj.sp; pj.vy = dy * pj.sp; pj.vz = dz * pj.sp;
   }
@@ -282,7 +283,7 @@ function seek(v, dt) {
   if (L && (!tgtOK(L.t) || ang(L.t) > 0.3)) L = HL.lock = null;
   if (T.sk <= 0) {
     T.sk = 0.12; if (L && !seen(L.t)) { L.lost = (L.lost || 0) + 1; if (L.lost > 5) L = HL.lock = null; } else if (L) L.lost = 0;
-    const cand = []; for (const q of G.vehicles) { if (q === v || q.dead || q.hp <= 0 || q.tow || q.removed) continue; const d = U.dist(q.x, q.z, v.x, v.z); if (d > 280) continue; const a = ang(q); if (a > 0.19) continue; cand.push([a * (q.police || (q.spec.turret && !q.mine) ? 0.55 : q.mine ? 3 : q.ai ? 0.9 : 1.15) + d * 0.0002, q]); }
+    const cand = []; for (const q of G.vehicles) { if (q === v || q.dead || q.hp <= 0 || q.tow || q.removed) continue; const d = U.dist(q.x, q.z, v.x, v.z); if (d > 280) continue; const a = ang(q); if (a > 0.19) continue; cand.push([a * (q.police || q.copUnit || (q.spec.turret && !q.mine) ? 0.55 : q.mine ? 3 : q.ai ? 0.9 : 1.15) + d * 0.0002, q]); }
     for (const n of G.npcs) { if (n.hp <= 0 || n.indoor || !(n.type === 'cop' || n.state === 'fight' || (n.type === 'gang' && n.crew && n.crew.mode === 'hostile'))) continue; const d = U.dist(n.x, n.z, v.x, v.z); if (d > 200) continue; const a = ang(n); if (a > 0.17) continue; cand.push([a * 0.7 + d * 0.0002, n]); }
     cand.sort((a, b) => a[0] - b[0]); let best = null; for (let i = 0; i < Math.min(5, cand.length); i++) if (seen(cand[i][1])) { best = cand[i]; break; }
     if (best && (!L || (best[1] !== L.t && best[0] < ang(L.t) * 0.55 - 0.01))) { L = HL.lock = { t: best[1], k: 0 }; Sfx.tone(700, 0.04, 0.08, 'square'); }
@@ -368,7 +369,7 @@ FX.update = function (dt) {
       gather(v.x, v.z); const f = floorAt(v.x, v.z, v.y, v.yaw); if (v.y > f + 0.05) { T.vy = Math.min(T.vy, 0) - 14 * dt; v.y = Math.max(f, v.y + T.vy * dt); T.pitch = U.lerp(T.pitch, 0.4, dt); v.yaw += dt * 1.5; if (v.y <= f + 0.01 && G.vfx) G.vfx.boom(v.x, v.y + 0.8, v.z, 6, { kind: 'car' }); } else { T.pitch = U.lerp(T.pitch, 0.06, Math.min(1, dt * 5)); T.roll = U.lerp(T.roll, 0.14, Math.min(1, dt * 5)); }
       v.g.position.set(v.x, v.y, v.z); v.g.rotation.set(T.pitch, v.yaw, T.roll); continue;
     }
-    if (v.driver !== 'player' && (T.air || T.rpm > 0 || v.y > T.floor + 0.06)) fly(v, 0, 0, false, dt);
+    if (v.driver !== 'player' && !v.copAI && (T.air || T.rpm > 0 || v.y > T.floor + 0.06)) fly(v, 0, 0, false, dt);
     const near2 = v.g.visible; T.ph += T.rpm * dt * 26; if (near2) { T.main.rotation.y = T.ph; T.tail.rotation.x = T.ph * 2.3; const o = U.clamp((T.rpm - 0.45) * 1.4, 0, 0.75); T.disc.material.opacity = o; T.disc.visible = T.tdisc.visible = o > 0.02; T.disc.rotation.z = -T.ph * 0.23; T.tdisc.rotation.z = T.ph * 0.4; }
     const w = T.air ? 1 : 0; v.g.position.set(v.x, v.y + w * Math.sin(G.t * 1.7) * 0.05, v.z); v.g.rotation.set(T.pitch, v.yaw, T.roll);
     if (T.rpm > 0.6 && G.vfx && near2 && v.y - T.floor < 9) { dustT -= dt; if (dustT <= 0) { dustT = 0.07; const a = Math.random() * 6.283, r = U.rand(2.5, 5); G.vfx.puff('dust', { x: v.x + Math.cos(a) * r, y: T.floor + 0.2, z: v.z + Math.sin(a) * r, vx: Math.cos(a) * U.rand(5, 9), vy: U.rand(0.2, 0.9), vz: Math.sin(a) * U.rand(5, 9), drag: 1.6, life: U.rand(0.9, 1.6), s0: 0.8, s1: U.rand(2.4, 3.6), a0: 0.3 * (1 - (v.y - T.floor) / 9), a1: 0, c0: 0xa89a82, c1: 0xc4baa8 }); } }
