@@ -36,7 +36,7 @@ const DEF = RN.DEF = {
     rb: { body: 'Male_Adult_09', face: 'Male_Adult_09', cut: 'Male_Adult_09', hair: 0x141210, skin: 0xca9472, shirt: 0x505156, pants: 0x26364f },
     fix: [{ k: 'copy', x: 345, y: 425, w: 130, h: 118, sx: 345, sy: 190, fy: 1, f: 14 }, { k: 'copy', x: 425, y: 615, w: 88, h: 58, sx: 290, sy: 615, fx: 1, f: 9 }, // 胸前卡通印花、衣角小字
       { k: 'copy', x: 60, y: 580, w: 58, h: 92, sx: 682, sy: 580, fx: 1, f: 10 }], // 手臂刺青
-    tex: 'assets/realnpc/sanyuan_face.jpg', face: 'sanyuan', lid: [0.08, 0.03], cheek: 0.94, glasses: true, earbud: true, hair: { style: 'spike', n: 760, c0: [0.016, 0.014, 0.014], c1: [0.11, 0.098, 0.09] },
+    tex: 'assets/realnpc/sanyuan_face.jpg', face: 'sanyuan', lid: [-0.02, 0.03], cheek: 0.94, glasses: true, earbud: true, hair: { style: 'spike', n: 760, c0: [0.016, 0.014, 0.014], c1: [0.11, 0.098, 0.09] },
     look: { female: false, top: 'tee', shirt: 0x3b3c40, pants: 0x26364f, bottom: 'pants', hair: 0x141210, hairStyle: 'spiky', skin: 0xe6b98a, build: 1, scale: 1.01, face: 0, glasses: 'clear', logo: 0xd8d8d8, shoes: 'sneaker', shoe: 0x222222 },
     lines: ['嗨，我是三元，這個遊戲是我做的。玩得還順嗎？', '你現在看到的中壢，路是照真的地圖拉的喔，天晟醫院就在後面。', '耳機裡在放 lo-fi，寫程式的時候比較專心。', '要找老K 喔？他的店就在附近，我不能說太多，哈。'],
     hi: '嗨！謝謝你來玩。看到 bug 記得跟我說，我會修。',
@@ -50,11 +50,11 @@ const DEF = RN.DEF = {
   chengrong: {
     name: '成蓉', seed: 0.8, across: 27.3, trait: 'friendly', female: true,
     // 身體：長袖、長褲的 Female_Adult_09，上衣染淺灰；臉：亞洲臉 Female_Adult_03 照照片變形；長直髮＋空氣瀏海（longHair），髮根偏黑
-    rb: { body: 'Female_Adult_09', face: 'Female_Adult_03', cut: 'Male_Adult_09', hair: 0x6b4a33, skin: 0xd9ad94, shirt: 0x9a9893, pants: 0x1d1d22 },
-    tex: 'assets/realnpc/chengrong_face.jpg', face: 'chengrong', cheek: 1.05, round: 0.45, collar: { color: 0xa3a19c }, smoothN: { z0: 98, z1: 154, y1: 4, x: 26, r: 3 },
+    rb: { body: 'Female_Adult_09', face: 'Female_Adult_03', cut: 'Male_Adult_09', hair: 0x6b4a33, skin: 0xd8a08c, shirt: 0x9a9893, pants: 0x1d1d22 },
+    tex: 'assets/realnpc/chengrong_face.jpg', face: 'chengrong', cheek: 1.08, shape: { chin: 1.0, jaw: 0.1 }, lid: [-0.06, -0.03], collar: { color: 0xa3a19c }, smoothN: { z0: 98, z1: 154, y1: 4, x: 26, r: 3 },
     fix: [{ k: 'copy', x: 318, y: 340, w: 164, h: 205, sx: 318, sy: 20, f: 12 }, { k: 'copy', x: 318, y: 545, w: 164, h: 215, sx: 318, sy: 15, fy: 1, f: 12 }, /* 外套開口裡的白襯衫、胸口 → 毛衣 */
       { k: 'copy', x: 236, y: 48, w: 74, h: 178, sx: 320, sy: 30, f: 8, nd: 1 }, { k: 'copy', x: 491, y: 48, w: 74, h: 178, sx: 410, sy: 30, f: 8, nd: 1 }, { k: 'copy', x: 285, y: 700, w: 230, h: 85, sx: 300, sy: 100, f: 8 }, { k: 'copy', x: 225, y: 712, w: 70, h: 62, sx: 320, sy: 150, f: 6 }, { k: 'copy', x: 505, y: 712, w: 70, h: 62, sx: 420, sy: 150, f: 6 }], /* 外套的 V 字翻領、下擺 → 毛衣 */
-    hair: { style: 'long', n: 560, bangs: 90, part: 0, endX: -32, vol: 0.35, w: 2.4, root: [0.115, 0.08, 0.058], c0: [0.16, 0.105, 0.072], c1: [0.25, 0.175, 0.125], rootLen: 0.7 },
+    hair: { style: 'long', n: 700, bangs: 120, gloss: 0.2, part: 0, endX: -32, vol: 0.35, w: 2.4, root: [0.13, 0.09, 0.064], c0: [0.16, 0.105, 0.072], c1: [0.25, 0.175, 0.125], rootLen: 0.7 },
     look: { female: true, top: 'long', shirt: 0x9a9893, pants: 0x1d1d22, bottom: 'pants', hair: 0x6b4a33, hairStyle: 'long', skin: 0xe8c3ad, build: 0.92, scale: 0.98, face: 1, shoes: 'sneaker', shoe: 0xe8e8e8 },
     lines: ['欸你好～我們在等韋辰，他說要帶我們去吃好料的。', '中壢夜市的地瓜球我可以一次吃一大包，真的會停不下來。', '今天有點涼耶，還好有穿高領。', '你也是來醫院附近辦事喔？這邊車位很難找齁。', '我剛剛去超商買熱奶茶，半糖剛剛好。'],
     hi: '哈囉～你好呀！今天過得還好嗎？',
@@ -68,8 +68,8 @@ const DEF = RN.DEF = {
   wangfang: {
     name: '王芳', seed: 2.1, across: 33.4, trait: 'friendly', female: true,
     // 身體：襯衫、牛仔褲的 Female_Adult_01，襯衫染白；臉：Female_Adult_03 照照片變形；黑色長髮（longHair）、草莓髮夾、細金項鍊
-    rb: { body: 'Female_Adult_01', face: 'Female_Adult_03', cut: 'Male_Adult_09', hair: 0x16110f, skin: 0xd6a990, shirt: 0xf1efea, pants: null },
-    tex: 'assets/realnpc/wangfang_face.jpg', face: 'wangfang', clip: { dir: [0.85, 0.05, -0.52], along: [0.25, -0.35, 1], lift: 1.5, size: 1.15 }, hair: { style: 'long', n: 600, part: 1.2, endX: -33, vol: 0.45, w: 2.5, wisp: 3, c0: [0.022, 0.018, 0.016], c1: [0.075, 0.058, 0.05] },
+    rb: { body: 'Female_Adult_01', face: 'Female_Adult_03', cut: 'Male_Adult_09', hair: 0x16110f, skin: 0xd6a08c, shirt: 0xf1efea, pants: null },
+    tex: 'assets/realnpc/wangfang_face.jpg', face: 'wangfang', shape: { chin: 0.8, jaw: -0.1, lips: 0.18, bridge: 0.2, tilt: 0.12 }, lid: [0.16, 0.03], clip: { dir: [0.85, 0.05, -0.52], along: [0.25, -0.35, 1], lift: 1.5, size: 1.15 }, hair: { style: 'long', n: 680, part: 1.2, endX: -33, vol: 0.6, w: 2.4, wisp: 3, sweep: 16, c0: [0.022, 0.018, 0.016], c1: [0.075, 0.058, 0.05] },
     look: { female: true, top: 'tee', shirt: 0xf1efea, pants: 0x3b4f6e, bottom: 'pants', hair: 0x16110f, hairStyle: 'long', skin: 0xe6bfa8, build: 0.92, scale: 0.98, face: 2, shoes: 'sneaker', shoe: 0xe8e8e8 },
     lines: ['嗯？你找我喔？', '這個草莓髮夾是在夜市買的，很可愛吧。', '我在等朋友啦，他們每次都說快到了，其實才剛出門。', '下午這邊太陽好大，站一下就好熱。', '你有在玩手機遊戲嗎？我最近一直抽卡，錢包好痛。'],
     hi: '嗨～你好。',
@@ -159,6 +159,15 @@ function morph(av, D) {
     const c = []; for (const p of FM[D.face].p) { c.push(p); if (Math.abs(p[2]) > 0.15) c.push([p[0], p[1], -p[2], p[3], p[4], -p[5]]); }
     const k2 = 1 / (FM[D.face].s * FM[D.face].s);
     headEach(av, (v, wf) => { let dx = 0, dy = 0, dz = 0; for (const p of c) { const e = Math.exp(-((v.x - p[0]) ** 2 + (v.y - p[1]) ** 2 + (v.z - p[2]) ** 2) * k2); dx += p[3] * e; dy += p[4] * e; dz += p[5] * e; } v.x += dx * wf; v.y += dy * wf; v.z += dz * wf; });
+  }
+  if (D.shape) { /* 照片疊在正面近照上比出來的臉型差：chin＝下巴往上收（公分）、jaw＝下半臉兩側加寬（＋圓臉）或收窄（－瓜子臉）、lips＝嘴唇上下變厚、bridge＝鼻樑往前、tilt＝眼尾往下（公分） */
+    const S = D.shape, sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, UV = skinOf(av).geometry.attributes.uv.array;
+    headEach(av, (v, wf, i) => { if (isEye(UV, i)) return false; const az = Math.abs(v.z), fr = sst(-3, 1.5, v.y);
+      if (S.chin) v.x += S.chin * sst(5.2, 0.4, v.x) * sst(-4.5, -1, v.x) * fr * wf;
+      if (S.jaw) v.z *= 1 + S.jaw * sst(-0.8, 2.2, v.x) * (1 - sst(4.5, 7.8, v.x)) * sst(1.2, 4.5, az) * sst(-5, 0, v.y) * wf;
+      if (S.lips && az < 2.8 && v.y > 7.5 && v.x > 2.6 && v.x < 5.3) { const w = (1 - sst(1.6, 2.8, az)) * wf; v.x = v.x + (v.x - 3.95) * S.lips * w; v.y += S.lips * 0.5 * w * (1 - sst(0.5, 1.4, Math.abs(v.x - 3.95))); }
+      if (S.bridge && az < 1.6 && v.x > 7 && v.x < 11) v.y += S.bridge * (1 - sst(0.6, 1.6, az)) * sst(7, 8.2, v.x) * (1 - sst(9.8, 11, v.x)) * wf;
+      if (S.tilt && v.y > 6 && v.x > 8.6 && v.x < 12 && az > 1.5 && az < 6) v.x -= S.tilt * Math.max(0, (az - 3.2) / 2.3) * (1 - sst(4.8, 6, az)) * sst(8.6, 9.6, v.x) * (1 - sst(11, 12, v.x)) * wf; });
   }
   if (D.lid) {
     const sm = skinOf(av), M = headM(sm), UV = sm.geometry.attributes.uv.array, up = uvPos(sm, M, 580, 277), lo = uvPos(sm, M, 583, 304); if (!up || !lo) return;
@@ -263,15 +272,14 @@ function hair(sm, M, id, o) {
    每片從頭皮長出來，照重力往下垂，碰到頭、脖子、肩膀、胸口就沿著表面滑開（頭：以頭中心為準的半徑圖；身體：每 1.5 公分一層的圓角方形）。
    髮片蒙皮在骨架上：頭皮附近跟著頭，越往下越跟著脖子、胸口，轉頭、走路時長髮不會穿進肩膀。 */
 let HTEX = null;
-function hairCardTex() { // 一根根的髮絲（灰階，顏色用頂點色）；髮片只取其中一窄條，邊緣自然是一根根的
+function hairCardTex() { // 一根根的髮絲（灰階，顏色用頂點色）；髮片只取其中一窄條，邊緣自然是一根根的。u 0～0.62 密（主要長髮），0.62～1 稀（空氣瀏海、臉旁幾綹，看得到底下）
   if (HTEX) return HTEX;
   const W = 512, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   x.lineCap = 'round';
-  {
-    const n = 3400, x0 = 0;
+  for (const [n, u0, u1, w0, w1, a0] of [[2100, 3, W * 0.62 - 3, 0.8, 1.7, 0.55], [300, W * 0.62 + 4, W - 4, 0.55, 0.75, 0.7]]) {
     for (let k = 0; k < n; k++) {
-      const u = 3 + rnd() * (W - 6);
-      const len = H * (0.6 + rnd() * 0.4), y0 = -rnd() * 30, g = 140 + rnd() * 115, a = 0.55 + rnd() * 0.45, lw = 0.8 + rnd() * 1.7, wav = (rnd() - 0.5) * 7, ph = rnd() * 6.28;
+      const u = u0 + rnd() * (u1 - u0);
+      const len = H * (0.6 + rnd() * 0.4), y0 = -rnd() * 30, g = 140 + rnd() * 115, a = a0 + rnd() * (1 - a0), lw = w0 + rnd() * w1, wav = (rnd() - 0.5) * 7, ph = rnd() * 6.28;
       let px = u, py = y0; for (let s = 1; s <= 14; s++) { const t = s / 14, ny = y0 + (len - y0) * t, nx = u + Math.sin(ph + t * 3.5) * wav * t, ta = a * (t > 0.78 ? 0.25 + 0.75 * (1 - t) / 0.22 : 1); x.strokeStyle = 'rgba(' + (g | 0) + ',' + (g | 0) + ',' + (g | 0) + ',' + ta.toFixed(3) + ')'; x.lineWidth = lw * (t > 0.85 ? 0.6 : 1); x.beginPath(); x.moveTo(px, py); x.lineTo(nx, ny); x.stroke(); px = nx; py = ny; }
     }
   }
@@ -329,7 +337,7 @@ function* longHairGen(av, sm, M, id, o, phone) { // 分好幾格做（一格約 
     for (let i = 0; i < L; i++) { if (i) acc += pts[i].distanceTo(pts[i - 1]); const t = acc / tot; d.subVectors(pts[Math.min(L - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize(); nrm(pts[i], n); n.addScaledVector(d, -n.dot(d)).normalize(); s.crossVectors(d, n).normalize();
       const ww = w * (0.6 + 0.4 * sst(0, 0.1, t)) * (1 - 0.4 * sst(0.7, 1, t)) * 0.5, c = colAt(acc, t), sw = skinW(pts[i].x);
       for (const sg of [1, -1]) { V.copy(pts[i]).addScaledVector(s, sg * ww).applyMatrix4(Mi); pos.push(V.x, V.y, V.z); V2.copy(n).transformDirection(Mi); nor.push(V2.x, V2.y, V2.z); uvs.push(sg > 0 ? u0 : u1, 1 - t); col.push(c[0], c[1], c[2]); sI.push(sw[0], sw[2], 0, 0); sW.push(sw[1], sw[3], 0, 0); }
-      const a = pos.length / 3 - 2; if (o0 >= 0) idx.push(o0, o0 + 1, a + 1, o0, a + 1, a); o0 = a; }
+      const a = pos.length / 3 - 2; if (o0 >= 0) idx.push(o0, a + 1, o0 + 1, o0, a, a + 1); o0 = a; } // 正面朝外（雙面材質的背面會把法線翻過去：反了的話頭頂朝上的髮片全部變黑）
   };
   /* 一根的路徑：頭頂那段照梳的方向（從分線往兩邊、稍微往後）貼著頭皮走，過了頭最寬的地方就照重力往下垂；碰到頭、脖子、肩膀、胸口就推回外面 off 公分 */
   if (o.collar) { const x0 = xN - 2.5, x1 = xC + 1.2; F.ext = x => x > x0 && x < x1 ? 1.4 : 0; } // 高領：頭髮從領子外面垂
@@ -338,13 +346,16 @@ function* longHairGen(av, sm, M, id, o, phone) { // 分好幾格做（一格約 
      1. 貼著頭皮照梳的方向走（前半從分線往兩邊、額頭那段一定往旁邊、後腦往下），走到頭皮變陡（頭最寬的地方）為止；
      2. 從那裡直直往下垂：每個高度只往「水平」方向推開（頭的部分從頭中心往外、下巴以下往前或往後），讓它在頭、肩膀、胸口、背的外面；
         推開的量先往上做斜坡（碰到肩膀之前就慢慢往前移，不會一下子折過去），過了之後慢慢回來（直直垂，不往身體裡包）。 */
+  const partZ = o.part || 0, yA = F.c.y + 7, yB = F.c.y - (o.crownB || 3.5), field = (q, out) => { const py = Math.max(yB, Math.min(yA, q.y)); out.set(-0.12 - 0.5 * sst(F.c.x + 2, F.c.x - 4, q.x), Math.min(0, q.y - py), q.z - partZ); if (Math.abs(out.z) < 0.05 && Math.abs(out.y) < 0.05) out.z = 0.05; if (q.y > F.c.y + 1 && Math.abs(q.z) < (o.faceW || 6.6) + 0.5 && q.x > xB - 5) out.x = 0.02; return out; }; // 額頭前面：只往兩邊梳（不往下蓋到臉上） // 主要長髮梳的方向：分線（前面）往兩邊、頭頂旋（後面）往外往下
   const snap = (q, off) => { for (let k = 0; k < 3; k++) { const s = F.sd(q.x, q.y, q.z); if (Math.abs(s - off) < 0.05) break; F.grad(q, T0); q.addScaledVector(T0, off - s); } return q; };
   const grow = (p0, comb, off0, ex, o2) => {
-    const pts = [], p = snap(p0.clone(), offAt(off0, p0.x) * 0.15), d = new V3(), n = new V3(); pts.push(p.clone()); let len = 0; // 髮根從頭皮裡長出來（前 3 公分慢慢浮到該有的高度），髮片的開頭藏在別的頭髮底下
+    const pts = [], p = snap(p0.clone(), offAt(off0, p0.x) * 0.15), d = new V3(), n = new V3(); let len = 0; // 髮根從頭皮裡長出來（前 3 公分慢慢浮到該有的高度），髮片的開頭藏在別的頭髮底下
+    if (o2.back) { const q = p.clone(); for (let i = 0; i < o2.back; i++) { F.grad(q, n); (o2.field ? field(q, d) : d.copy(comb)).negate(); tang(d, n); if (d.lengthSq() < 1e-4) break; d.normalize(); const nq = q.clone().addScaledVector(d, 0.7); snap(nq, offAt(off0, nq.x) * 0.15); if (nq.x < q.x - 0.05 || F.sdHead(nq.x, nq.y, nq.z) > 1.5) break; q.copy(nq); if (Math.abs(q.z - partZ) < 0.25 && q.y > yB) break; } p.copy(q); } // 頭頂、前半：髮根退回分線（不然頭頂一撮撮的髮根冒出來，看起來亂）
+    pts.push(p.clone());
     for (let i = 0; i < (o2.walk || 40); i++) { // 1. 頭皮上
-      F.grad(p, n); const face = p.y > F.c.y + 1 && Math.abs(p.z) < faceW && p.x > xB - 4 && !o2.noFace; d.copy(face ? o2.faceComb || comb : comb); tang(d, n); if (d.lengthSq() < 1e-4) break; d.normalize();
+      F.grad(p, n); const face = p.y > F.c.y + 1 && Math.abs(p.z) < faceW && p.x > xB - 4 && !o2.noFace && !o2.field; if (o2.field) field(p, d); else d.copy(face ? o2.faceComb || comb : comb); tang(d, n); if (d.lengthSq() < 1e-4) break; d.normalize();
       if (!face && (d.x < -0.8 || n.x < -0.15 || F.sdHead(p.x, p.y, p.z) > offAt(off0, p.x) + 1.2)) break; if (p.x < ex) return pts; // 離開頭了（到脖子、肩膀）就改成往下垂，不沿著肩膀走
-      p.addScaledVector(d, o2.step || 1); len += o2.step || 1; snap(p, offAt(off0, p.x) * (0.15 + 0.85 * sst(0, 3, len))); pts.push(p.clone());
+      const t0 = p.clone().addScaledVector(d, o2.step || 1), pq = t0.clone(); snap(pq, offAt(off0, pq.x) * (0.15 + 0.85 * sst(0, o2.field ? 10 : 3, len + (o2.step || 1)))); /* 從分線梳過來的：頭頂貼著頭皮（平順），越往下越蓬 */ if (pq.distanceTo(t0) > 2) break; p.copy(pq); len += o2.step || 1; pts.push(p.clone()); // 吸到頭皮上跳太遠（頭底下沒有資料）就停，不要甩出一條
     }
     const x0 = p.x, y0 = p.y, z0 = p.z, st = o2.dstep || 1.2, N = Math.max(2, Math.ceil((x0 - ex) / st)), O = [], ZZ = []; // 2. 往下垂：每個高度要往水平方向推多少（向量）
     for (let i = 0; i <= N; i++) { const x = x0 - i * st, zz = z0 + Math.sign(z0 || 1) * (o2.fan || 0) * (x0 - x); ZZ.push(zz); let dy, dz;
@@ -358,13 +369,14 @@ function* longHairGen(av, sm, M, id, o, phone) { // 分好幾格做（一格約 
     for (let i = 1; i <= N; i++) { const t = Math.min(1, i / 3); pts.push(new V3(x0 - i * st, y0 + O[i][0] * t + Math.sin(wv + i * 0.35) * wa * 0.5, ZZ[i] + O[i][1] * t + Math.cos(wv + i * 0.3) * wa)); }
     return pts.filter((pp, i) => i % 2 === 0 || i === pts.length - 1 || pp.x > xC - 2); // 直直垂下來那段點少一半
   };
-  const c0 = o.c0, c1 = o.c1, root = o.root || c0, nMain = phone ? Math.round(o.n * 0.55) : o.n, partZ = o.part || 0, endX = o.endX, rl = o.rootLen || 4;
+  const c0 = o.c0, c1 = o.c1, root = o.root || c0, nMain = phone ? Math.round(o.n * 0.55) : o.n, endX = o.endX, rl = o.rootLen || 4;
   for (let k = 0, got = 0; k < nMain * 4 && got < nMain; k++) { // 主要的長髮
-    const s = pick(), dz = s.p.z - partZ, side = Math.sign(dz) || 1; if (Math.abs(dz) < 0.3 && s.n.x > 0.3 && s.p.y > F.c.y - 3) continue; // 分線（前面到頭頂）露出一點頭皮
+    const s = pick(), dz = s.p.z - partZ, side = Math.sign(dz) || 1; if (Math.abs(dz) < 0.3 && s.n.x > 0.3 && s.p.y > F.c.y - 3) continue; /* 分線（前面到頭頂）露出一點頭皮 */ if (s.p.y > F.c.y + 2 && Math.abs(dz) < 1.6 && s.n.x < 0.7) continue; // 額頭正中間的髮際：往兩邊梳的方向是零，會皺成一團蓋在瀏海上
     const fw = sst(F.c.y - 4, F.c.y + 1, s.p.y), comb = new V3(-0.2 - 0.8 * (1 - fw), -0.35 * fw - 0.25 * (1 - fw), side * (fw + 0.12 * (1 - fw))).normalize(); // 前半往兩邊梳、後腦直接往下
     const layer = got++ % 3, off = 0.3 + layer * (o.vol || 0.35) + rnd() * 0.25, fb = s.p.y > F.c.y - (o.frontY === undefined ? 1 : o.frontY) ? 1 : -1, ex = endX + rj(6) + (fb > 0 ? 2 : -2);
-    const pts = grow(s.p, comb, off, ex, { fb, faceComb: new V3(-0.15, -0.1, side), fan: o.fan || 0.03, wave: 0.25 });
-    const tone = 0.82 + rnd() * 0.3 - layer * 0.06, w = (o.w || 2.4) * (0.75 + rnd() * 0.5), u0 = rnd() * 0.72, u1 = u0 + 0.24 + rnd() * 0.04;
+    const pts = grow(s.p, comb, off, ex, { fb, faceComb: new V3(-0.15, -0.1, side), fan: o.fan || 0.03, wave: 0.25, field: true, back: s.n.x > 0.15 ? 40 : 0 });
+    if (pts.some(q => q.y > F.c.y + 2.5 && ((q.x < xB - 4 && q.x > xC - 2 && Math.abs(q.z) < faceW - 0.5) || (q.x < xB + 2.2 && q.x >= xB - 4 && Math.abs(q.z) < 3.2)))) { got--; continue; } // 會垂到臉前面（擋住五官）、或皺在額頭中間（蓋住瀏海）的那綹不要
+    const tone = 0.9 + rnd() * 0.16 - layer * 0.05, w = (o.w || 2.4) * (0.75 + rnd() * 0.5), u0 = rnd() * 0.36, u1 = u0 + 0.24 + rnd() * 0.02;
     card(pts, w, u0, u1, (cm, t) => { const r = sst(rl, rl + 5, cm); return [0, 1, 2].map(j => (root[j] + (c0[j] - root[j]) * r + (c1[j] - c0[j]) * sst(0.3, 1, t) * 0.8 * r) * tone); });
     if (got % 60 === 0) yield;
   }
@@ -375,17 +387,23 @@ function* longHairGen(av, sm, M, id, o, phone) { // 分好幾格做（一格約 
       const s = pick(), dz = s.p.z - partZ, side = Math.sign(dz) || 1, ez = Math.abs(dz); if (s.h > 18 || s.h < 3 || s.p.y < F.c.y || ez < 0.4 || ez > faceW) continue;
       const bi2 = Math.floor((dz + faceW) / (2 * faceW) * NB2); if (bin[bi2] >= 2) continue; bin[bi2]++; got++;
       const ex = xB + 0.4 - sst(3, 6.4, ez) * 4.5 + rj(0.8), pts = grow(s.p, new V3(0, 1, side * 0.12), 0.35 + rnd() * 0.4, ex, { noFace: true, step: 0.6, dstep: 0.6, fan: 0.12 * Math.pow(ez / faceW, 2), wave: 0.05 });
-      const u0 = rnd() * 0.85; card(pts, 0.4 + rnd() * 0.35, u0, u0 + 0.1, (cm, t) => { const r = 0.45 + 0.55 * sst(0.3, 1.8, cm); return [0, 1, 2].map(j => (root[j] + (c0[j] - root[j]) * r) + (c1[j] - c0[j]) * 0.6 * t); }); // 瀏海不要深色髮根（照片裡瀏海是淺棕色、透透的）
+      const u0 = 0.63 + rnd() * 0.26; card(pts, 1.0 + rnd() * 0.5, u0, u0 + 0.1, (cm, t) => { const r = 0.45 + 0.55 * sst(0.3, 1.8, cm); return [0, 1, 2].map(j => (root[j] + (c0[j] - root[j]) * r) + (c1[j] - c0[j]) * 0.6 * t); }); // 瀏海不要深色髮根（照片裡瀏海是淺棕色、透透的）
     } }
+  if (o.sweep) for (let k = 0, got = 0; k < 20000 && got < (phone ? Math.round(o.sweep * 0.6) : o.sweep); k++) { // 側分的前髮（王芳）：從分線往右邊斜斜蓋過額頭上緣（在眉毛上面），到太陽穴再順著臉旁垂下來，額頭不會整片露出來
+    const s = pick(), dz = s.p.z - partZ; if (s.h > 30 || s.h < 2 || s.p.y < F.c.y + 1 || dz > 1.2 || dz < -2.2) continue; got++;
+    const pts = grow(s.p, new V3(-0.22, 0.25, -1), 0.45 + rnd() * 0.5, xC - 1 + rj(4), { noFace: true, step: 0.7, fan: 0.06, wave: 0.15, walk: 60 });
+    if (pts.some(q => q.x < xB + 0.6 && q.y > F.c.y + 2.5 && Math.abs(q.z) < faceW - 0.8)) { got--; continue; } // 不能蓋到眉毛、眼睛
+    const tone = 0.95 + rnd() * 0.12, u0 = rnd() * 0.36; card(pts, 1.3 + rnd() * 0.8, u0, u0 + 0.2, (cm, t) => c0.map((v, j) => (v + (c1[j] - v) * (0.25 + 0.5 * t)) * tone));
+  }
   const P2 = idx.length;
-  if (o.wisp) for (let k = 0, got = 0; k < 8000 && got < o.wisp; k++) { // 垂在臉前面的幾綹（王芳，右臉那邊）
-    const s = pick(); if (s.h > 25 || s.p.y < F.c.y + 1 || s.p.z > -3 || s.p.z < -4.6) continue; got++;
-    const pts = grow(s.p, new V3(0, 1, -0.2), 0.7 + rnd() * 0.6, xC - 3 + rj(5), { noFace: true, step: 0.8, fan: 0.2, wave: 0.2 }); // 斜斜地從額頭撇過右眼尾、右臉頰
-    const u0 = rnd() * 0.85; card(pts, 0.25 + rnd() * 0.25, u0, u0 + 0.1, (cm, t) => c0.map((v, j) => v + (c1[j] - v) * (0.3 + 0.5 * t)));
+  if (o.wisp) for (let k = 0, got = 0; k < 8000 && got < o.wisp * 2; k++) { // 垂在臉旁邊的幾綹（王芳）：從太陽穴往外、往下垂在臉頰外側，不擋眼睛
+    const sd = got % 2 ? 1 : -1, s = pick(); if (s.h > 22 || s.p.y < F.c.y || s.p.z * sd < 5.0 || s.p.z * sd > 6.6) continue; got++;
+    const pts = grow(s.p, new V3(-0.3, 0.45, sd * 0.85), 0.8 + rnd() * 0.5, xC - 2 + rj(5), { noFace: true, step: 0.8, fan: 0.12, wave: 0.2 });
+    const u0 = rnd() * 0.36; card(pts, 0.6 + rnd() * 0.3, u0, u0 + 0.12, (cm, t) => c0.map((v, j) => v + (c1[j] - v) * (0.15 + 0.4 * t))); // 密的那一格、顏色跟旁邊頭髮一樣深（稀的那格在臉旁邊會變成一塊灰灰的）
   }
   const G2 = new THREE.BufferGeometry(); G2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G2.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); G2.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); G2.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   G2.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sI, 4)); G2.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sW, 4)); G2.setIndex(idx); G2.computeBoundingSphere();
-  const mat = PP().hairMat(hairCardTex()); mat.vertexColors = true;
+  const mat = PP().hairMat(hairCardTex()); mat.vertexColors = true; { const ob = mat.onBeforeCompile, K = new THREE.Vector3(0.6, o.gloss || 0.26, 0.45); mat.onBeforeCompile = function (sh, r) { ob.call(this, sh, r); sh.uniforms.hairK = { value: K }; }; } // 髮絲高光強一點（有光澤）
   const hm = new THREE.SkinnedMesh(G2, mat); hm.name = 'RN_hair'; hm.userData.rnHair = idx.length / 3; hm.userData.parts = [P1, P2, idx.length]; hm.userData.dbg = { c: F.c.toArray().map(v => +v.toFixed(1)), xC, xN, xS, xB }; hm.frustumCulled = false; hm.castShadow = true; hm.bind(sm.skeleton, sm.bindMatrix);
   const par = sm.parent; par.add(hm); par.children.splice(par.children.indexOf(hm), 1); par.children.unshift(hm); // 放在最前面：別的程式「最後一個蒙皮網格＝身體」
   return { hm, F, xC, xN, xB, xS, M };
@@ -463,7 +481,7 @@ function fatten(av, D) {
   }
   g.attributes.position.needsUpdate = true; g.computeBoundingSphere();
 }
-function loadTex(url) { return new Promise(res => { new THREE.TextureLoader().load(url + '?v=2', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; res(t); }, undefined, () => res(null)); }); }
+function loadTex(url) { return new Promise(res => { new THREE.TextureLoader().load(url + '?v=3', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; res(t); }, undefined, () => res(null)); }); }
 /* 身體貼圖修一修：原本模型的衣服印花、手臂刺青、腿上的深色斑塊照片裡沒有，拿掉。座標是 800×800 的比例。
    copy：把 (sx,sy) 那一塊（fx/fy 左右、上下翻）羽化蓋到 (x,y,w,h)；even：皮膚上比平均暗很多的地方補成平均膚色；cloth：整塊布照明暗重新上色；cap：太亮的邊染成布的顏色 */
 function fixBody(av, ops) {
