@@ -661,7 +661,7 @@ function fatten(av, D) {
   }
   g.attributes.position.needsUpdate = true; g.computeBoundingSphere();
 }
-function loadTex(url) { return new Promise(res => { new THREE.TextureLoader().load(url + '?v=9', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; res(t); }, undefined, () => res(null)); }); }
+function loadTex(url) { return new Promise(res => { new THREE.TextureLoader().load(url + '?v=10', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; res(t); }, undefined, () => res(null)); }); }
 /* 身體貼圖修一修：原本模型的衣服印花、手臂刺青、腿上的深色斑塊照片裡沒有，拿掉。座標是 800×800 的比例。
    copy：把 (sx,sy) 那一塊（fx/fy 左右、上下翻）羽化蓋到 (x,y,w,h)；even：皮膚上比平均暗很多的地方補成平均膚色；cloth：整塊布照明暗重新上色；cap：太亮的邊染成布的顏色 */
 function fixBody(av, ops) {
