@@ -941,7 +941,7 @@ function resume() {
   Sfx.init(); if (Sfx.ctx && Sfx.ctx.state === 'suspended') Sfx.ctx.resume();
   if (!G.started) {
     G.started = true; cam.yaw = P.yaw; cam.pitch = 0.24; cam.dist = 5;
-    if (!G.loadedMsg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。去找【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 8);
+    if (!G.loadedMsg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。去找頭上有金色光環的【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 8);
   }
   G.paused = false; UI.el.overlay.style.display = 'none'; Input.endFrame(); lock();
 }

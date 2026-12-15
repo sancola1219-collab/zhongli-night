@@ -81,13 +81,12 @@
 
   /* ---------- 步驟產生器 ---------- */
   // 走到某個人旁邊和他說話
-  const meet = (who, line, txt) => ({ t: 'custom', text: txt, exit: clearMarks,
-    enter(c) { const n = c[who]; if (n) ring(c, n.x, n.z, 1.3, 0x5ab0ff); },
+  const meet = (who, line, txt) => ({ t: 'custom', who, role: 'talk', text: txt, exit: clearMarks, // who、role：身上的光環和符號（marks.js）
     update(c) { const n = c[who], p = P(); if (!n || n.removed) return true; if (n.hp <= 0) return failLater(c, n.name + '出事了！');
-      if (c.rings && c.rings[0]) c.rings[0].position.set(n.x, W.groundY(n.x, n.z) + 0.06, n.z); MS.target = { x: n.x, z: n.z };
+      MS.target = { x: n.x, z: n.z };
       if (!p.veh && dist(p, n) < 2.8) { n.yaw = Math.atan2(p.x - n.x, p.z - n.z); if (line) say(n, typeof line === 'function' ? line(c) : line, 4); return true; } } });
   // 護送：他跟著你走到目的地（不能開車；他死了就失敗）。ambush(c, k) 可以在走到一半時觸發伏擊
-  const escort = (who, dest, r, txt, ambush) => ({ t: 'custom', text: c => { const n = c[who], p = P(); if (p.veh) return '下車陪' + (n ? n.name : '他') + '走路（他跟不上車子）'; return (typeof txt === 'function' ? txt(c) : txt) + (n && dist(n, p) > 9 ? '（他跟不上了，走慢一點）' : ''); }, exit: clearMarks,
+  const escort = (who, dest, r, txt, ambush) => ({ t: 'custom', who, role: 'escort', text: c => { const n = c[who], p = P(); if (p.veh) return '下車陪' + (n ? n.name : '他') + '走路（他跟不上車子）'; return (typeof txt === 'function' ? txt(c) : txt) + (n && dist(n, p) > 9 ? '（他跟不上了，走慢一點）' : ''); }, exit: clearMarks,
     enter(c) { const n = c[who], d = dest(c); c.dest = d; c.d0 = dist(n, d); mark(c, d.x, d.z, r); n.state = 'follow'; n.leader = P(); n.slot = 1; n.pause = 0; },
     update(c, dt) { const n = c[who], p = P(), d = c.dest; if (n.hp <= 0) return failLater(c, n.name + '死了……');
       if (p.veh) { n.state = 'idle'; n.lookT = G.t + 1; } else if (n.state !== 'follow') { n.state = 'follow'; n.leader = p; n.slot = 1; }
@@ -99,9 +98,9 @@
     enter(c) { const q = center(c); c.find = hideItem(c, q, 3, R, k, label); ring(c, q.x, q.z, R, 0xc77dff); },
     update(c) { const pk = c.find, p = P(); if (!pk || pk.removed) return !!(pk && pk.taken); pk.g.visible = dist(p, pk) < 8; return !!pk.taken; } });
   // 載人：開一台車（可以搶車）停到他旁邊，他就會上車
-  const pickUp = (who, txt) => ({ t: 'custom', exit: clearMarks,
+  const pickUp = (who, txt) => ({ t: 'custom', who, role: 'ride', exit: clearMarks,
     text: c => P().veh ? (Math.abs(P().veh.speed) > 2 ? '在' + c[who].name + '旁邊停車' : '把車開到' + c[who].name + '旁邊') : (typeof txt === 'function' ? txt(c) : txt),
-    enter(c) { const n = c[who]; ring(c, n.x, n.z, 2.0, 0x5ab0ff); },
+    enter(c) { const n = c[who]; MS.target = { x: n.x, z: n.z }; },
     update(c) { const n = c[who], p = P(); if (n.hp <= 0) return failLater(c, n.name + '死了……');
       if (p.veh && p.veh.type !== 'scooter' && dist(p.veh, n) < 5.5 && Math.abs(p.veh.speed) < 2) { c.paxName = n.name; c.paxLook = n.look; E.removeNPC(n); c.aboard = true; UI.sub(n.name + '上車了。', 2); Sfx.pickup(); return true; }
       if (p.veh && p.veh.type === 'scooter' && dist(p.veh, n) < 6) UI.sub('機車載不了，換一台汽車！', 1.2); } });
@@ -115,7 +114,7 @@
       steps: [
         { t: 'goto', at: () => spot('park'), r: 22, text: () => '前往【' + nm('park') + '】找迷路的阿嬤',
           enter(c) { c.ama = person(c, freeNear(spot('park'), 6, 18), { name: '阿嬤', look: look({ female: true, old: true, hairStyle: 'bun', hair: 0xd8d8d8, top: 'long', shirt: 0x8e2a6a, bottom: 'pants', pants: 0x3a3a46, shoes: 'slipper', hat: null, bag: null, scale: 0.88 }), hp: 80 }); } },
-        meet('ama', '少年欸……我出來散步，找不到回家的路了。我家就在附近的巷子裡。', '找到阿嬤（地圖上的藍點），走過去跟她說話'),
+        meet('ama', '少年欸……我出來散步，找不到回家的路了。我家就在附近的巷子裡。', '找到阿嬤（頭上有藍綠色光環），走過去跟她說話'),
         escort('ama', c => homeDoor(c.ama), 3.5, '陪阿嬤走回家（黃圈是她家門口）'),
         { t: 'do', fn(c) { say(c.ama, '到了到了！真是好孩子，這個紅包你拿去喝飲料。', 4); } },
       ] },
@@ -257,11 +256,11 @@
   MS.update = function (dt) { const c = MS.ctx; if (MS.active && c && c.failMsg) { const m = c.failMsg; c.failMsg = null; MS.fail(m); return; } return upd0.apply(this, arguments); };
   const fail0 = MS.fail;
   MS.fail = function () { clearMarks(MS.ctx); return fail0.apply(this, arguments); };
-  // 小地圖：護送、載人的對象是藍點，搜尋範圍是紫點
+  // 小地圖：護送、載人的對象是藍綠色，搜尋範圍是紫點
   const blips0 = MS.blips;
   MS.blips = function () {
     const out = blips0.apply(this, arguments), c = MS.ctx;
-    if (MS.active && MS.active.quest && c) for (const k of ['ama', 'owner', 'vic', 'sick', 'stu', 'wit', 'boss', 'keeper']) { const n = c[k]; if (n && !n.removed && n.hp > 0) out.push({ x: n.x, z: n.z, color: '#5ab0ff', r: 4, edge: true }); }
+    if (MS.active && MS.active.quest && c) for (const k of ['ama', 'owner', 'vic', 'sick', 'stu', 'wit', 'boss', 'keeper']) { const n = c[k]; if (n && !n.removed && n.hp > 0) out.push({ x: n.x, z: n.z, color: '#22ebd1', r: 4, edge: true, npc: n }); }
     return out;
   };
 })();

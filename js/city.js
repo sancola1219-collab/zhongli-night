@@ -1043,7 +1043,7 @@ W.lightGroup = function (q, dx, dz) {
 /* ---------- 地圖（小地圖用 256 公尺一塊的快取，大地圖整區畫一次） ---------- */
 const LC = { 1: '#3a3f46', 2: '#4a4640', 3: '#41444a', 4: '#3e5a32', 5: '#3d6a35', 6: '#2f5a2a', 7: '#4a4a3e', 8: '#5a5240', 9: '#5a3a35', 10: '#4a5040', 11: '#3f6b3a', 12: '#4b7041', 13: '#4a4a52', 14: '#4a5560', 15: '#56887a', 16: '#5a5650' }; // 15：蓄水池、滯洪池（和水同色）
 const WM = W.WATER_MAP = '#56887a', WBANK = '#8e928c'; // 地圖上的水色：照遊戲裡白天看到的溪水、埤塘顏色；河岸水泥
-const RCOL = c => c <= 2 ? '#e8c35a' : c <= 4 ? '#d8d8d8' : c <= 7 ? '#a9adb3' : '#8a8f96';
+const RCOL = c => c <= 2 ? '#ff8a1f' : c <= 4 ? '#d8d8d8' : c <= 7 ? '#a9adb3' : '#8a8f96';
 const mapTiles = new Map();
 function drawMapTile(i, j) {
   const c = document.createElement('canvas'); c.width = c.height = TILE; const x = c.getContext('2d'), X0 = i * TILE, Z0 = j * TILE;

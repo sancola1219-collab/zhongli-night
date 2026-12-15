@@ -62,7 +62,7 @@ L.update = function (dt) {
   if (p.energy < 20 && p.energy > 0) warn('sleep', '好睏……按 [Z] 就能直接躺在地上睡（鋪報紙比較乾淨），或去旅館、網咖睡。', 90);
   if (p.clean < 25) { const t = G.amen && G.amen.nearest('toilet', p.x, p.z); warn('clean', '身上有味道了，路人會躲你。公園廁所、路邊水龍頭可以沖洗' + (t ? '（最近的公廁約 ' + Math.round(t.d / 10) * 10 + ' 公尺）' : '') + '，旅館、租屋處有熱水澡。', 150); }
   if (p.energy <= 0 && !G.busy) { if (p.veh) G.exitVehicle(true); L.sleep('passout', 5, true); }
-  if (G.waypoint && U.dist(p.x, p.z, G.waypoint.x, G.waypoint.z) < 7) { UI.sub('到了：' + G.waypoint.name, 2.5); G.waypoint = null; }
+  if (G.waypoint && U.dist(p.x, p.z, G.waypoint.x, G.waypoint.z) < 7) { UI.sub(G.waypoint.msg || '到了：' + G.waypoint.name, G.waypoint.msg ? 6 : 2.5); G.waypoint = null; } // msg：國道入口（hwmap.js）
   if (L.paper && U.dist(p.x, p.z, L.paper.position.x, L.paper.position.z) > 60) L.paper.visible = false; // 地上的報紙被清掉了
 };
 

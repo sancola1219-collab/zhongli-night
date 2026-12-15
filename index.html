@@ -175,6 +175,13 @@
   .bm-btns { display: none; position: absolute; right: 16px; top: 16px; flex-direction: column; gap: 8px; }
   body.touch .bm-btns { display: flex; } .bm-btns button { width: 46px; height: 46px; border-radius: 50%; font-size: 22px; font-weight: 900; color: #fff; background: rgba(16,20,28,.75); border: 2px solid rgba(255,255,255,.5); }
   body.touch #bigmap > div:last-child { display: none; }
+  /* 大地圖的圖例：橫的畫面放在地圖左邊，直的放在地圖下面，都不蓋到地圖 */
+  #bigmap #maplegend { position: absolute; right: calc(100% + 10px); top: 0; margin: 0; padding: 10px 14px 10px 10px; opacity: 1; text-align: left; white-space: nowrap; display: flex; flex-direction: column; gap: 5px; background: rgba(10,12,18,.92); border: 1px solid rgba(255,255,255,.3); border-radius: 12px; }
+  #maplegend b { font-size: 14px; color: #ffe14d; margin-left: 2px; } #maplegend span { display: flex; align-items: center; gap: 7px; font-size: 13px; } #maplegend i, #maplegend svg { width: 20px; height: 20px; display: block; flex: none; }
+  #maplegend em { font-style: normal; margin-left: -7px; }
+  @media (max-height: 520px) and (min-aspect-ratio: 5/4) { #bigmap #maplegend { top: auto; bottom: 0; display: grid; grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 2px 12px; padding: 7px 10px 7px 7px; } #maplegend b, #maplegend em { display: none; } #maplegend span { font-size: 12px; } #maplegend i, #maplegend svg { width: 17px; height: 17px; } } /* 手機橫拿：左下角兩欄，不蓋小地圖、裝備列和任務目標 */
+  @media (max-height: 520px) and (min-aspect-ratio: 5/4) and (max-width: 780px) { #bigmap #maplegend { grid-template-rows: repeat(10, auto); gap: 0; } }
+  @media (max-aspect-ratio: 5/4) { #bigmap #maplegend { right: 0; left: 0; top: calc(100% + 8px); flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 4px 12px; padding: 7px 10px; } #maplegend b { display: none; } #maplegend span { font-size: 12.5px; } }
   /* 直立的手機：選角色面板改成在下方，上半部看人物 */
   @media (max-width: 760px), (max-height: 520px) {
     #charsel { top: auto; bottom: 1vh; right: 2vw; left: 2vw; width: auto; transform: none; max-height: 56vh; padding: 10px 12px; touch-action: pan-y; }
@@ -218,7 +225,18 @@
 <div id="menu" class="ui"></div>
 <div id="timing" class="ui"><div id="ttitle"></div><div id="tbar"><div id="tzone"></div><div id="tmark"></div></div><div id="thint">指針進到綠色區域時按 [E]</div></div>
 <div id="mapwrap" class="ui"><canvas id="minimap" width="210" height="210"></canvas></div>
-<div id="bigmap" class="ui"><canvas id="bigc" width="760" height="760"></canvas><div class="bm-btns"><button data-bm="close">✕</button><button data-bm="in">＋</button><button data-bm="out">－</button><button data-bm="me">◎</button><button data-bm="clear">⌫</button></div><div>滾輪縮放・拖曳移動・左鍵點一下設定導航點（右鍵清除）・黃線＝建議路線　[M] 關閉地圖</div></div>
+<div id="bigmap" class="ui"><canvas id="bigc" width="760" height="760"></canvas><div class="bm-btns"><button data-bm="close">✕</button><button data-bm="in">＋</button><button data-bm="out">－</button><button data-bm="me">◎</button><button data-bm="clear">⌫</button></div><div id="maplegend"><b>圖例</b>
+<span><i><svg viewBox="0 0 24 24"><path d="M12 3l6.5 17L12 16l-6.5 4z" fill="#fff" stroke="#000"/></svg></i>你的位置</span>
+<span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#ffc521" stroke="#fff" stroke-width="2.4"/><path d="M12 7.5v5.5" stroke="#2a1800" stroke-width="2.8" stroke-linecap="round"/><circle cx="12" cy="16.4" r="1.6" fill="#2a1800"/></svg></i>可接任務的人</span>
+<span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#22ebd1" stroke="#fff" stroke-width="2.4"/></svg></i>任務要找的人</span>
+<span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="#ff4a3a" stroke="#fff" stroke-width="2.4"/></svg></i>要打的敵人</span>
+<span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#3a1600" stroke-width="10"/><path d="M1 12h22" stroke="#ff8a1f" stroke-width="6.5"/></svg></i>國道</span>
+<span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#3a1600" stroke-width="10"/><path d="M1 12h22" stroke="#ffb02e" stroke-width="6.5"/></svg></i>五楊高架</span>
+<span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#3a1600" stroke-width="6.5"/><path d="M1 12h22" stroke="#ffd98a" stroke-width="3.6"/></svg></i>匝道</span>
+<span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#0b7a3f" stroke="#fff" stroke-width="2.4"/><path d="M14.4 17.5v-8M8 17.5q.4-4 5.4-5.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M14.4 5l3.2 5h-6.4z" fill="#fff"/></svg></i>國道入口<em>（點了就導航）</em></span>
+<span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#ffd23d" stroke-width="4"/></svg></i>建議路線</span>
+<span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#7dd3ff" stroke="#000"/><path d="M12 5.5l1.9 4.2 4.6.5-3.4 3 1 4.5-4.1-2.3-4.1 2.3 1-4.5-3.4-3 4.6-.5z" fill="#000"/></svg></i>導航點</span>
+</div><div>滾輪縮放・拖曳移動・左鍵點一下設定導航點（右鍵清除）・點綠色圖示＝導航到國道入口　[M] 關閉地圖</div></div>
 <div id="gps" class="ui"><div id="gpsI">↑</div><div><div id="gpsM"></div><div id="gpsS"></div></div></div>
 <div id="cross" class="ui"></div>
 <div id="tired" class="ui"></div>
@@ -275,6 +293,8 @@
 <script src="js/incidents.js"></script>
 <script src="js/train.js"></script>
 <script src="js/nav.js"></script>
+<script src="js/marks.js"></script>
+<script src="js/hwmap.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/render.js"></script>
 <script src="js/fpview.js"></script>
@@ -299,5 +319,6 @@
 <script src="js/testkit.js"></script>
 <script src="js/selftest.js"></script>
 <!-- 33 段以後的自我測試：js/tests/ 裡一段一個檔案，加在這一行下面 -->
+<script src="js/tests/st33.js"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@
   /* 離任何一條路（含人行步道、小路）多近：用來在圍牆上留門、空地不要擋到路 */
   function nearAnyRoad(x, z, m) {
     const a = W.segGrid.get(W.key(Math.floor(x / W.CELL), Math.floor(z / W.CELL))); if (!a) return false;
-    for (const v of a) { const r = W.roads[v >> 12]; if (r.tu || r.elev) continue; const i = v & 4095, p = r.p, q = near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), lim = r.w / 2 + m; if (q[3] < lim * lim) return true; }
+    for (const v of a) { const r = W.roads[v >> 12]; if (r.tu) continue; const i = v & 4095, p = r.p, q = near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), lim = r.w / 2 + m; if (q[3] < lim * lim && !(r.elev && r.h && r.h[i] + (r.h[i + 1] - r.h[i]) * q[2] > 4.6)) return true; } /* 國道：架高的橋面底下可以放東西，貼著地面的匝道口、實心引道不行（不然圍牆會橫在匝道上） */
     return false;
   }
   /* 這個位置可以放東西嗎：不在車道上、不擋建築和其他東西、不在店裡、不在水裡、不在夜市街上 */

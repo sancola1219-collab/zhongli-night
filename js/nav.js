@@ -25,8 +25,8 @@ Heap.prototype.push = function (f, v) { const a = this.a; a.push([f, v]); let c 
 Heap.prototype.pop = function () { const a = this.a, top = a[0], last = a.pop(); if (a.length) { a[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === c) break; const t = a[m]; a[m] = a[c]; a[c] = t; c = m; } } return top; };
 
 let gScore = null, from = null, fromE = null, seen = null, stamp = 0;
-/* 找路：回傳 { pts:[x,z,...], len, steps:[{x,z,ri}] }；drive=true 遵守單行道 */
-NAV.find = function (ax, az, bx, bz, drive) {
+/* 找路：回傳 { pts:[x,z,...], len, steps:[{x,z,ri}] }；drive=true 遵守單行道；offHw=true 走平面道路（要去國道的匝道入口：不要先從別的入口繞國道過去） */
+NAV.find = function (ax, az, bx, bz, drive, offHw) {
   const filt = e => e.c <= 9;
   const pp = G.player.veh || G.player, s = W.nearestEdge(ax, az, 160, filt, Math.abs(ax - pp.x) + Math.abs(az - pp.z) < 6 && pp.y > 1.5 ? pp.y : undefined), t = W.nearestEdge(bx, bz, 220, filt); // 起點在國道橋面上：從國道出發
   if (!s || !t) return null;
@@ -54,10 +54,10 @@ NAV.find = function (ax, az, bx, bz, drive) {
       const e = EDG[id]; if (!filt(e)) continue;
       const fwd = e.a === q, o = fwd ? e.b : e.a; if (!okDir(e, fwd, drive)) continue;
       if (o === q) continue;
-      open(o, gScore[q] + e.len * (e.mw ? (drive ? (e.mw === 1 ? 0.55 : 0.85) : 4) : e.c >= 8 ? 1.35 : e.c >= 6 ? 1.1 : 1), q, id); // 小巷子稍微不鼓勵；開車走國道比較快，走路不走國道
+      open(o, gScore[q] + e.len * (e.mw ? (offHw ? 8 : drive ? (e.mw === 1 ? 0.55 : 0.85) : 4) : e.c >= 8 ? 1.35 : e.c >= 6 ? 1.1 : 1), q, id); // 小巷子稍微不鼓勵；開車走國道比較快，走路不走國道
     }
   }
-  if (best < 0) return drive ? NAV.find(ax, az, bx, bz, false) : null;
+  if (best < 0) return drive ? NAV.find(ax, az, bx, bz, false, offHw) : null;
   // 回溯
   const chain = []; let q = best;
   while (q >= 0) { chain.push([q, fromE[q]]); q = from[q]; }
@@ -152,7 +152,7 @@ NAV.update = function (dt) {
   let off = false, pr = null;
   if (NAV.route) { pr = project(NAV.route.pts, p.x, p.z); off = pr.d > 28; }
   if (!NAV.route || NAV.key !== key && (moved || NAV.key.split(',')[2] !== String(drive)) || (off && NAV.t <= 0) || (moved && NAV.t <= 0)) {
-    NAV.route = NAV.find(p.x, p.z, tg.x, tg.z, drive); NAV.key = key; NAV.target = { x: tg.x, z: tg.z }; NAV.t = 1.5;
+    NAV.route = NAV.find(p.x, p.z, tg.x, tg.z, drive, !!tg.hw); NAV.key = key; NAV.target = { x: tg.x, z: tg.z }; NAV.t = 1.5;
     pr = NAV.route ? project(NAV.route.pts, p.x, p.z) : null;
   }
   const direct = U.dist(p.x, p.z, tg.x, tg.z);

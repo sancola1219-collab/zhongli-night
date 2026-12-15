@@ -222,11 +222,7 @@ function pass() {
   if (def.after) def.after(first);
 }
 MS.update = function (dt) {
-  for (const g of MS.givers) { // 有工作的人腳下亮黃圈
-    const has = MS.hasJob(g);
-    if (has && !g.marker) g.marker = FX.marker(g.x, g.z, 0xffe14d, 1.0, true);
-    else if (!has && g.marker) { FX.unmark(g.marker); g.marker = null; }
-  }
+  // 有工作的人、任務要找的人、敵人身上的光環在 marks.js
   if (G.inc) G.inc.update(dt); // 路上的突發事件
   const def = MS.active;
   if (!def) return;
@@ -244,7 +240,7 @@ MS.update = function (dt) {
       break;
     case 'getin':
       done = p.veh === c.veh;
-      if (MS.marker && c.veh) { MS.marker.position.set(c.veh.x, 0, c.veh.z); MS.target = { x: c.veh.x, z: c.veh.z }; }
+      if (MS.marker && c.veh) { MS.marker.position.set(c.veh.x, c.veh.y > 0.5 ? c.veh.y : 0, c.veh.z); MS.target = { x: c.veh.x, z: c.veh.z }; }
       break;
     case 'kill': done = c.targets.every(n => n.hp <= 0); break;
     case 'pickup': done = !!c.pk.taken; break;
@@ -260,7 +256,7 @@ MS.blips = function () {
     const c = MS.ctx;
     if (MS.target) out.push({ x: MS.target.x, z: MS.target.z, color: '#ffe14d', r: 6, edge: true, pulse: true });
     if (c.veh && !c.veh.removed && G.player.veh !== c.veh) out.push({ x: c.veh.x, z: c.veh.z, color: '#5ab0ff', r: 5, edge: true });
-    for (const n of c.targets) if (n.hp > 0 && !n.removed) out.push({ x: n.x, z: n.z, color: '#ff4d4d', r: 4, edge: false });
+    for (const n of c.targets) if (n.hp > 0 && !n.removed) out.push({ x: n.x, z: n.z, color: '#ff4d4d', r: 4, edge: false, npc: n }); // npc：地圖上由 marks.js 畫
   }
   if (G.inc) for (const b of G.inc.blips()) out.push(b);
   return out;
