@@ -1305,14 +1305,14 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
       const look = v => !!(v && v.gopt.police && v.cop && v.cop.dec.length >= 4 && v.cop.bars.length >= 1), lit = v => !!(v && v.cop.bars.some(b => b.L.some(q => q.m.material.isMeshBasicMaterial)));
       ok('五星通緝：警方出動戰車和直升機（深藍警方塗裝、「警察 POLICE」字樣、紅藍警示燈會閃），戰車沿著馬路開過來，兩台都不會穿進房子，一直叫也最多各 1 台', tIn >= 0 && hIn >= 0 && look(tk) && look(hl) && lit(tk) && lit(hl) && minTD < 100 && bad === 0 && maxT === 1 && maxH === 1,
         '戰車 ' + tIn + ' 秒到、最近 ' + Math.round(minTD) + ' m、直升機 ' + hIn + ' 秒到、塗裝 ' + look(tk) + '/' + look(hl) + '、警示燈 ' + lit(tk) + '/' + lit(hl) + '、穿房子 ' + bad + ' 格、最多 ' + maxT + '／' + maxH + ' 台');
-      // 32-2 威力兩成：主砲、飛彈、導彈的傷害是玩家版的 0.2 倍，爆炸範圍 0.6 倍；真的有開砲、射飛彈、發導彈
+      // 32-2 威力：主砲 0.2 倍、直升機飛彈 0.3 倍、導彈 0.25 倍，都比玩家的弱；真的有開砲、射飛彈、發導彈
       const by = k => rec.filter(q => q.kind === k), sh = by('shell'), rk = rec.filter(q => q.kind === 'rocket' && q.vel > 50), ms = rec.filter(q => q.kind === 'rocket' && q.vel <= 50), eq = (a, b) => Math.abs(a - b) < 0.01;
-      const pw = sh.length && rk.length && ms.length && sh.every(q => eq(q.D, 430 * 0.2) && eq(q.R, 8.5 * 0.6)) && rk.every(q => eq(q.D, 170 * 0.2) && eq(q.R, 5.5 * 0.6)) && ms.every(q => eq(q.D, 520 * 0.2) && eq(q.R, 7.5 * 0.6));
-      ok('警方戰車、直升機的威力是玩家版的兩成（主砲 430→86、飛彈 170→34、導彈 520→104，爆炸範圍 ×0.6）', !!pw, '主砲 ' + sh.length + ' 發（' + (sh[0] ? sh[0].D : '-') + '）、飛彈 ' + rk.length + ' 發（' + (rk[0] ? rk[0].D : '-') + '）、導彈 ' + ms.length + ' 枚（' + (ms[0] ? ms[0].D : '-') + '）');
+      const pw = sh.length && rk.length && ms.length && sh.every(q => eq(q.D, 430 * 0.2) && eq(q.R, 8.5 * 0.6)) && rk.every(q => eq(q.D, 170 * 0.3) && eq(q.R, 5.5 * 0.7)) && ms.every(q => eq(q.D, 520 * 0.25) && eq(q.R, 7.5 * 0.6));
+      ok('警方戰車、直升機的威力比玩家版弱（主砲 430→86、飛彈 170→51、導彈 520→130，爆炸範圍也比較小）', !!pw, '主砲 ' + sh.length + ' 發（' + (sh[0] ? sh[0].D : '-') + '）、飛彈 ' + rk.length + ' 發（' + (rk[0] ? rk[0].D : '-') + '）、導彈 ' + ms.length + ' 枚（' + (ms[0] ? ms[0].D : '-') + '）');
       // 32-3 手機、省電畫質：直升機一次射 3 發（電腦 4 發）
       const burst = () => { const c = CH.heli && CH.heli.copAI; if (!c) return -1; for (let k = 0; k < 12; k++) { c.rk = 0; c.burst = 0; const r0 = CH.stats.rockets; hold5(1); if (CH.stats.rockets > r0) return CH.stats.rockets - r0; } return -1; };
       const bPC = burst(); G.quality = 0; const bLow = burst(); G.quality = q0;
-      ok('手機／省電畫質：警方直升機一次射的飛彈比電腦少（3 發對 4 發），主砲的火光煙霧也減量', bPC === 4 && bLow === 3, '電腦 ' + bPC + ' 發、手機 ' + bLow + ' 發');
+      ok('手機／省電畫質：警方直升機一次射的飛彈比電腦少（4 發對 5 發），主砲的火光煙霧也減量', bPC === 5 && bLow === 4, '電腦 ' + bPC + ' 發、手機 ' + bLow + ' 發');
       // 32-4 導彈閃得掉：站著不動會被打中；往旁邊跑就閃掉
       const park = W.spot('park'), mis = run => {
         E.clearPolice(); noCops(); T.tp(park.x, park.z, park.yaw); G.sim(0.3); CH.cdT = 999; const h = CH.spawnHeli(park.x + 70, park.z, W.groundY(park.x, park.z) + 30); const c = h.copAI; c.rk = 999; c.ms = 999; c.R = 70;
@@ -1324,7 +1324,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
         return { fired: CH.stats.missiles > m0, d: bm ? Math.hypot(bm.x - px, bm.z - pz) : -1, hurt };
       };
       const st = mis(false), rn = mis(true);
-      ok('警方導彈閃得掉：站著不動會被打中受傷；往旁邊跑（轉彎慢、最後一段不修正）就閃掉', st.fired && rn.fired && st.hurt > 5 && rn.hurt === 0 && rn.d > 3, '站著：離爆點 ' + st.d.toFixed(1) + ' m、扣 ' + Math.round(st.hurt) + ' 血；跑開：離爆點 ' + rn.d.toFixed(1) + ' m、扣 ' + Math.round(rn.hurt) + ' 血');
+      ok('警方導彈閃得掉：站著不動會被打中受傷；往旁邊跑（轉彎慢、最後一段不修正）就閃掉', st.fired && rn.fired && st.hurt > 5 && st.hurt < 100 && rn.hurt === 0 && rn.d > 3, '站著：離爆點 ' + st.d.toFixed(1) + ' m、扣 ' + Math.round(st.hurt) + ' 血；跑開：離爆點 ' + rn.d.toFixed(1) + ' m、扣 ' + Math.round(rn.hurt) + ' 血');
       // 32-5 打得爆：戰車變殘骸、直升機冒火掉下來才爆；警方的不能上；之後 60 秒內不會再派
       E.clearPolice(); noCops(); T.tp(ST.x, ST.z, ST.yaw); G.sim(0.3);
       const t2 = CH.spawnTank(ST.x + 40, ST.z, 0), h2 = CH.spawnHeli(ST.x - 40, ST.z), noRide = E.reachDist(t2, p.x, p.z) > 1e8 && E.reachDist(h2, p.x, p.z) > 1e8, sT = CH.stats.spawnT, sH = CH.stats.spawnH;

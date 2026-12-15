@@ -1,15 +1,15 @@
 'use strict';
 /* 五星通緝：警方出動戰車和直升機（玩家要求：「當我達到五星星等級，警察也能開戰車和直升機，是我目前持有戰車和直升機的弱化8成威力的版本」）
    模型、動畫用玩家的戰車（tank.js）和直升機（heli.js），塗成警方的深藍色、白字「警察 POLICE」、紅藍警示燈。
-   武器威力只有玩家版的兩成（CH.K）：主砲、飛彈、導彈的傷害 ×0.2，爆炸範圍 ×0.6。
+   武器威力比玩家版弱很多：戰車主砲 ×0.2（CH.K）；直升機後來照玩家要求調強一點：飛彈 ×0.3（CH.KR）、導彈 ×0.25（CH.KM），還是比玩家的弱。
    戰車：沿著馬路開過來，看得到人、距離夠近就停下來轉砲塔開砲（裝填比玩家慢）。
    直升機：在玩家附近繞圈，飛得比附近的房子高；一次射幾發飛彈，隔一陣子發一枚導彈（轉彎慢、最後一段不再修正，跑起來或躲到房子後面就閃得掉）。
    同一時間最多 1 台戰車、1 台直升機，被打爆 60 秒後才會再派；星數降到 5 以下就撤走。警方的戰車、直升機不能搶來開；打爆後是燒黑的殘骸。 */
 (function () {
 const W = G.world, E = G.ent, A = G.arms, TK = G.tank, HL = G.heli; if (!W || !W.ready || !E || !A || !TK || !HL) return;
-const K = 0.2; // 威力：玩家版的兩成
-const CH = G.copHeavy = { K, on: true, tank: null, heli: null, cdT: 0, cdH: 0, t5: 0, delayT: 6, delayH: 12, CD: 60, MAXT: 1, MAXH: 1,
-  dmg: { shell: 430 * K, rocket: 170 * K, missile: 520 * K }, rad: { shell: 8.5 * 0.6, rocket: 5.5 * 0.6, missile: 7.5 * 0.6 }, stats: { shells: 0, rockets: 0, missiles: 0, spawnT: 0, spawnH: 0 } };
+const K = 0.2, KR = 0.3, KM = 0.25; // 威力（玩家版的幾倍）：戰車主砲、直升機飛彈、直升機導彈
+const CH = G.copHeavy = { K, KR, KM, on: true, tank: null, heli: null, cdT: 0, cdH: 0, t5: 0, delayT: 6, delayH: 12, CD: 60, MAXT: 1, MAXH: 1,
+  dmg: { shell: 430 * K, rocket: 170 * KR, missile: 520 * KM }, rad: { shell: 8.5 * 0.6, rocket: 5.5 * 0.7, missile: 7.5 * 0.6 }, stats: { shells: 0, rockets: 0, missiles: 0, spawnT: 0, spawnH: 0 } };
 const P = () => G.player, V3 = THREE.Vector3, rgb = Batch.rgb;
 const low = () => !!(G.touch && G.touch.on) || G.quality === 0; // 手機、省電：少一點彈、少一點煙
 
@@ -107,7 +107,7 @@ CH.spawnHeli = function (x, z, y) {
   if (x === undefined) { const a = Math.random() * Math.PI * 2; x = o.x + Math.cos(a) * 230; z = o.z + Math.sin(a) * 230; }
   if (y === undefined) y = Math.min(HL.CEIL - 6, Math.max((o.y || 0) + 60, HL.floorAt(x, z, HL.CEIL - 1, 0) + 14));
   yaw = Math.atan2(o.x - x, o.z - z);
-  const v = HL.spawn(x, z, yaw, y), T = v.hl; v.copUnit = 'heli'; v.stolen = true; v.hp = 1200; v.blame = false;
+  const v = HL.spawn(x, z, yaw, y), T = v.hl; v.copUnit = 'heli'; v.stolen = true; v.hp = 1400; /* 玩家的是 1500 */ v.blame = false;
   Object.assign(T, { air: true, rpm: 1, vx: Math.sin(yaw) * 20, vy: 0, vz: Math.cos(yaw) * 20, floor: 0 });
   v.copAI = { ang: Math.atan2(z - o.z, x - o.x), dir: Math.random() < 0.5 ? -1 : 1, R: U.rand(44, 56), alt: y, altT: 0, losT: 0, los: false, rk: 3, burst: 0, bt: 0, ms: 7, leave: false, leaveT: 0 };
   paintHeli(v); CH.heli = v; CH.stats.spawnH++; return v;
@@ -187,10 +187,10 @@ function heliAI(v, dt) {
   c.losT -= dt; if (c.losT <= 0) { c.losT = 0.3; c.los = !p.dead && d < 230 && los(v.x, v.y + 0.8, v.z, tg.x, ty, tg.z); }
   if (c.leave || p.dead) return;
   const face = Math.abs(U.angDiff(v.yaw, Math.atan2(tg.x - v.x, tg.z - v.z))) < 0.35, L = low();
-  c.rk -= dt; if (c.rk <= 0 && c.los && face && d < 180) { c.rk = L ? 7 : 5.5; c.burst = L ? 3 : 4; c.bt = 0; }
+  c.rk -= dt; if (c.rk <= 0 && c.los && face && d < 180) { c.rk = L ? 5.8 : 4.5; c.burst = L ? 4 : 5; c.bt = 0; }
   if (c.burst > 0) { c.bt -= dt; if (c.bt <= 0) { c.bt = 0.15; c.burst--; c.side = -(c.side || 1); const m = muzzle(v, c.side * 1.38, 1.0, 0.6); let ux = tg.x - m.x, uy = ty - m.y, uz = tg.z - m.z; const l = Math.hypot(ux, uy, uz) || 1;
-    A.launch('rpg', m.x, m.y, m.z, ux / l, uy / l, uz / l, null, 'police', { kind: 'rocket', vel: 80, R: CH.rad.rocket, D: CH.dmg.rocket, ignore: v, wd: { spread: 0.03, vel: 80 } }); CH.stats.rockets++; Sfx.shot('rpg', Math.min(0.8, Sfx.vol(v.x, v.z) * 2)); } }
-  c.ms -= dt; if (c.ms <= 0 && c.los && d < 220) { const r = T.mis.find(q => q.t <= 0); if (r) { c.ms = L ? 13 : 10; fireMissile(v, r, tg, ty); } }
+    A.launch('rpg', m.x, m.y, m.z, ux / l, uy / l, uz / l, null, 'police', { kind: 'rocket', vel: 80, R: CH.rad.rocket, D: CH.dmg.rocket, ignore: v, wd: { spread: 0.024, vel: 80 } }); CH.stats.rockets++; Sfx.shot('rpg', Math.min(0.8, Sfx.vol(v.x, v.z) * 2)); } }
+  c.ms -= dt; if (c.ms <= 0 && c.los && d < 220) { const r = T.mis.find(q => q.t <= 0); if (r) { c.ms = L ? 10.5 : 8; fireMissile(v, r, tg, ty); } }
 }
 function fireMissile(v, r, tg, ty) {
   r.t = 9; r.m.visible = false; const m = muzzle(v, r.x, r.y - 0.1, 0.4); let ux = tg.x - m.x, uy = ty - m.y, uz = tg.z - m.z; const l = Math.hypot(ux, uy, uz) || 1;
