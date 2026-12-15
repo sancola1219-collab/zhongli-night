@@ -44,7 +44,8 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
 
   // 2. NPC 交談
   fresh(); T.tp(ST.x, ST.z); G.sim(2); let n = civ('flee'); n.pause = 60; T.tp(n.x + 1.2, n.z); G.sim(0.1);
-  T.tap('KeyE'); ok('E 開啟對話', G.busy && n.state === 'talk', UI.el.dname.textContent);
+  T.tap('KeyE'); for (let k = 0; k < 5 && !UI.D; k++) { fresh(); T.tp(ST.x, ST.z); G.sim(2); n = civ('flee') || n; n.pause = 60; T.tp(n.x + 1.2, n.z); G.sim(0.1); T.tap('KeyE'); } /* 剛好旁邊有別的互動（店、站牌）就換一個路人，不然整套測試會在這裡中斷 */
+  ok('E 開啟對話', G.busy && n.state === 'talk', UI.el.dname.textContent);
   const pickC = txt => 'Digit' + (UI.D.o.choices.findIndex(c => c.text.indexOf(txt) === 0) + 1);
   const toEnd = () => { while (UI.D && UI.D.i < UI.D.o.lines.length - 1) T.tap('KeyE'); };
   const hasLines = UI.D && UI.D.o.lines.length >= 1; toEnd(); T.tap(pickC('離開')); ok('選「離開」結束對話', hasLines && !G.busy);
