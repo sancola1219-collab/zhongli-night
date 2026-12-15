@@ -1,7 +1,7 @@
 'use strict';
 /* 一鍵自我檢查：在瀏覽器主控台輸入 SelfTest() ，會快轉跑過主要玩法並回報每一項是否通過。
    地點都用真實中壢的地標（W.anchors）。會用第 9 格存檔測試，不會動到玩家的 1～3 格。 */
-window.SelfTest = function () {
+window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/tests/ 裡登記的那幾段（不跑 0～32 段）；SelfTest({ from: 33 })：33 段以後
   TestKit();
   const p = G.player, E = G.ent, W = G.world, MS = G.missions, A = W.anchors, out = [];
   const ok = (name, cond, info) => out.push((cond ? '✔ ' : '✘ ') + name + (info !== undefined ? '  [' + info + ']' : ''));
@@ -11,8 +11,10 @@ window.SelfTest = function () {
   const ST = W.spot('station'), SG = A.sogo;
   const slot0 = G.slot, ia0 = G.infAmmo; G.infAmmo = false; if (G.copHeavy) G.copHeavy.on = false; /* 五星時警方的戰車、直升機只在第 32 段測 */ /* 其他項目測的是原本要買子彈的規則；子彈無限另外測 */ G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
   try {
+  const only = opt && (opt.only || (opt.from ? G.tests.filter(q => q.n >= opt.from).map(q => q.n) : null));
   MS.done = {}; p.money = 5000; p.bank = 0; p.weapons = { fist: true }; p.ammo = { pistol: 0, smg: 0, shotgun: 0 }; G.raining = false; G.rain = 0; G.wT = 9999; p.runMul = 1;
 
+  if (!only) {
   // 0. 真實中壢地圖
   const need = ['station', 'police', 'hospital', 'sogo', 'market', 'temple', 'cycu', 'ncu', 'park', 'river'];
   ok('地標都找到了（車站、分局、醫院、SOGO、夜市、仁海宮、中原、中央…）', need.every(k => A[k]), need.filter(k => !A[k]).join(',') || need.map(k => A[k].name).slice(0, 5).join('、'));
@@ -1388,6 +1390,10 @@ window.SelfTest = function () {
     } catch (e) { ok('第 30 段（背包和武器）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
     finally { for (const q of made) if (q && !q.removed) E.removeNPC(q); G.stopAct(); if (G.fpv.on) T.tap('KeyV'); Input.mb[2] = false; p.crouch = false; p.weapons = w30; p.ammo = a30; G.setWeapon('fist'); G.clock = ck30; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
   }
+  }
+  /* 33 段以後：js/tests/*.js 用 G.tests.push({ n, name, run(c) {} }) 登記。c 裡有 ok、fresh、civ、clearAround、ST、SG、p、E、W、MS、A、T */
+  for (const q of G.tests.slice().sort((a, b) => a.n - b.n)) { if (only && !only.includes(q.n)) continue;
+    try { q.run({ ok, fresh, civ, clearAround, ST, SG, p, E, W, MS, A, T: window.T, out }); } catch (e) { ok('第 ' + q.n + ' 段（' + q.name + '）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); } }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
   if (G.inc) G.inc.off = false; G.infAmmo = ia0; if (G.copHeavy) G.copHeavy.on = true;
   const fails = out.filter(q => q[0] === '✘').length;

@@ -393,6 +393,7 @@ function nearestInteract() {
   { const ic = G.inc && G.inc.interact(); if (ic) return ic; } // 路上的突發事件：勸架、撲倒小偷、急救…
   { const gi = G.gangs && G.gangs.interact && G.gangs.interact(); if (gi) return gi; } // 街頭幫派：繳保護費、說想加入、嗆聲（gangs.js）
   { const ti = G.train && G.train.interact(); if (ti) return ti; } // 火車站：買票進站、上車、出站（train.js）
+  for (const f of G.interacts) { const it = f(); if (it) return it; } // 後來加的系統：回傳 { label, act } 或 null
   for (const s of W.shops) if (U.dist(s.x, s.z, P.x, P.z) < s.r) return { label: s.name + (s.veh ? '（要把車開進來）' : '') + (E.isOpen(s.id) ? '' : '（打烊）'), act: () => openShop(s) };
   for (const b of (W.busStops || [])) if (U.dist(b.x, b.z, P.x, P.z) < 2.4) return { label: '搭公車（$15）', act: () => UI.menu(G.life.menus.bus()) };
   if (P.roof) { const r = P.roof; if (U.dist(P.x, P.z, r.dx, r.dz) < 2.2) return { label: '搭電梯下樓', act: () => leaveRoof() }; return null; }
@@ -801,6 +802,7 @@ function snapshot() {
   const c = G.charOf ? G.charOf(P.char) : null;
   return { v: 2, char: P.char, pname: P.pname, x: Math.round(P.x * 10) / 10, z: Math.round(P.z * 10) / 10, yaw: P.yaw,
     money: P.money, bank: P.bank, weapons: P.weapons, ammo: P.ammo, done: MS.done, look: P.look, clock: G.clock, day: G.day, date0: G.date0,
+    ext: Object.keys(G.saveExt).reduce((o, k) => { const v = G.saveExt[k].get(); if (v !== undefined) o[k] = v; return o; }, {}), // 後來加的系統自己要存的東西
     food: P.food, energy: P.energy, clean: P.clean, items: P.items, rentUntil: P.rentUntil, luckDay: P.luckDay,
     meta: { name: P.pname, cname: c ? c.title : '', money: P.money + P.bank, day: G.day, date: G.life.dateStr(), time: G.life.hhmm(), area: W.areaName(P.x, P.z), done: Object.keys(MS.done).length, at: Date.now() } };
 }
@@ -830,7 +832,7 @@ G.newGame = function (c, name, slot) {
   for (const w of (c.weapons || [])) P.weapons[w] = true;
   for (const k in (c.ammo || {})) if (WEAPONS[k] && !WEAPONS[k].melee) P.ammo[k] = c.ammo[k] | 0; if (G.arms) G.arms.mag = {}; // 開局的子彈（衝鋒槍、火箭筒），彈匣重新裝滿
   P.items = Object.assign({ paper: 0, umb: false }, c.items || {}); P.food = 80; P.energy = 90; P.clean = 90; P.rentUntil = 0; P.luckDay = -1;
-  MS.done = {}; G.clock = c.clock || 9;
+  MS.done = {}; G.clock = c.clock || 9; for (const k in G.saveExt) G.saveExt[k].set(undefined);
   const st = W.anchors.station; if (st) placeAt(st.cx, st.cz, st.cyaw + Math.PI);
   G.setWeapon('fist'); G.started = false; G.resume(); save();
   if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。身上帶著衝鋒槍和火箭筒，子彈無限（' + (G.touch && G.touch.on ? '點「換武器」拿出來' : '按 3 拿衝鋒槍、按 8 拿火箭筒') + '）。去找【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 9);
@@ -844,7 +846,7 @@ G.loadSlot = function (slot) {
   P.money = s.money | 0; P.bank = s.bank | 0; P.weapons = { fist: true };
   for (const w of WORDER) if (s.weapons && s.weapons[w]) P.weapons[w] = true;
   for (const k of WORDER) if (!WEAPONS[k].melee) P.ammo[k] = (s.ammo && s.ammo[k]) | 0;
-  MS.done = s.done || {};
+  MS.done = s.done || {}; for (const k in G.saveExt) G.saveExt[k].set(s.ext ? s.ext[k] : undefined);
   if (typeof s.clock === 'number') G.clock = s.clock;
   if (typeof s.day === 'number') { G.day = s.day; G.date0 = s.date0 || G.date0; }
   for (const k of ['food', 'energy', 'clean', 'rentUntil', 'luckDay']) if (typeof s[k] === 'number') P[k] = s[k];
@@ -866,6 +868,7 @@ function tick(dt) {
   syncPlayer(dt);
   MS.update(dt); if (G.nav) G.nav.update(dt); if (G.fpv) G.fpv.update(dt);
   if (G.train) G.train.update(dt); // 火車、平交道（train.js）
+  for (const f of G.onTick) f(dt); // 後來加的系統（光環、搜刮、快艇、殭屍…）：自己的檔案裡 G.onTick.push(fn)
   if (G.meal) G.meal.update(dt); // 手上、桌上的食物
   FX.update(dt); W.update(dt);
   updateCamera(dt);

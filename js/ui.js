@@ -195,6 +195,7 @@ const UI = {
     for (const r of W.rooms) if (FR[r.type]) B(r.x, r.z, '#ffb347', 2.6, null, false); // 吃的店（橘色小點）
     for (const s of W.shops) if (!s.noMarker || s.room || s.stall || s.mini) B(s.x, s.z, s.color, s.stall ? 3 : s.small ? 4 : 7, s.small || s.stall ? null : s.icon, false);
     if (G.realnpc && G.realnpc.drawMarks) G.realnpc.drawMarks(c, toPx, { mini: true, S }); // 真人 NPC（韋辰、三元、成蓉、王芳）
+    for (const f of G.mapMarks) f(c, toPx, { mini: true, S, sc, pulse, mark: B }); // 後來加的系統要畫在地圖上的標示
     if (G.waypoint) B(G.waypoint.x, G.waypoint.z, '#7dd3ff', 6 * pulse, '★', true);
     if (Math.floor(performance.now() / 300) % 2) for (const n of G.npcs) if (n.report && !n.report.inc.done && n.hp > 0) B(n.x, n.z, '#ff3030', 4, null, true); // 正在報警的人
     for (const g of MS.givers) if (MS.hasJob(g)) B(g.x, g.z, '#ffe14d', 8, g.icon, true);
@@ -283,6 +284,7 @@ const UI = {
     };
     for (const s of W.shops) if (!s.room && !(s.noBig && v.s < 1.2)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 水龍頭太多，放大到很近才畫
     if (G.realnpc && G.realnpc.drawMarks) G.realnpc.drawMarks(b, toPx, { S, font: W.FONT }); // 真人 NPC：「人」字加名字
+    for (const f of G.mapMarks) f(b, toPx, { mini: false, S, sc: v.s, pulse, mark: BB });
     if (G.waypoint) BB(G.waypoint.x, G.waypoint.z, '#7dd3ff', 9 * pulse, '★');
     for (const g of MS.givers) if (MS.hasJob(g)) BB(g.x, g.z, '#ffe14d', 10, g.icon);
     for (const q of MS.blips()) BB(q.x, q.z, q.color, q.r * pulse, q.ch || null);

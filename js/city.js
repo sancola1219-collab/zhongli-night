@@ -248,6 +248,9 @@ B.forEach((b, bi) => {
   push(bTile, key(Math.floor(b.cx / TILE), Math.floor(b.cz / TILE)), b);
 });
 W.bTile = bTile;
+/* 房子的固定編號：用位置算，不用陣列順序（b.i 會隨地圖資料變動），存檔、室內的亂數種子都用這個 */
+W.onRegion = []; // 地圖分區載入後呼叫 fn(區)：新的房子、水域已經加進來了（現在整個中壢一次載完，還不會呼叫）
+W.bldKey = b => b.key || (b.key = Math.round(b.cx * 2) + '_' + Math.round(b.cz * 2) + '_' + Math.round(b.a || 0));
 /* 每 32 公尺格子的建築密度（決定地面是水泥還是草地） */
 const dens = new Map(); for (const b of B) { const k = key(Math.floor(b.cx / CELL), Math.floor(b.cz / CELL)); dens.set(k, (dens.get(k) || 0) + 1); }
 W.density = (i, j) => dens.get(key(i, j)) || 0;

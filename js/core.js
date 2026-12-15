@@ -7,6 +7,12 @@ const G = {
   t: 0, paused: true, started: false, busy: false,
   npcs: [], vehicles: [], pickups: [],
   clock: 17, shake: 0, mat: {},
+  /* 給後來加的系統用的接點（各寫各的檔案，不用一直改 main.js、ui.js）：
+     onTick：每格 fn(dt)；interacts：按 E 的互動 fn() → { label, act } 或 null；
+     mapMarks：地圖標示 fn(ctx, toPx, { mini, S, sc, pulse, mark(x, z, 顏色, 半徑, 字, 出界時貼在邊上) })；
+     saveExt[名字] = { get() → 要存的東西（undefined 就不存）, set(v) 讀檔／開新遊戲時呼叫，沒有資料時 v 是 undefined }；
+     tests：自我測試段落 { n, name, run(c) }，寫在 js/tests/ 底下 */
+  onTick: [], interacts: [], mapMarks: [], saveExt: {}, tests: [],
 };
 
 const U = {
