@@ -91,7 +91,7 @@ function ckLoop(n, k) { const o = [], A = CK.r, W0 = CK.w - A, zm0 = CK.z0 + A, 
 
 /* ================= 船殼＋甲板＋駕駛艙 ================= */
 const HX = -0.42; BM.HX = HX; // 駕駛座在右舷
-const WH = BM.WH = { x: HX, y: 0.5, z: 0.5, r: 0.172, tilt: 0.62 }; // 方向盤：中心、半徑、往上仰
+const WH = BM.WH = { x: HX, y: 0.52, z: 0.4, r: 0.172, tilt: 0.62 }; // 方向盤：中心、半徑、往上仰
 function hull(b, o) {
   const Q = o.Q, sch = SCH[o.s || 0], C = o.wreck ? (c => { const r = rgb(c), l = 0.3 * r[0] + 0.5 * r[1] + 0.2 * r[2]; return l > 0.3 ? 0x3b3834 : l > 0.08 ? 0x262422 : 0x171615; }) : (c => c), T = stations(Q), sg = n => Q ? n : Math.max(5, Math.round(n * 0.6)), IN = [0, 0.1, 0.4];
   const mk = (f, n) => T.map(t => { const r = []; for (let j = 0; j <= n; j++) r.push(f(t, j / n)); return r; });
@@ -129,13 +129,13 @@ function hull(b, o) {
     const W0 = CK.w - CK.in, np = Q ? 13 : 9, pw = W0 * 2 / np, R1 = CK.r - CK.in, zc = x => { const d = Math.max(0, Math.abs(x) - (CK.w - CK.r)); return R1 - Math.sqrt(Math.max(0, R1 * R1 - d * d)); };
     for (let i = 0; i < np; i++) { const x0 = -W0 + i * pw, x1 = x0 + pw - (Q ? 0.008 : 0), e0 = Math.max(zc(x0), zc(x1)) + CK.in; pb(b, 'wood'); b.quad([x0, CK.sole, CK.z1 - e0], [x1, CK.sole, CK.z1 - e0], [x1, CK.sole, CK.z0 + e0], [x0, CK.sole, CK.z0 + e0], [0, 1, 0], undefined, rgb(C([0xa9784a, 0xb5834f, 0x9e6f43, 0xae7d4d][(i * 7) % 4]))); }
     pb(b, 'rubber'); b.plane(-W0, CK.z0 + CK.in, W0, CK.z1 - CK.in, CK.sole - 0.004, 0x151515); }
-  dash(b, o, C, sch); for (const x of [-0.42, 0.42]) seat(b, x, -0.08, C, sch, Q); bench(b, C, sch, Q); aft(b, o, C, sch); rails(b, o, C); lights(b, o, C);
+  dash(b, o, C, sch); for (const x of [-0.42, 0.42]) seat(b, x, -0.03, C, sch, Q); bench(b, C, sch, Q); aft(b, o, C, sch); rails(b, o, C); lights(b, o, C);
 }
 /* 儀表台：一整片往駕駛座彎下來的曲面，駕駛前面鼓起一塊儀表罩 */
 const PROF = [[1.0, 0.62], [0.95, 0.66], [0.86, 0.685], [0.79, 0.672], [0.755, 0.64], [0.735, 0.59], [0.74, 0.5], [0.765, 0.42], [0.8, 0.33], [0.83, 0.2], [0.85, 0.0], [0.86, -0.2]];
 function dash(b, o, C, sch) {
   const Q = o.Q, N = Q ? 34 : 14, hump = x => Math.exp(-Math.pow(Math.abs(x - HX) / 0.25, 4)), rows = [];
-  for (let i = 0; i <= N; i++) { const x = lerp(-CK.w + 0.01, CK.w - 0.01, i / N), h = hump(x), k = 1 - Math.pow(Math.abs(x) / CK.w, 8) * 0.3; rows.push(PROF.map((p, j) => { const up = j < 2 ? 0 : j < 7 ? 1 : 0.4; return [x, p[1] + h * 0.062 * up * k, p[0] - h * 0.05 * up - 0.06 * (1 - Math.pow(x / CK.w, 2)) * (j > 1 ? 0.4 : 0)]; })); }
+  for (let i = 0; i <= N; i++) { const x = lerp(-CK.w + 0.01, CK.w - 0.01, i / N), h = hump(x), k = 1 - Math.pow(Math.abs(x) / CK.w, 8) * 0.3, rx = Math.max(0, Math.abs(x) - (CK.w - CK.r)), zm = CK.z1 - CK.r + Math.sqrt(Math.max(0, CK.r * CK.r - rx * rx)) - 0.012; /* 艙口是圓角：外側的邊角收進圓弧裡 */ const row = PROF.map((p, j) => { const up = j < 2 ? 0 : j < 7 ? 1 : 0.4; return [x, p[1] + h * 0.062 * up * k, p[0] - h * 0.05 * up - 0.06 * (1 - Math.pow(x / CK.w, 2)) * (j > 1 ? 0.4 : 0)]; }), z0 = Math.min(...row.map(p => p[2])), z1 = Math.max(...row.map(p => p[2])); if (z1 > zm) { const a = Math.min(z0, zm - 0.1), q = (zm - a) / (z1 - z0); for (const p of row) p[2] = a + (p[2] - z0) * q; } rows.push(row); }
   pb(b, 'leather'); sf(b, rows, { color: (i, j) => C(j < 3 ? sch.pad2 : j < 6 ? 0x1a1d20 : j < 8 ? sch.pad2 : sch.pad), pbrFn: (i, j) => j >= 3 && j < 6 ? KP.plastic : KP.leather }, [0, 0.2, 1.6]);
   // 副駕駛前面：置物箱蓋、不鏽鋼扶手
   pb(b, 'plastic'); rb(b, 0.42, 0.44, 0.745, 0.2, 0.075, 0.018, 0.25, C(0x23272a), 16, 8); pb(b, 'chrome'); pipe(b, [[0.2, 0.585, 0.735], [0.22, 0.6, 0.69], [0.3, 0.605, 0.675], [0.54, 0.605, 0.675], [0.62, 0.6, 0.69], [0.64, 0.585, 0.735]], 0.011, C(CHR), 8);

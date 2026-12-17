@@ -296,7 +296,7 @@ function boom(x, y, z, R, o) {
   Sfx.boom(vol * (big ? 2.2 : 1.8) + 0.15); Sfx.noise(1.8, (vol + 0.05) * 0.3, 3500, 'highpass'); setTimeout(() => Sfx.noise(big ? 2.4 : 1.6, (vol * 0.5 + 0.08) * 0.5, 160), 120);
   G.shake = Math.max(G.shake, Math.min(2, (big ? 2 : 1.6) * s / (1 + dd / 14)));
 }
-VF.boom = boom;
+VF.boom = boom; VF.light = (x, y, z, I, dist, dur) => init() && light(x, y, z, I, dist, dur, 0);
 /* 燃燒的小火（地上殘火、落地的碎片、燒毀的車）：持續冒火、冒煙 */
 const FLAMES = [];
 function flame(x, y, z, dur, size, v) { FLAMES.push({ x, y, z, t: 0, dur, size, v: v || null, e: 0, sm: 0, lx: 0, lz: 0, ly: 0 }); if (FLAMES.length > 60) FLAMES.shift(); return FLAMES[FLAMES.length - 1]; }
