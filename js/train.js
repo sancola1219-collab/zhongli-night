@@ -159,8 +159,8 @@ function obstacleAhead(t, range) {
     const q = at(P, t.s + al, TMPO), lat = Math.abs((x - q.x) * -q.dz + (z - q.z) * q.dx); if (lat < 1.5 + r && al < best) best = Math.max(0, al); // 有壓到車身的範圍才算（被推到旁邊的車不算）
   };
   const p = G.player;
-  if (p && !p.dead && !TR.riding) { if (p.veh) test(p.veh.x, p.veh.z, p.veh.spec.wid / 2); else test(p.x, p.z, 0.35, p.y); }
-  for (const v of G.vehicles) { if (Math.abs(v.x - fx0) > range + 10 || Math.abs(v.z - fz0) > range + 10) continue; test(v.x, v.z, v.spec.wid / 2); }
+  if (p && !p.dead && !TR.riding) { if (p.veh) { if (!p.veh.spec.boat) test(p.veh.x, p.veh.z, p.veh.spec.wid / 2); } else test(p.x, p.z, 0.35, p.y); }
+  for (const v of G.vehicles) { if (v.spec.boat || Math.abs(v.x - fx0) > range + 10 || Math.abs(v.z - fz0) > range + 10) continue; test(v.x, v.z, v.spec.wid / 2); }
   for (const n of G.npcs) { if (n.hp <= 0 && !n.air) continue; if (Math.abs(n.x - fx0) > range + 5 || Math.abs(n.z - fz0) > range + 5) continue; test(n.x, n.z, 0.3, n.y); }
   return best;
 }
@@ -1103,10 +1103,10 @@ function collide(t) {
     const front = c.k === 0;
     // 玩家（走路或開車）
     if (!TR.riding && !P.dead) {
-      if (P.veh) { const v = P.veh, q = near(v.x, v.z, v.spec.wid / 2); if (q) { if (front && moving && q.al > HALF - 2.5) hitVeh(t, v, c); else pushVeh(v, c, q); } }
+      if (P.veh) { const v = P.veh, q = v.spec.boat ? null : near(v.x, v.z, v.spec.wid / 2); /* 快艇在鐵路橋下的水面 */ if (q) { if (front && moving && q.al > HALF - 2.5) hitVeh(t, v, c); else pushVeh(v, c, q); } }
       else if (P.y < RT + 2.5) { const q = near(P.x, P.z, 0.38); if (q) { if (front && moving && q.al > HALF - 1.2 && G.t - (P.trainHitT || -9) > 2) { P.trainHitT = G.t; hitPlayer(t, c); } else { const s = q.lat >= 0 ? 1 : -1; P.x += -c.fz * (s * (1.55 + 0.38) - q.lat); P.z += c.fx * (s * (1.55 + 0.38) - q.lat); } } }
     }
-    for (const v of G.vehicles) { if (v === P.veh || v.dead) continue; const q = near(v.x, v.z, v.spec.wid / 2); if (!q) continue; if (front && moving && q.al > HALF - 2.5 && !v.trainHit) { v.trainHit = true; hitVeh(t, v, c); } else pushVeh(v, c, q); }
+    for (const v of G.vehicles) { if (v === P.veh || v.dead || v.spec.boat) continue; const q = near(v.x, v.z, v.spec.wid / 2); if (!q) continue; if (front && moving && q.al > HALF - 2.5 && !v.trainHit) { v.trainHit = true; hitVeh(t, v, c); } else pushVeh(v, c, q); }
     for (const n of G.npcs) { if (n.air || (n.hp <= 0)) continue; const q = near(n.x, n.z, 0.3); if (!q) continue; if (front && moving && q.al > HALF - 1.2) hitPed(t, n, c); else { const s = q.lat >= 0 ? 1 : -1; n.x += -c.fz * (s * 1.85 - q.lat); n.z += c.fx * (s * 1.85 - q.lat); } }
   }
 }

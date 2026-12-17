@@ -293,7 +293,7 @@ function crush(v, dt) {
   if (Math.abs(v.speed) < 1.2) return;
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), dir = Math.sign(v.speed), hl = v.spec.len / 2, hw = v.spec.wid / 2, byP = v.driver === 'player';
   for (const c of G.vehicles) {
-    if (c === v || c.crushed || c.spec.big || c.spec.turret || c.type === 'scooter' || c.tow) continue;
+    if (c === v || c.crushed || c.spec.big || c.spec.turret || c.spec.boat || c.type === 'scooter' || c.tow) continue;
     const dx = c.x - v.x, dz = c.z - v.z; if (Math.abs(dx) > 9 || Math.abs(dz) > 9) continue;
     const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
     if (Math.abs(lx) > hw + c.spec.wid / 2 - 0.5 || lz * dir < 0 || Math.abs(lz) > hl + c.spec.len / 2 - 0.4) continue;

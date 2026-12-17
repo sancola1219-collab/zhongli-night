@@ -828,7 +828,7 @@ function blockedAhead(v) {
   P[0] = v.x; P[1] = v.z; P[2] = q1.x; P[3] = q1.z; P[4] = q2.x; P[5] = q2.z; P[6] = Math.hypot(q1.x - v.x, q1.z - v.z);
   blockedAhead.o = null; const R = Lp + 14, w0 = v.spec.wid / 2 + 0.25, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), ign = ai.ignT > G.t ? ai.ign : null; let best = null, bu = 1e9;
   for (const o of G.vehicles) {
-    if (o === v || o === v.trl || Math.abs((o.y || 0) - (v.y || 0)) > 2.5 || (ign && (o === ign || o.tow === ign))) continue; // 高架上下兩層不算
+    if (o === v || o === v.trl || o.spec.boat || Math.abs((o.y || 0) - (v.y || 0)) > 2.5 || (ign && (o === ign || o.tow === ign))) continue; // 高架上下兩層不算
     const dx = o.x - v.x, dz = o.z - v.z; if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
     const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw);
     if (ox * fx + oz * fz < -0.5 && o.ai && o.ai.dodge > 0) ai.hugT = G.t + 0.8; // 對向有車正在繞路邊停的車：靠右邊讓它過
@@ -929,7 +929,7 @@ function dodgeShift(v, ai, blk, o) {
   for (let d = 0; d <= D; d += 6) { const F = routeFrame(v, ai, d), nOff = F.lo - need; if (d <= pass + 6 && (nOff - hw < -F.w / 2 + 0.1 || W.hitsSolid(F.x + F.rx * nOff, F.z + F.rz * nOff, Math.max(0.3, hw - 0.1)))) return 0; FS.push(F); } // 路太窄、會碰到房子
   const own = o ? (o.tow || o) : null;
   for (const q of G.vehicles) {
-    if (q === v || q === v.trl || q === o || q.removed || (own && (q === own || q.tow === own)) || Math.abs((q.y || 0) - (v.y || 0)) > 2.5) continue;
+    if (q === v || q === v.trl || q === o || q.removed || q.spec.boat || (own && (q === own || q.tow === own)) || Math.abs((q.y || 0) - (v.y || 0)) > 2.5) continue;
     if (Math.abs(q.x - v.x) > D + 20 || Math.abs(q.z - v.z) > D + 20) continue;
     let F = FS[0], bd = 1e9; for (const f of FS) { const d2 = (q.x - f.x) * (q.x - f.x) + (q.z - f.z) * (q.z - f.z); if (d2 < bd) { bd = d2; F = f; } }
     const hd = Math.sin(q.yaw) * F.fx + Math.cos(q.yaw) * F.fz, ca = Math.abs(hd), ext = ca * q.spec.wid / 2 + Math.sqrt(Math.max(0, 1 - ca * ca)) * q.spec.len / 2;
@@ -949,7 +949,7 @@ function dodgeShift(v, ai, blk, o) {
 function laneFree(v, ai, nOff) {
   const F = laneFrame(ai);
   for (const q of G.vehicles) {
-    if (q === v || q === v.trl || Math.abs((q.y || 0) - (v.y || 0)) > 2.5) continue;
+    if (q === v || q === v.trl || q.spec.boat || Math.abs((q.y || 0) - (v.y || 0)) > 2.5) continue;
     const dx = q.x - v.x, dz = q.z - v.z; if (Math.abs(dx) > 90 || Math.abs(dz) > 90) continue;
     if (Math.abs((q.x - F.x) * F.rx + (q.z - F.z) * F.rz - nOff) > 2.6) continue;
     const f = dx * F.fx + dz * F.fz, half = (q.spec.len + v.spec.len) / 2;
@@ -1166,10 +1166,10 @@ function bodyFix(v) {
 function vehCollisions() {
   const V = G.vehicles;
   for (let i = 0; i < V.length; i++) {
-    const a = V[i], aLane = laneOf(a);
+    const a = V[i], aLane = laneOf(a); if (a.spec.boat) continue; // 快艇在水上，自己算碰撞（boat.js）
     const aAct = actOf(a);
     for (let j = i + 1; j < V.length; j++) {
-      const b = V[j], ddx = b.x - a.x, ddz = b.z - a.z, lim = Math.max(7, (a.spec.len + b.spec.len) / 2 + 1);
+      const b = V[j]; if (b.spec.boat) continue; const ddx = b.x - a.x, ddz = b.z - a.z, lim = Math.max(7, (a.spec.len + b.spec.len) / 2 + 1);
       if (Math.abs(ddx) > lim || Math.abs(ddz) > lim || a.trl === b || b.trl === a) continue; // 車頭和自己的拖車不互撞
       if (Math.abs((a.y || 0) - (b.y || 0)) > 2.5) continue; // 高架上下兩層不互撞
       const bLane = laneOf(b);
@@ -1213,6 +1213,7 @@ function vehCollisions() {
   }
 }
 function pushOut(q, r, v) {
+  if (v.spec.boat && Math.abs((q.y || 0) - v.y) > 1.2) return false; // 人在橋上、岸上，船在底下的水面：不擋
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), dx = q.x - v.x, dz = q.z - v.z;
   let lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
   const hl = v.spec.len / 2 + r, hw = v.spec.wid / 2 + r;
@@ -1376,6 +1377,7 @@ function spawnPoliceCar() {
 }
 E.spawnPoliceCar = spawnPoliceCar;
 function updateVehicle(v, dt) {
+  if (v.spec.boat && G.boat) { G.boat.step(v, dt); return; } // 快艇：水上的開法、碰撞、沉船（boat.js）
   if (v.tow) { trailerIdle(v, dt); return; } // 拖車：位置由車頭帶著走（towTrailer）
   if (v.fallen) { // 倒在地上：滑行、磨出火花，慢慢停下來
     const k = Math.min(1, dt * 4); v.slx -= v.slx * k * 0.6; v.slz -= v.slz * k * 0.6;

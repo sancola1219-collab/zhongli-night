@@ -236,7 +236,7 @@ function* buildTileGen(tx, tz, hold) {
     polyFlat(base, p, l.t === 13 ? 0.025 : 0.02, ls[0], ls[1], ls[2]);
     if (l.t === 6 || l.t === 11) { // 樹林、公園裡種樹
       const bb = l.bb, n = Math.min(60, Math.floor(G2.area(p) / (l.t === 6 ? 90 : 220)));
-      for (let q = 0; q < n; q++) { const x = X0 + hash(l.n * 31 + q, tx * 7 + tz) * TILE, z = Z0 + hash(q * 17 + 5, tz * 13 + tx) * TILE; if (!G2.pip(p, x, z) || W.onRoad(x, z) || W.hitsSolid(x, z, 1.2)) continue; tree(x, z, 0.8 + hash(q, 9) * 0.5); }
+      for (let q = 0; q < n; q++) { const x = X0 + hash(l.n * 31 + q, tx * 7 + tz) * TILE, z = Z0 + hash(q * 17 + 5, tz * 13 + tx) * TILE; if (!G2.pip(p, x, z) || W.onRoad(x, z) || W.hitsSolid(x, z, 1.2) || (W.dockPath && W.dockPath(x, z, 1))) continue; tree(x, z, 0.8 + hash(q, 9) * 0.5); }
     }
   }
   yield 'land';

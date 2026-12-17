@@ -148,7 +148,7 @@ const UI = {
       this.set('speed', String(Math.round(Math.abs(p.veh.speed) * 3.6)));
       const f = Math.round(p.veh.fuel * 100); if (this._c._fu !== f) { this._c._fu = f; e.fuel.style.width = f + '%'; }
     }
-    this.show('cross', !(G.arms && G.arms.scoped()) && ((G.fpv && G.fpv.active()) || (!wd.melee && !p.veh && !p.dead) || !!(p.veh && (p.veh.spec.turret || p.veh.spec.heli)))); // 狙擊鏡有自己的十字線；開戰車時要看準心
+    this.show('cross', !(G.arms && G.arms.scoped()) && ((G.fpv && G.fpv.active()) || (!wd.melee && !p.veh && !p.dead) || !!(p.veh && (p.veh.spec.turret || p.veh.spec.heli || p.veh.spec.boat)))); // 狙擊鏡有自己的十字線；開戰車時要看準心
     if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) e.sub.style.opacity = 0; }
     if (this.banT > 0) { this.banT -= dt; if (this.banT <= 0) e.banner.style.opacity = 0; }
     if (this.hurtA > 0) { this.hurtA = Math.max(0, this.hurtA - dt * 1.4); e.hurt.style.opacity = this.hurtA; }
@@ -251,6 +251,7 @@ const UI = {
   pickMap(X, Y, w) {
     const HM = G.hwmap, MK = G.marks, fs = this.bigFs(), q = HM && HM.hit(X, Y, w.x, w.z, fs); if (q) return HM.go(q);
     const m = MK && MK.hit(X, Y, fs); if (m) return (G.waypoint = m);
+    const bk = G.boat && G.boat.hit(X, Y, fs); if (bk) return G.boat.go(bk); // 快艇碼頭
     const l = HM && this.bv.s >= 0.12 && HM.onLine(w.x, w.z); if (l) { HM.go(l); UI.sub('國道要從匝道口開上去：先導航到最近的入口【' + l.ic + ' ' + l.dir + '】', 5); return G.waypoint; }
     return (G.waypoint = { x: w.x, z: w.z, name: G.world.areaName(w.x, w.z) });
   },

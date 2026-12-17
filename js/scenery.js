@@ -10,6 +10,7 @@
 
   /* 離任何一條路（含人行步道、小路）多近：用來在圍牆上留門、空地不要擋到路 */
   function nearAnyRoad(x, z, m) {
+    if (W.dockPath && W.dockPath(x, z, m)) return true; // 快艇碼頭的引道（boatdock.js）：圍牆留開口、不放東西
     const a = W.segGrid.get(W.key(Math.floor(x / W.CELL), Math.floor(z / W.CELL))); if (!a) return false;
     for (const v of a) { const r = W.roads[v >> 12]; if (r.tu) continue; const i = v & 4095, p = r.p, q = near(x, z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), lim = r.w / 2 + m; if (q[3] < lim * lim && !(r.elev && r.h && r.h[i] + (r.h[i + 1] - r.h[i]) * q[2] > 4.6)) return true; } /* 國道：架高的橋面底下可以放東西，貼著地面的匝道口、實心引道不行（不然圍牆會橫在匝道上） */
     return false;
@@ -21,6 +22,7 @@
   const keepClear = (x, z) => KEEP.some(k => (k[0] - x) * (k[0] - x) + (k[1] - z) * (k[1] - z) < 484);
   function free(x, z, r) {
     if (keepClear(x, z)) return false;
+    if (W.dockPath && W.dockPath(x, z, r + 0.25)) return false;
     if (W.roadPush(x, z, r + 0.25)) return false;
     if (W.blocked(x, z, r)) return false;
     if (roomAt(x, z)) return false;

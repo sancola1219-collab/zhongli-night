@@ -381,7 +381,7 @@ function callTaxi() {
   if (P.veh) return;
   // 跳表：起跳 85 元（1.25 公里），之後每 200 公尺 5 元；路程用直線距離乘 1.3 估算
   const fare = d => { const m = U.dist(P.x, P.z, d[1], d[2]) * 1.3; return 85 + Math.max(0, Math.ceil((m - 1250) / 200)) * 5; };
-  UI.menu({ title: '叫小黃（計程車）', note: '跳表計費（起跳 85 元）。被通緝或出任務時司機不載。', items: taxiList().filter(d => U.dist(P.x, P.z, d[1], d[2]) > 60).map(d => ({
+  UI.menu({ title: '叫小黃（計程車）', note: '跳表計費（起跳 85 元）。被通緝或出任務時司機不載。', items: taxiList().concat(G.boat ? G.boat.taxi() : []).filter(d => U.dist(P.x, P.z, d[1], d[2]) > 60).map(d => ({
     label: d[0] + '（約 ' + (U.dist(P.x, P.z, d[1], d[2]) * 1.3 / 1000).toFixed(1) + ' 公里）', price: fare(d), close: true, ok: () => P.wanted === 0 && !MS.active, why: '司機：我不載麻煩人物，也不耽誤你辦正事！',
     fn: () => { const h = U.dist(P.x, P.z, d[1], d[2]) * 1.3 / 8 / 3600 + 0.08; placeAt(d[1], d[2], P.yaw); G.life.advance(h); UI.fadeA = 1; UI.fade(0, 1.2); UI.sub('司機：到囉，' + d[0] + '！', 2.5); },
   })) });
@@ -445,7 +445,7 @@ function vehTopAt(v, x, z, shrink) {
 function climbTarget() {
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
   for (const v of G.vehicles) {
-    if (v.type === 'scooter' || Math.abs(v.speed) > 3 || Math.abs(v.x - P.x) > v.spec.len / 2 + 1 || Math.abs(v.z - P.z) > v.spec.len / 2 + 1) continue;
+    if (v.type === 'scooter' || v.spec.boat || Math.abs(v.speed) > 3 || Math.abs(v.x - P.x) > v.spec.len / 2 + 1 || Math.abs(v.z - P.z) > v.spec.len / 2 + 1) continue;
     const vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, lz = dx * vx + dz * vz, lx = -dx * vz + dz * vx, hl = v.spec.len / 2, hw = v.spec.wid / 2;
     const ox = Math.max(0, Math.abs(lx) - hw), oz = Math.max(0, Math.abs(lz) - hl); if (Math.hypot(ox, oz) > 0.85) continue; // 離車身 85 公分內
     const tx = U.clamp(lx, -hw + 0.45, hw - 0.45), tz = U.clamp(lz, -hl + 0.5, hl - 0.5), wx = v.x + vx * tz - vz * tx, wz = v.z + vz * tz + vx * tx;
@@ -587,7 +587,7 @@ function updateFoot(dt, busy) {
     const it = nearestInteract();
     if (it) prompt = '[E] ' + it.label;
     if (bv) prompt += (prompt ? '　　' : '') + '[F] ' + (bv.ai ? '搶' : '上') + bv.spec.name;
-    if (Input.hit('KeyF') && bv) { enterVehicle(bv); UI.prompt(''); return; }
+    if (Input.hit('KeyF') && bv) { if (bv.spec.boat && G.boat) G.boat.board(bv); else enterVehicle(bv); UI.prompt(''); return; }
     if (Input.hit('KeyE') && it) it.act();
     else if (Input.hit('KeyT')) callTaxi();
   }
@@ -616,6 +616,7 @@ function updateDriving(dt, busy) {
   }
   if (v.spec.turret && G.tank) prompt = G.tank.drive(v, dt, busy, prompt); // 戰車：砲塔跟著鏡頭轉、左鍵開砲（tank.js）
   if (v.spec.heli && G.heli) prompt = G.heli.drive(v, dt, busy, prompt); // 直升機：飛彈、導彈鎖定（heli.js）
+  if (v.spec.boat && G.boat) prompt = G.boat.drive(v, dt, busy, prompt); // 快艇：船頭機槍、導彈、駕駛座視角（boat.js）
   UI.prompt(G.busy ? '' : prompt);
   Sfx.engine(true, Math.abs(v.speed) / v.spec.max, v.type === 'scooter');
   if (v.fuel <= 0 && !v.noFuelMsg) { v.noFuelMsg = true; UI.sub('沒油了！去加油站，或換一台車。', 3); }
@@ -734,6 +735,7 @@ function updateCamera(dt) {
   cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * sens;
   cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * sens, fp ? -1.3 : -0.3, fp ? 1.3 : 1.25);
   if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
+  if (G.boat && G.boat.cam(camera, dt)) return; // 開快艇：水面比地面低，鏡頭有自己的算法（boat.js）
   if (G.boutique && G.boutique.cam(camera, dt)) return; // 服飾店試穿：鏡頭對著人（boutique.js）
   if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
     if (!G.busy) P.yaw = cam.yaw;

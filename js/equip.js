@@ -209,19 +209,20 @@ EQ.summon = function (id) {
   if (v && p.veh === v) { UI.sub('你已經在' + nm + '上了。', 1.6); return false; }
   if (p.veh && p.veh.hl && p.veh.hl.air) { UI.sub('先降落再叫' + nm + '。', 1.8); return false; }
   if (!v && o.v && o.v.dead && leftOf(o) > 0) { UI.sub(nm + '被打爆了，修好還要 ' + Math.ceil(leftOf(o)) + ' 秒。', 2); Sfx.click(); return false; }
-  const s = p.roof && o.id === 'heli' ? roofSpot() : findSpot(v, o.id); if (!s) { UI.sub(p.roof ? (o.id === 'heli' ? '這個屋頂太小，直升機停不下來。' : '在屋頂上叫不到戰車，先下樓。') : '附近沒有空的地方可以停' + nm + '，走到大一點的路上再叫。', 2.4); Sfx.click(); return false; }
+  const s = o.find ? o.find(v) : p.roof && o.id === 'heli' ? roofSpot() : findSpot(v, o.id); if (!s && o.miss) { o.miss(); Sfx.click(); return false; } /* 快艇：找水面（boat.js） */ if (!s) { UI.sub(p.roof ? (o.id === 'heli' ? '這個屋頂太小，直升機停不下來。' : '在屋頂上叫不到戰車，先下樓。') : '附近沒有空的地方可以停' + nm + '，走到大一點的路上再叫。', 2.4); Sfx.click(); return false; }
   const y = s.y !== undefined ? s.y : W.groundY(s.x, s.z);
   if (v) { // 舊的那台開過來（同時只有一台）
-    dust(v.x, v.z); v.x = s.x; v.z = s.z; v.yaw = s.yaw; v.vdir = s.yaw; v.speed = 0; v.yawRate = 0; v.slideT = 0; v.y = y; v.driver = null; v.ai = null; v.toss = null;
+    if (!o.fx) dust(v.x, v.z); else if (v.dock) { v.dock.v = null; v.dock = null; } v.x = s.x; v.z = s.z; v.yaw = s.yaw; v.vdir = s.yaw; v.speed = 0; v.yawRate = 0; v.slideT = 0; v.y = y; v.driver = null; v.ai = null; v.toss = null;
     if (v.hl) Object.assign(v.hl, { vx: 0, vy: 0, vz: 0, rpm: 0, pitch: 0, roll: 0, air: false, floor: y });
     if (v.tk) { v.tk.ty = 0; v.tk.el = 0; } v.g.position.set(v.x, v.y, v.z); v.g.rotation.set(0, v.yaw, 0);
-    UI.sub('你的' + nm + '過來了。', 1.8);
+    if (v.bt) { G.boat.reset(v); if (s.dock) { v.dock = s.dock; s.dock.v = v; } }
+    UI.sub(o.say ? '你的' + o.say(s) : '你的' + nm + '過來了。', o.say ? 3 : 1.8);
   } else {
     if (o.v && !o.v.removed) o.v.mine = false; // 打爆的那台留著當殘骸（走遠了會收掉）
     const nv = o.spawn(s); nv.mine = true; nv.stolen = true; /* 自己的，開走不算偷、警報不會響 */ nv.fuel = 1; o.v = nv; o.deadAt = -1e9;
-    UI.sub(nm + '到了！按 F 上去（再按 ' + o.key + ' 叫它過來）。', 2.4);
+    UI.sub(o.say ? o.say(s) : nm + '到了！按 F 上去（再按 ' + o.key + ' 叫它過來）。', o.say ? 3.4 : 2.4);
   }
-  dust(s.x, s.z); Sfx.noise(1.2, 0.35, 260); Sfx.tone(55, 0.8, 0.25, 'sawtooth', 40);
+  if (o.fx) o.fx(s); else dust(s.x, s.z); Sfx.noise(1.2, 0.35, 260); Sfx.tone(55, 0.8, 0.25, 'sawtooth', 40);
   o.at = { x: s.x, z: s.z, yaw: s.yaw, t: G.t }; return true;
 };
 function ownTick() {
@@ -284,6 +285,7 @@ const css = `
 #eqbar .vest .bar{width:60px;height:5px;margin:2px auto 0;border-radius:3px}#eqbar .vest.off img{opacity:.28;filter:grayscale(1)}
 #eqbar .tank{pointer-events:auto;cursor:pointer;font:inherit;color:#fff;text-align:center;border-color:rgba(140,200,110,.55);background:linear-gradient(180deg,rgba(30,44,22,.78),rgba(10,16,8,.78))}
 #eqbar .heli{border-color:rgba(120,180,220,.55);background:linear-gradient(180deg,rgba(18,36,48,.78),rgba(6,12,18,.78))}#eqbar .heli .st{color:#a8d8f0}
+#eqbar .boat{border-color:rgba(80,200,220,.55);background:linear-gradient(180deg,rgba(10,44,52,.78),rgba(4,16,20,.78))}#eqbar .boat .st{color:#9be9f0}
 #eqbar .tank canvas{display:block;margin:0 auto}#eqbar .tank .st{font-size:11px;color:#bfe8a8;white-space:nowrap}#eqbar .tank.cd .st{color:#ff9b8a}#eqbar .tank.out .st{color:#ffe9a8}
 #eqbar .pack img,#eqbar .pack canvas{display:block;margin:0 auto}
 body.eqon:not(.touch) #sub{bottom:104px}
@@ -334,6 +336,18 @@ function heliIcon(w, h, k) { // 直升機的剪影（主旋翼、機身、座艙
   x.strokeStyle = dk; x.lineWidth = 1.2; x.beginPath(); x.arc(w * 0.06, h * 0.3, h * 0.2, 0, 6.3); x.stroke();
   return c;
 }
+function boatIcon(w, h, k) { // 快艇的剪影（船殼、擋風玻璃、船頭機槍、船尾導彈架、馬達、水花）
+  const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2);
+  const col = k === 'cd' ? '#8a6a62' : '#e8f1f2', dk = k === 'cd' ? '#4a3a36' : '#1f6f80';
+  x.fillStyle = dk; x.beginPath(); x.moveTo(w * 0.1, h * 0.6); x.lineTo(w * 0.98, h * 0.46); x.quadraticCurveTo(w * 0.88, h * 0.8, w * 0.66, h * 0.82); x.lineTo(w * 0.13, h * 0.82); x.closePath(); x.fill(); // 船殼
+  x.fillStyle = col; x.beginPath(); x.moveTo(w * 0.1, h * 0.52); x.lineTo(w * 0.4, h * 0.5); x.lineTo(w * 0.98, h * 0.4); x.lineTo(w * 0.97, h * 0.5); x.quadraticCurveTo(w * 0.5, h * 0.62, w * 0.1, h * 0.62); x.closePath(); x.fill(); // 上緣
+  x.fillStyle = k === 'cd' ? '#6a5a56' : '#7fd3e6'; x.beginPath(); x.moveTo(w * 0.6, h * 0.46); x.lineTo(w * 0.5, h * 0.2); x.lineTo(w * 0.45, h * 0.2); x.lineTo(w * 0.47, h * 0.49); x.closePath(); x.fill(); // 擋風玻璃
+  x.fillStyle = '#3a444a'; x.fillRect(w * 0.71, h * 0.26, w * 0.06, h * 0.2); x.save(); x.translate(w * 0.72, h * 0.3); x.rotate(-0.08); x.fillRect(0, -h * 0.035, w * 0.25, h * 0.07); x.restore(); // 機槍
+  x.save(); x.translate(w * 0.17, h * 0.4); x.rotate(-0.16); x.fillRect(0, -h * 0.07, w * 0.2, h * 0.14); x.fillStyle = k === 'cd' ? '#8a6a62' : '#ff7a2a'; x.fillRect(w * 0.18, -h * 0.07, w * 0.035, h * 0.14); x.restore(); // 導彈
+  x.fillStyle = '#2b3236'; x.beginPath(); x.moveTo(w * 0.1, h * 0.36); x.lineTo(w * 0.02, h * 0.4); x.lineTo(w * 0.03, h * 0.62); x.lineTo(w * 0.1, h * 0.62); x.closePath(); x.fill(); x.fillRect(w * 0.045, h * 0.6, w * 0.035, h * 0.3); // 馬達
+  x.strokeStyle = k === 'cd' ? '#7a6a66' : '#bfeef5'; x.lineWidth = 1.3; x.beginPath(); for (let i = 0; i < 4; i++) { x.moveTo(w * (0.1 + i * 0.22), h * 0.93); x.quadraticCurveTo(w * (0.155 + i * 0.22), h * 0.84, w * (0.21 + i * 0.22), h * 0.93); } x.stroke(); // 水波
+  return c;
+}
 function ownState(o) { const v = liveOf(o), p = P(); if (v) return p.veh === v ? ['out', '駕駛中'] : ['out', U.dist(v.x, v.z, p.x, p.z) < 60 ? '在旁邊' : '叫過來']; if (o.v && o.v.dead && leftOf(o) > 0) return ['cd', '修理 ' + Math.ceil(leftOf(o)) + ' 秒']; return ['', '叫出來']; }
 function render() {
   build(); const p = P(), touch = !!(G.touch && G.touch.on), own = (G.arms ? G.arms.owned() : WORDER.filter(w => p.weapons[w])), cur = p.cur, wd = WEAPONS[cur];
@@ -353,7 +367,7 @@ function render() {
     for (const q of extra) h += '<div class="eq">' + q.html + '</div>';
     for (const q of os) { const o = OWN[q[0]]; h += '<button class="eq tank ' + q[0] + ' ' + q[1] + '" data-own="' + q[0] + '"><div class="k">' + (touch ? o.name : o.key + '　' + o.name) + '</div><canvas></canvas><div class="st"></div></button>'; }
     el.innerHTML = h; magEl = el.querySelector('#eqMag'); arEl = el.querySelector('#eqAr'); tkEl = {};
-    for (const q of os) { const bt = el.querySelector('[data-own=' + q[0] + ']'), cv = bt.querySelector('canvas'), ic = (q[0] === 'heli' ? heliIcon : tankIcon)(58, 30, q[1]); cv.width = ic.width; cv.height = ic.height; cv.style.width = '58px'; cv.style.height = '30px'; cv.getContext('2d').drawImage(ic, 0, 0); tkEl[q[0]] = bt.querySelector('.st'); }
+    for (const q of os) { const bt = el.querySelector('[data-own=' + q[0] + ']'), cv = bt.querySelector('canvas'), ic = (q[0] === 'boat' ? boatIcon : q[0] === 'heli' ? heliIcon : tankIcon)(58, 30, q[1]); cv.width = ic.width; cv.height = ic.height; cv.style.width = '58px'; cv.style.height = '30px'; cv.getContext('2d').drawImage(ic, 0, 0); tkEl[q[0]] = bt.querySelector('.st'); }
     magEl._t = arEl._w = null;
   }
   // 常常變的數字只改文字（不重畫面板）
@@ -372,6 +386,7 @@ FX.update = function (dt) {
   const p = P(); if (!p || !G.started) return;
   if (!G.busy && (Input.hit('Digit0') || Input.hit('Numpad0'))) EQ.summon('tank');
   if (!G.busy && (Input.hit('Minus') || Input.hit('NumpadSubtract'))) EQ.summon('heli');
+  if (!G.busy && OWN.boat && (Input.hit('Equal') || Input.hit('NumpadAdd'))) EQ.summon('boat');
   ownTick(); thumbStep();
   if (!dirty && (EQ._acc = (EQ._acc || 0) + dt) < 0.1) return; EQ._acc = 0; dirty = false;
   render();
