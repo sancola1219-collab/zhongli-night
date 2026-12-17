@@ -733,7 +733,7 @@ function updateCamera(dt) {
   const fp = (G.fpv && G.fpv.active()) || (G.arms && G.arms.scoped()), aimFp = fp && Input.mb[2] && !WEAPONS[P.cur].melee; // 狙擊鏡：第三人稱瞄準時也換成鏡內視角
   const sens = aimFp ? 0.6 * ((G.arms && G.arms.adsFov()) || 42) / 42 : 1; // 放大越多，轉得越慢
   cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * sens;
-  cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * sens, fp ? -1.3 : -0.3, fp ? 1.3 : 1.25);
+  cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * sens, fp ? -1.3 : P.veh && P.veh.spec.boat ? -0.85 : -0.3, fp ? 1.3 : 1.25);
   if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
   if (G.boat && G.boat.cam(camera, dt)) return; // 開快艇：水面比地面低，鏡頭有自己的算法（boat.js）
   if (G.boutique && G.boutique.cam(camera, dt)) return; // 服飾店試穿：鏡頭對著人（boutique.js）

@@ -97,7 +97,7 @@ TC.update = function () {
   if (busy) { if (stickId !== null) { stickId = null; stick.classList.remove('on'); clearMove(); } Input.mb[0] = false; return; }
   const w = WEAPONS[p.cur], pr = UI._c._p || '', eM = pr.match(/\[E\]\s*([^　]+)/), fM = pr.match(/\[F\]\s*(\S+)/), eT = eM ? eM[1] : '';
   show(btn.tcE, !!eT); label(btn.tcE, eT.length > 9 ? eT.slice(0, 9) + '…' : eT);
-  label(btn.tcF, fM ? fM[1].slice(0, 6) : veh ? '下車' : '上車'); show(btn.tcF, veh || !!fM);
+  label(btn.tcF, fM ? fM[1].slice(0, 6) : veh ? (p.veh.spec && p.veh.spec.boat ? '下船' : '下車') : '上車'); show(btn.tcF, veh || !!fM);
   const tank = veh && p.veh.spec && p.veh.spec.turret; // 開戰車：「開砲」按鈕
   const heli = veh && p.veh.spec && p.veh.spec.heli; show(btn.tcDown, heli); /* 直升機：上升、下降、飛彈、導彈 */
   const boat = veh && p.veh.spec && p.veh.spec.boat; show(btn.tcMis, heli || boat); /* 快艇：機槍、導彈、急停、駕駛座視角 */
