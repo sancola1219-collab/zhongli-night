@@ -134,8 +134,10 @@ HM.miniIcons = function (c, toPx, S) {
   for (const q of HM.entries) { const t = toPx(q.x, q.z); if (Math.hypot(t[0] - H, t[1] - H) > H - 9 * k) continue; I.icons++; HM.icon(c, t[0], t[1], 8.5 * k, G.waypoint && G.waypoint.hw === q); }
   if (I.icons || p.y > 3.5 || (G.waypoint && G.waypoint.hw) || !G.marks) return; // 看得到入口、已經在國道上、正在導航過去：不用箭頭
   const n = HM.nearest(p.x, p.z); if (!n) return; const e = G.marks.edge(c, toPx, S, n.q.x, n.q.z, 8.5 * k + 8); if (!e.out) return;
-  const r = 8.5 * k; c.save(); c.translate(e.X, e.Y); c.rotate(e.a); c.beginPath(); c.moveTo(r + 7.5, 0); c.lineTo(r - 2, -6.5); c.lineTo(r - 2, 6.5); c.closePath(); c.fillStyle = HM.C.main; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 2; c.stroke(); c.fill(); c.restore();
-  HM.icon(c, e.X, e.Y, r); G.marks.tag(c, e, r, G.marks.dist(n.d), '#ffc27a', S); I.arrow = { id: n.q.id, d: n.d, X: e.X, Y: e.Y };
+  const r = 8.5 * k, lim = H - r - 8, L = G.marks.plan(toPx, S).filter(m => m.e.out), free = (x, y) => L.every(m => Math.hypot(m.e.X - x, m.e.Y - y) >= m.r + r + 3); // 同一個方向已經有任務的人：沿著邊上往旁邊挪一點，箭頭方向不變
+  if (!free(e.X, e.Y)) { let ok = false; for (let i = 1; i <= 10 && !ok; i++) for (const s of [1, -1]) { const a = e.a + s * i * 0.07, x = H + Math.cos(a) * lim, y = H + Math.sin(a) * lim; if (free(x, y)) { e.X = x; e.Y = y; ok = true; break; } } }
+  c.save(); c.translate(e.X, e.Y); c.rotate(e.a); c.beginPath(); c.moveTo(r + 7.5, 0); c.lineTo(r - 2, -6.5); c.lineTo(r - 2, 6.5); c.closePath(); c.fillStyle = HM.C.main; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 2; c.stroke(); c.fill(); c.restore();
+  HM.icon(c, e.X, e.Y, r); G.marks.tag(e, r, G.marks.dist(n.d), '#ffc27a', 1); I.arrow = { id: n.q.id, d: n.d, X: e.X, Y: e.Y };
 };
 
 /* ================= 大地圖 ================= */

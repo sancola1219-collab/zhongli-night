@@ -79,6 +79,14 @@ G.tests.push({ n: 33, name: '任務光環、地圖上的國道', run(c) {
     ok('大地圖點匝道入口的圖示：直接設成導航點（對準入口）', !!wp && wp.hw === E0 && U.dist(wp.x, wp.z, E0.x, E0.z) < 0.1, wp && wp.name); UI.toggleMap(false);
     T.tp(ST.x, ST.z, 0); G.waypoint = null; G.sim(0.1); UI.drawMaps(); const ar = HM.miniInfo.arrow, nr = HM.nearest(p.x, p.z);
     ok('小地圖：附近沒有匝道入口時，邊緣有箭頭指向最近的入口和距離', !!ar && ar.id === nr.q.id && near(ar.d, nr.d, 1), ar ? nr.q.ic + ' ' + MK.dist(ar.d) : '沒有箭頭');
+    { // 任務的人和國道入口在同一個方向：圖示錯開、兩個距離的字不能疊在一起（1.9公里 疊 580公尺 會看成 1580公尺）
+      const keep = MK.all, jobs = keep.filter(q => q.kind === MK.JOB), th = Math.atan2(nr.q.z - p.z, nr.q.x - p.x); let over = 0, lost = 0, stack = 0, num = 0;
+      for (const da of [-0.4, -0.15, 0, 0.1, 0.3]) for (const crowd of [false, true]) {
+        const b = th + da; MK.all = [{ kind: MK.FIND, icon: 'talk', main: true, x: p.x + Math.cos(b) * 580, z: p.z + Math.sin(b) * 580, d: 580 }].concat(crowd ? jobs : []); UI.drawMaps(); num++;
+        const L = MK.miniTags, A = HM.miniInfo.arrow; if (L.some((q, i) => L.some((o, j) => j < i && q.x < o.x + o.w && o.x < q.x + q.w && q.y < o.y + o.h && o.y < q.y + q.h))) over++;
+        if (!L.some(q => q.txt === '580公尺')) lost++; if (!crowd && MK.miniDrawn.some(q => q.out && Math.hypot(q.X - A.X, q.Y - A.Y) < q.r + 8)) stack++;
+      }
+      MK.all = keep; UI.drawMaps(); ok('小地圖：任務的人和國道入口同一個方向時，圖示錯開、距離的字不會疊在一起', num === 10 && !over && !lost && !stack, num + ' 種：字重疊 ' + over + '、任務距離不見 ' + lost + '、圖示重疊 ' + stack); }
     T.tp(E0.jx, E0.jz, 0); G.sim(0.1); UI.drawMaps(); ok('小地圖：走到交流道旁看得到國道粗線和入口圖示，箭頭收起來', HM.miniInfo.lines > 0 && HM.miniInfo.icons > 0 && !HM.miniInfo.arrow, HM.miniInfo.lines + ' 條、' + HM.miniInfo.icons + ' 個入口');
     // 每一個入口：導航走得到（照單行道）、車子沿匝道上得去（用遊戲裡的橋面碰撞和高度一步一步走）
     const bad = []; for (const q of ents) {

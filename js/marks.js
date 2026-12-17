@@ -235,17 +235,41 @@ MK.disc = function (c, e, r, color, ch, o) {
   if (ch) { c.fillStyle = o.ink || '#2a1800'; c.font = '900 ' + Math.round(r * 1.35) + 'px "Microsoft JhengHei", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ch, 0, r * 0.06); }
   c.restore();
 };
-/* 貼邊的距離字：畫在圓牌往圓心的那一側 */
-MK.tag = function (c, e, r, txt, color, S) { const H = S / 2, a = Math.atan2(H - e.Y, H - e.X); c.save(); c.font = '900 ' + (touch() ? 17 : 12) + 'px "Microsoft JhengHei", sans-serif'; const w = c.measureText(txt).width, X = e.X + Math.cos(a) * (r + 5 + w / 2), Y = e.Y + Math.sin(a) * (r + (touch() ? 12 : 9)); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineJoin = 'round'; c.strokeText(txt, X, Y); c.fillStyle = color; c.fillText(txt, X, Y); c.restore(); };
+/* 貼邊的距離字：先記下來，圓牌都畫好再一起排。兩個方向差不多時字不能疊在一起（1.9公里 和 580公尺 會看成 1580公尺）：
+   先放圓牌往圓心的那一側，被佔了就繞著圓牌找空的地方；重要的先放（任務要找的人 > 可接任務、敵人 > 國道），真的放不下就只留重要的 */
+let TQ = []; MK.tag = (e, r, txt, color, pri) => TQ.push({ e, r, txt, color, pri: pri || 0 });
+const DA = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8];
+function tags(c, S, L) {
+  const H = S / 2, fs = touch() ? 17 : 12, h = fs + 2, put = MK.miniTags = [], discs = L.map(a => [a.e, a.r]); for (const q of TQ) if (!discs.some(d => d[0] === q.e)) discs.push([q.e, q.r]);
+  c.save(); c.font = '900 ' + fs + 'px "Microsoft JhengHei", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 3.5; c.lineJoin = 'round';
+  for (const q of TQ.sort((a, b) => b.pri - a.pri)) {
+    const w = c.measureText(q.txt).width + 4, a0 = Math.atan2(H - q.e.Y, H - q.e.X); let best = null;
+    for (let strict = 1; strict >= 0 && !best; strict--) for (const da of DA) {
+      const a = a0 + da, X = q.e.X + Math.cos(a) * (q.r + 3 + w / 2), Y = q.e.Y + Math.sin(a) * (q.r + h / 2 + 2), x = X - w / 2, y = Y - h / 2;
+      if (put.some(b => x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h)) continue;
+      if (Math.max(Math.hypot(x - H, y - H), Math.hypot(x + w - H, y - H), Math.hypot(x - H, y + h - H), Math.hypot(x + w - H, y + h - H)) > H + (strict ? 0 : 6)) continue;
+      if (strict && discs.some(([e, r]) => e !== q.e && Math.hypot(e.X - Math.max(x, Math.min(e.X, x + w)), e.Y - Math.max(y, Math.min(e.Y, y + h))) < r + 1)) continue;
+      best = { txt: q.txt, x, y, w, h, X, Y }; break;
+    }
+    if (!best) continue; put.push(best); c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(q.txt, best.X, best.Y); c.fillStyle = q.color; c.fillText(q.txt, best.X, best.Y);
+  }
+  c.restore(); TQ = [];
+}
 const dist = d => d >= 1000 ? (d / 1000).toFixed(1) + '公里' : Math.round(d / 10) * 10 + '公尺'; MK.dist = dist;
 const ICH = { talk: '找', escort: '護', ride: '載', reward: '$' };
+/* 小地圖上每個圓牌的位置和大小（國道箭頭也要先知道，才閃得開）。近的排後面，畫在最上面 */
+MK.plan = function (toPx, S) {
+  const k = touch() ? 1.4 : 1, all = MK.all || [], L = [];
+  const add = (q, r, ch, tag, ink) => L.push({ q, r, ch, tag, ink, e: MK.edge(null, toPx, S, q.x, q.z, r + 8) });
+  const J = all.filter(q => q.kind === JOB).sort((a, b) => b.d - a.d); J.forEach((q, i) => add(q, (i === J.length - 1 ? 9.5 : 7) * k, q.giver ? q.giver.icon : '!', i === J.length - 1));
+  const En = all.filter(q => q.kind === ENEMY).sort((a, b) => b.d - a.d); En.forEach((q, i) => { const last = i === En.length - 1, e = MK.edge(null, toPx, S, q.x, q.z, 14); if (!e.out || last) add(q, (last ? 6 : 5) * k, null, last); });
+  const Fr = all.filter(q => q.kind === FIND).sort((a, b) => (a.main - b.main) || b.d - a.d); Fr.forEach((q, i) => add(q, (q.main ? 9 : 6.5) * k, q.main ? ICH[q.icon] || '找' : null, i === Fr.length - 1, '#00332e'));
+  return L;
+};
 MK.mini = function (c, toPx, S) {
-  const k = touch() ? 1.4 : 1, all = MK.all || [], drawn = []; MK.miniN = 0;
-  const go = (q, r, ch, tag, ink) => { const e = MK.edge(c, toPx, S, q.x, q.z, r + 8); MK.disc(c, e, r, HEX[q.kind], ch, { pulse: q.main, ink }); if (e.out && tag) MK.tag(c, e, r, dist(q.d), HEX[q.kind], S); MK.miniN++; drawn.push({ kind: q.kind, out: e.out, X: e.X, Y: e.Y, name: q.n && q.n.name }); };
-  const J = all.filter(q => q.kind === JOB).sort((a, b) => b.d - a.d); J.forEach((q, i) => go(q, (i === J.length - 1 ? 9.5 : 7) * k, q.giver ? q.giver.icon : '!', i === J.length - 1)); // 近的最後畫（在最上面）
-  const En = all.filter(q => q.kind === ENEMY).sort((a, b) => b.d - a.d); En.forEach((q, i) => { const last = i === En.length - 1, e = MK.edge(c, toPx, S, q.x, q.z, 14); if (!e.out || last) go(q, (last ? 6 : 5) * k, null, last); });
-  const Fr = all.filter(q => q.kind === FIND).sort((a, b) => (a.main - b.main) || b.d - a.d); Fr.forEach((q, i) => go(q, (q.main ? 9 : 6.5) * k, q.main ? ICH[q.icon] || '找' : null, i === Fr.length - 1, '#00332e'));
-  MK.miniDrawn = drawn;
+  const L = MK.plan(toPx, S); MK.miniN = L.length;
+  for (const { q, r, ch, tag, ink, e } of L) { MK.disc(c, e, r, HEX[q.kind], ch, { pulse: q.main, ink }); if (e.out && tag) MK.tag(e, r, dist(q.d), HEX[q.kind], q.kind === FIND ? 3 : 2); }
+  MK.miniDrawn = L.map(a => ({ kind: a.q.kind, out: a.e.out, X: a.e.X, Y: a.e.Y, r: a.r, name: a.q.n && a.q.n.name })); tags(c, S, L);
 };
 const nameOf = q => (q.giver && q.giver.name) || q.name || (q.n && q.n.name) || ''; // 標地點（沒有人）的話用 q.name
 /* 大地圖：圓牌加名字。靠太近的會互相推開，用一條細線連回真正的位置 */
