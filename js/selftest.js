@@ -1122,18 +1122,20 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
       ok('打成蓉一拳：會跑開（要過馬路回來），過一陣子自己走回原位', ran !== 'idle' && far > 1 && ALL.every(home), '挨打後 ' + ran + '、跑開 ' + far.toFixed(1) + ' m、' + tb.toFixed(0) + ' 秒後回到原位（差 ' + off('chengrong').toFixed(2) + ' m）' + (nh.length ? '、還沒回來：' + nh.join('、') + ' ' + nh.map(n => { const id = Object.keys(NM).find(k => NM[k] === n) || n, q = at(id); return q ? q.state + ' ' + off(id).toFixed(1) + 'm hp ' + q.hp : '不在'; }).join('／') : ''));
       { const w = at('wangfang'); G.sim(1); const hb = w && w.h.sk && w.h.sk.bones && w.h.sk.bones.head, idleW = w ? w.tiltW || 0 : 0, idleOn = !!hb && !!hb.userData.rnTq && hb.quaternion.equals(hb.userData.rnTq); if (w) w.x += 3; G.sim(1.5); const walkSt = w ? w.state : '', walkW = w ? w.tiltW || 0 : 1; settle(ALL, 40);
         ok('王芳站著的時候頭微微歪一邊（照片的神韻），走回原位的時候頭不歪', idleW > 0.9 && idleOn && walkSt !== 'idle' && walkW < 0.3 && ALL.every(home), '站著 ' + idleW.toFixed(2) + '、走路（' + walkSt + '）' + walkW.toFixed(2)); }
-      const y0 = at('wangfang'); E.hurtNPC(y0, 999, null, 'gun'); G.sim(1); const dead = y0.hp <= 0 && at('wangfang') === y0, mkDead = RN.marks ? RN.marks().some(m => m.id === 'wangfang') : true; let tr = 0; for (; tr < 70 && (at('wangfang') === y0 || !at('wangfang')); tr++) G.sim(1); settle(ALL, 60);
+      const y0 = at('wangfang'); E.hurtNPC(y0, 999, null, 'gun'); G.sim(1); const dead = y0.hp <= 0 && at('wangfang') === y0; let tr = 0; for (; tr < 70 && (at('wangfang') === y0 || !at('wangfang')); tr++) G.sim(1); settle(ALL, 60);
       ok('王芳被打倒：過一陣子在原位重新出現', dead && at('wangfang') !== y0 && ALL.every(home), '倒下 ' + tr + ' 秒後回來、離原位 ' + off('wangfang').toFixed(2) + ' m');
       G.clock = 2.5; G.sim(2); settle(ALL, 20); const night = IDS.every(home), glw = id => RN.av[id] ? RN.av[id].mats[1].emissive.g : 0, glN = IDS.map(glw); G.clock = 12; G.sim(1); const glD = IDS.map(glw); T.tp(ST.x, ST.z, ST.yaw); G.sim(1); const gone = IDS.every(id => !at(id)); T.tp(ob.x, ob.z); G.sim(2); settle(ALL, 20);
       ok('成蓉、王芳半夜也站在那邊（臉有補光，不會被橘色燈照成又橘又暗）；走到很遠的地方再回來，兩個人都還在', night && gone && IDS.every(home) && (!rdy || (glN.every(v => v > 0.15) && glD.every(v => v < 0.08))), '半夜 ' + night + '、走遠收起來 ' + gone + '、臉的補光 半夜 ' + glN.map(v => v.toFixed(2)).join('／') + ' 中午 ' + glD.map(v => v.toFixed(2)).join('／'));
-      { /* 地圖標記：四個人各一個「人」字（位置跟著人、倒下時不標），小地圖、大地圖都畫得出來；第一次靠近醫院有字幕提示；模型組好前有一般路人模型可以先站 */
-        const mk = RN.marks ? RN.marks() : [], md = ALL.map(id => { const m = mk.find(q => q.id === id), n = at(id); return m && n ? U.dist(m.x, m.z, n.x, n.z) : 99; });
-        RN.drawn = null; UI.drawMaps(); const mo = UI.mapOpen; if (!mo) UI.toggleMap(true); /* 大地圖沒打開過的話先開一下（UI.bv、底圖要打開時才建） */ const v = UI.bv; let big = null; if (v) { const o = { cx: v.cx, cz: v.cz, s: v.s }; v.cx = ob.x; v.cz = ob.z; v.s = 1.5; UI.drawBig(); Object.assign(v, o); big = RN.drawn && RN.drawn.big; } if (!mo) UI.toggleMap(false);
-        const mini = RN.drawn && RN.drawn.mini, dummy = { h: { avFix: 'RN:x', sk: null } }, st = RN._stand ? RN._stand(dummy, 'chengrong') : false;
-        ok('地圖上標出韋辰、三元、成蓉、王芳：四個「人」字跟著人的位置（倒下時先不標），小地圖、大地圖都有，大地圖標名字；第一次靠近醫院有提示；模型組好前先用一般路人模型站著',
-          mk.length === 4 && md.every(d => d < 0.6) && !mkDead && mini && mini.n === 4 && big && big.n === 4 && big.labels.join('、').split('、').length === 4 && RN.hinted === true && st && /Female/.test(dummy.h.avFix),
-          '標記 ' + mk.map(m => m.name).join('、') + '（離本人最遠 ' + Math.max(...md).toFixed(2) + ' m）、倒下時標記 ' + (mkDead ? '還在' : '拿掉') + '、小地圖 ' + (mini ? mini.n : 0) + ' 個、大地圖 ' + (big ? big.n + ' 個（' + big.labels.join('／') + '）' : '沒畫') + '、提示 ' + !!RN.hinted + '、替身 ' + (st ? dummy.h.avFix : '沒有'));
-      }
+      { /* 這四個人不另外提示：走到醫院附近沒有字幕、地圖上不標「人」字和名字，靠近本人時按鍵提示才有名字；模型組好前有一般路人模型可以先站 */
+        const NMS = ['韋辰', '三元', '成蓉', '王芳'], has = s => NMS.some(k => String(s).includes(k)), said = [], drew = [], sub0 = UI.sub, ft = CanvasRenderingContext2D.prototype.fillText; let pm = [];
+        UI.sub = function (s) { said.push(String(s)); return sub0.apply(this, arguments); }; CanvasRenderingContext2D.prototype.fillText = function (s) { drew.push(String(s)); return ft.apply(this, arguments); };
+        try {
+          T.tp(ST.x, ST.z, ST.yaw); G.sim(1); T.tp(ob.x, ob.z); G.sim(3); settle(ALL, 20); UI.drawMaps(); const mo = UI.mapOpen; if (!mo) UI.toggleMap(true); const v = UI.bv, o = { cx: v.cx, cz: v.cz, s: v.s }; v.cx = ob.x; v.cz = ob.z; v.s = 1.5; UI.drawBig(); Object.assign(v, o); if (!mo) UI.toggleMap(false);
+          pm = ALL.map(id => { const q = at(id); if (!q) return '不在'; T.tp(q.x + Math.sin(q.yaw) * 1.2, q.z + Math.cos(q.yaw) * 1.2, q.yaw + Math.PI); G.sim(0.3); return UI.el.prompt.textContent; });
+        } finally { UI.sub = sub0; CanvasRenderingContext2D.prototype.fillText = ft; }
+        const dummy = { h: { avFix: 'RN:x', sk: null } }, st = RN._stand ? RN._stand(dummy, 'chengrong') : false, bad = said.concat(drew).filter(has);
+        ok('韋辰、三元、成蓉、王芳沒有另外的提示：走到醫院附近沒有字幕、小地圖和大地圖不標他們；靠近本人時按鍵提示才寫名字，可以交談', !bad.length && !drew.includes('人') && drew.length > 20 && pm.length === 4 && pm.every((s, i) => s.includes('交談') && s.includes(NMS[i])), '字幕 ' + said.length + ' 句、地圖上的字 ' + drew.length + ' 個、提到他們 ' + bad.length + ' 次；按鍵提示 ' + pm.join('／'));
+        ok('模型組好前先用一般路人模型站著', st && /Female/.test(dummy.h.avFix), st ? dummy.h.avFix : '沒有替身'); }
     } catch (e) { ok('第 31 段（真人 NPC 成蓉、王芳）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); }
     finally { G.god = false; G.clock = ck0; fresh(); E.clearWanted(); E.clearPolice(); T.tp(ST.x, ST.z, ST.yaw); }
   }

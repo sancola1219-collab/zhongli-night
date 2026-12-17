@@ -208,7 +208,6 @@ const UI = {
     const FR = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, cvs: 1 };
     for (const r of W.rooms) if (FR[r.type]) B(r.x, r.z, '#ffb347', 2.6, null, false); // 吃的店（橘色小點）
     for (const s of W.shops) if (!s.noMarker || s.room || s.stall || s.mini) B(s.x, s.z, s.color, s.stall ? 3 : s.small ? 4 : 7, s.small || s.stall ? null : s.icon, false);
-    if (G.realnpc && G.realnpc.drawMarks) G.realnpc.drawMarks(c, toPx, { mini: true, S }); // 真人 NPC（韋辰、三元、成蓉、王芳）
     for (const f of G.mapMarks) f(c, toPx, { mini: true, S, sc, pulse, mark: B }); // 後來加的系統要畫在地圖上的標示
     if (HM) HM.miniIcons(c, toPx, S); // 匝道入口；附近沒有的話，邊緣有箭頭指向最近的入口
     if (G.waypoint) B(G.waypoint.x, G.waypoint.z, '#7dd3ff', 6 * pulse, '★', true);
@@ -328,7 +327,6 @@ const UI = {
     };
     for (const s of W.shops) if (!s.room && v.s >= this.shopAt(s)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 攤販、廁所、水龍頭太多，放大才畫
     for (const [q, i] of icons) { b.fillStyle = i[1]; b.beginPath(); b.arc(q[0], q[1], 9, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1.2; b.stroke(); b.fillStyle = '#000'; b.font = 'bold 12px ' + W.FONT; b.fillText(i[0], q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
-    if (G.realnpc && G.realnpc.drawMarks) G.realnpc.drawMarks(b, toPx, { S, font: W.FONT }); // 真人 NPC：「人」字加名字
     for (const f of G.mapMarks) f(b, toPx, { mini: false, S, sc: v.s, pulse, mark: BB });
     for (const q of MS.blips()) if (!MK || !(q.npc || (q.pulse && MK.covers(q.x, q.z)))) BB(q.x, q.z, q.color, q.r * pulse, q.ch || null);
     const pp = toPx(p.x, p.z); mo.occ.push([pp[0] - 12, pp[1] - 12, 24, 24]);

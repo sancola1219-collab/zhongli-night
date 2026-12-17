@@ -760,22 +760,7 @@ function stand(n, id) { /* 真人模型還沒組好：先借一個已經載入�
   const c = [D.rb.body, D.rb.face].find(ok) || Object.keys(pp.avs).find(k => ok(k) && /_Adult_/.test(k) && /Female/.test(k) === fem && !/Police|Business|Delivery|Nurse|Doctor/.test(k));
   if (!c) return false; if (n.h.sk) pp.release(n.h); n.h.av = null; n.h.avFix = c; n.rnStand = c; return true;
 }
-/* ---------- 地圖上的標記 ---------- */
 RN._stand = (n, id) => stand(n, id);
-RN.marks = function () { /* 四個人現在的位置（跑開時跟著人走；倒在地上、等重新出現的先不標；還沒出現的標在原位） */
-  const hs = RN.homes(), out = []; if (!hs || !RN.on) return out;
-  for (const id in DEF) { const n = RN.npc[id], live = n && !n.removed && G.npcs.indexOf(n) >= 0; if (live && n.hp <= 0) continue; const q = live ? n : hs[id]; out.push({ id, name: DEF[id].name, x: q.x, z: q.z }); }
-  return out;
-};
-RN.drawMarks = function (c, toPx, o) { /* 小地圖、大地圖：白底粉紅框的「人」字圓點（商店是實心色點，分得開）；大地圖另外標名字，靠在一起的合成一個標籤 */
-  const mini = !!o.mini, S = o.S, H = S / 2, r = mini ? 5 : 8, pts = [];
-  for (const m of RN.marks()) { const q = toPx(m.x, m.z); if (mini ? Math.hypot(q[0] - H, q[1] - H) > H - 7 : q[0] < -10 || q[1] < -10 || q[0] > S + 10 || q[1] > S + 10) continue; pts.push({ m, q }); }
-  c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
-  for (const { q } of pts) { c.fillStyle = '#fff'; c.beginPath(); c.arc(q[0], q[1], r, 0, 7); c.fill(); c.lineWidth = mini ? 1.8 : 2.5; c.strokeStyle = '#e0218a'; c.stroke(); c.fillStyle = '#c4126f'; c.font = 'bold ' + (mini ? 8 : 11) + 'px sans-serif'; c.fillText('人', q[0], q[1] + 0.5); }
-  const grp = []; if (!mini) { for (const p of pts) { const g = grp.find(g => Math.hypot(g.x - p.q[0], g.y0 - p.q[1]) < 34); if (g) { g.n.push(p.m.name); g.x += (p.q[0] - g.x) / g.n.length; g.y = Math.min(g.y, p.q[1]); } else grp.push({ x: p.q[0], y: p.q[1], y0: p.q[1], n: [p.m.name] }); }
-    c.font = 'bold 12px ' + (o.font || 'sans-serif'); for (const g of grp) { const t = g.n.join('、'), w = c.measureText(t).width + 10; c.fillStyle = 'rgba(0,0,0,.72)'; c.fillRect(g.x - w / 2, g.y - r - 21, w, 17); c.fillStyle = '#ffa6d6'; c.fillText(t, g.x, g.y - r - 12); } }
-  c.restore(); (RN.drawn || (RN.drawn = {}))[mini ? 'mini' : 'big'] = { n: pts.length, labels: grp.map(g => g.n.join('、')), t: G.t }; return pts.length;
-};
 const CALM = { walk: 1, return: 1, idle: 1, react: 1, follow: 1 };
 function goHome(n, hm, dt) { // 跑開、被嚇走之後：遠的用尋路走回來，最後幾公尺跟著一個放在原位的「假領隊」走到剛好的位置，站好轉回原本的方向
   const d = Math.hypot(n.x - hm.x, n.z - hm.z);
@@ -803,7 +788,6 @@ function glow() {
 RN.tick = function (dt) {
   if (!RN.on) { for (const id in RN.npc) { const n = RN.npc[id]; if (n && !n.removed) E.removeNPC(n); RN.npc[id] = null; } return; }
   const hs = RN.homes(); if (!hs) return; const p = G.player; clearParking(hs);
-  if (!RN.hinted && G.started && !G.busy && !(G.missions && G.missions.active) && Math.hypot(p.x - hs.weichen.x, p.z - hs.weichen.z) < 80) { RN.hinted = true; UI.sub('韋辰、三元站在天晟醫院急診旁邊，成蓉、王芳在馬路對面的人行道（地圖上的「人」字）', 7); } // 第一次走到醫院附近提示一次
   if (Object.keys(DEF).some(id => !RN.av[id]) && Math.hypot(p.x - hs.weichen.x, p.z - hs.weichen.z) < 450) buildTick(dt); // 靠近醫院才組模型
   glow(); // 傍晚、晚上臉不要被店家的橘色燈照成又橘又暗
   for (const id in DEF) {
