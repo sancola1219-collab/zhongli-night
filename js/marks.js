@@ -145,12 +145,25 @@ void main(){vec4 t=texture2D(map,vU);if(t.a<.004)discard;float gh=uGh>0.?mix(uGh
   const gm = new THREE.Mesh(S.g, S.mat({ uni: { map: { value: tex }, uGh: { value: 0.58 } }, depthTest: false })); gm.frustumCulled = false; gm.renderOrder = 8; gm.onBeforeRender = S.m.onBeforeRender; group.add(gm); MK.ghost = gm;
 }
 
-/* 原本的目標圈、店家圈是一個上下一樣濃的半透明圓桶，看起來方方的：換成從地面往上淡出的光 */
+/* 原本的目標圈、店家圈是一個上下一樣濃的半透明圓桶，看起來方方的：換成從地面往上淡出的光。
+   大圈從旁邊看，左右兩側是圓桶的輪廓，會有一條切得很整齊的直線：越側面的地方越淡；底下再鋪一圈往裡往外都慢慢淡掉的光暈，邊緣就糊開了 */
 let fade = null;
+const GLOW = { vertexShader: 'varying vec2 vP;void main(){vP=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'uniform vec3 c;uniform float R,W;varying vec2 vP;void main(){float d=(length(vP)-R)/W;float a=d>0.?exp(-d*d*3.2)*(1.-smoothstep(.75,1.,d)):exp(-d*d*1.6)*.85+.15*exp(d*.35);gl_FragColor=vec4(c,a*.5);}' };
+function glow(g, ring, m) { // 地上的光暈：往外最多 4 公尺，小圈照比例縮小
+  const R = ring.geometry.parameters && ring.geometry.parameters.radiusTop; if (!R || R < 1.2) return; const w = Math.min(4, R * 0.5), ge = new THREE.CircleGeometry(R + w, 56); ge.rotateX(-Math.PI / 2);
+  const k = new THREE.Mesh(ge, new THREE.ShaderMaterial(Object.assign({ uniforms: { c: { value: m.color }, R: { value: R }, W: { value: w } }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }, GLOW)));
+  k.position.y = 0.17 - ring.position.y; k.renderOrder = 3; k.userData.glow = true; ring.add(k);
+}
 function soften(g) {
-  g.userData.soft = true; const m = g.children[0] && g.children[0].material; if (!m || m.alphaMap) return;
-  if (!fade) { const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64; const x = cv.getContext('2d'); for (let y = 0; y < 64; y++) { const v = 1 - (y + 0.5) / 64, a = Math.round(255 * Math.min(1, Math.pow(1 - v, 2.1) + (v < 0.05 ? 0.35 : 0))); x.fillStyle = 'rgb(' + a + ',' + a + ',' + a + ')'; x.fillRect(0, y, 4, 1); } fade = new THREE.CanvasTexture(cv); fade.generateMipmaps = false; fade.minFilter = THREE.LinearFilter; }
-  m.alphaMap = fade; m.opacity = 0.62; m.needsUpdate = true;
+  g.userData.soft = true; const ring = g.children[0], m = ring && ring.material; if (!m || m.alphaMap) return;
+  if (!fade) { const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64; const x = cv.getContext('2d'); for (let y = 0; y < 64; y++) { const v = 1 - (y + 0.5) / 64, a = Math.round(255 * Math.min(1, Math.pow(1 - v, 2.3) * 0.9)); x.fillStyle = 'rgb(' + a + ',' + a + ',' + a + ')'; x.fillRect(0, y, 4, 1); } fade = new THREE.CanvasTexture(cv); fade.generateMipmaps = false; fade.minFilter = THREE.LinearFilter; }
+  m.alphaMap = fade; m.opacity = 0.62;
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', () => '#include <common>\nvarying float vSil;').replace('#include <project_vertex>', () => '#include <project_vertex>\n{ vec2 wn = normalize((mat3(modelMatrix) * normal).xz), wd = cameraPosition.xz - (modelMatrix * vec4(transformed, 1.0)).xz; vSil = abs(dot(wn, wd / max(0.01, length(wd)))); }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', () => '#include <common>\nvarying float vSil;').replace('#include <alphamap_fragment>', () => '#include <alphamap_fragment>\ndiffuseColor.a *= smoothstep(0.03, 0.8, vSil);');
+  };
+  m.customProgramCacheKey = () => 'mark-soft'; m.needsUpdate = true; glow(g, ring, m);
 }
 
 /* ================= 4. 每格更新 ================= */

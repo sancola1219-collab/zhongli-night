@@ -103,7 +103,8 @@ function patTex(kind) {
   const hibiscus = (cx, cy, r, ang, petal, edge, core) => { x.save(); x.translate(cx, cy); x.rotate(ang);
     for (let i = 0; i < 5; i++) { x.save(); x.rotate(i / 5 * TAUp); const g = x.createRadialGradient(0, r * 0.55, r * 0.05, 0, r * 0.5, r * 0.62); g.addColorStop(0, petal); g.addColorStop(1, edge); x.fillStyle = g; x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(-r * 0.62, r * 0.35, -r * 0.5, r * 1.05, 0, r * 0.98); x.bezierCurveTo(r * 0.5, r * 1.05, r * 0.62, r * 0.35, 0, 0); x.fill(); x.strokeStyle = 'rgba(0,0,0,0.18)'; x.lineWidth = 1; x.stroke(); x.restore(); }
     x.fillStyle = core; x.beginPath(); x.arc(0, 0, r * 0.2, 0, TAUp); x.fill(); x.strokeStyle = '#f2d24a'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, 0); x.lineTo(r * 0.62, -r * 0.18); x.stroke(); x.fillStyle = '#f7d84c'; for (let k = 0; k < 5; k++) { x.beginPath(); x.arc(r * (0.5 + k * 0.03), -r * (0.14 + (k % 2) * 0.06), 2, 0, TAUp); x.fill(); } x.restore(); };
-  if (kind === 'hibiscus') { // 赤鯉會：大朵扶桑花＋葉子
+  if (GK.PAT && GK.PAT[kind]) GK.PAT[kind](x, S, rnd, wrap); // 任務人物的花紋（cast.js）
+  else if (kind === 'hibiscus') { // 赤鯉會：大朵扶桑花＋葉子
     for (let i = 0; i < 9; i++) { const px = rnd() * S, py = rnd() * S, a = rnd() * TAUp; wrap((u, v) => leaf(u, v, 46, 15, a, '#2f6b3a', '#1d4526'), px, py, 60); }
     const P0 = [[40, 50], [170, 30], [110, 140], [230, 160], [30, 200], [160, 235]];
     for (const [px, py] of P0) { const a = rnd() * TAUp, r = 26 + rnd() * 9, w = rnd() < 0.5; wrap((u, v) => hibiscus(u, v, r, a, w ? '#f6f1e6' : '#f7b4b8', w ? '#e3d6c0' : '#e06c78', '#c2283a'), px, py, r + 4); }
@@ -144,7 +145,7 @@ function tatTex(body) {
   const t = new THREE.DataTexture(d, Wd, Wd, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
   t.gkN = n; return (I.gkTat = t);
 }
-GK.tatTex = tatTex; GK.patTex = patTex;
+GK.tatTex = tatTex; GK.patTex = patTex; GK.dress = dress; GK.wearGear = wearGear;
 /* 把這個成員的身體材質加上花紋、刺青（接在 looks.js 換色著色器的最後面） */
 const GDECL = 'uniform sampler2D gkPat, gkTat; uniform float gkPatS, gkPatOn, gkTatOn;\n';
 const GBODY = 'if (gkPatOn > 0.5) { vec4 pt = texture2D(gkPat, vUv * gkPatS); float ps = clamp(pow((lkL + 0.031) / (lkTopK.x + 0.031), lkTopK.y), 0.0, 1.5); o = mix(o, pt.rgb * ps, pt.a * lkm.g); }\n'
@@ -153,7 +154,7 @@ const TAIL = 'diffuseColor.rgb = pow(clamp(o, 0.0, 1.0), vec3(2.2)); }';
 function dress(n) {
   const lm = n.h.lkMats, sp = n.h.lkSpec; if (!lm || lm.gk || !sp) return !!(lm && lm.gk);
   const tat = n.tat ? tatTex(sp.body) : null; if (n.tat && !tat) return false; // 身體的分析還沒好
-  const m = lm.m[0], ob = m.onBeforeCompile, U0 = { gkPat: { value: n.pat ? patTex(n.pat) : blank() }, gkPatS: { value: n.pat === 'aloha' ? 6 : 7.5 }, gkPatOn: { value: n.pat ? 1 : 0 }, gkTat: { value: tat || blank() }, gkTatOn: { value: tat ? 1 : 0 } };
+  const m = lm.m[0], ob = m.onBeforeCompile, U0 = { gkPat: { value: n.pat ? patTex(n.pat) : blank() }, gkPatS: { value: n.patS || (n.pat === 'aloha' ? 6 : 7.5) }, gkPatOn: { value: n.pat ? 1 : 0 }, gkTat: { value: tat || blank() }, gkTatOn: { value: tat ? 1 : 0 } };
   m.onBeforeCompile = function (sh, r) { ob.call(this, sh, r); Object.assign(sh.uniforms, U0); sh.fragmentShader = sh.fragmentShader.replace('uniform sampler2D lkMask;', () => GDECL + 'uniform sampler2D lkMask;').replace(TAIL, () => GBODY + TAIL); };
   m.customProgramCacheKey = () => 'lk-recolor-gang-1'; m.needsUpdate = true; lm.gk = U0; n.dressed = true;
   return true;
@@ -179,7 +180,7 @@ let EMBER = null;
 function gearOf(n) {
   if (n.gear) return n.gear;
   const sc = G.scene, g = n.gear = {};
-  if (n.chainOn) { g.chain = new THREE.Mesh(chainGeo(n.gang.id === 'chan'), G.mat.pbr); g.chain.castShadow = false; sc.add(g.chain); }
+  if (n.chainOn) { g.chain = new THREE.Mesh(chainGeo(!!n.gang && n.gang.id === 'chan'), G.mat.pbr); g.chain.castShadow = false; sc.add(g.chain); }
   if (n.smoker) { g.cig = new THREE.Mesh(cigGeo(), G.mat.pbr); if (!EMBER) EMBER = new THREE.MeshBasicMaterial({ color: 0xff5a1a, toneMapped: false }); g.ember = new THREE.Mesh(new THREE.SphereGeometry(0.0048, 8, 6), EMBER); g.ember.position.set(0, 0, 0.08); g.cig.add(g.ember); sc.add(g.cig); }
   return g;
 }
@@ -591,9 +592,14 @@ function crewTick(c, dt) {
 function gearTick(dt) {
   for (const c of GK.crews) for (const n of c.list) {
     if (n.removed) { dropGear(n); continue; }
+    if (n.h.sk && !n.dressed) dress(n);
+    wearGear(n, dt);
+  }
+}
+function wearGear(n, dt) { // 一個人的金項鍊、香菸跟著骨架（任務人物豹哥也用這個）
+  {
     const inst = n.h.sk, vis = !!inst && n.h.g.visible && n.hp > 0 && !n.air && n.state !== 'down';
-    if (inst && !n.dressed) dress(n);
-    if (!vis) { if (n.gear) for (const k in n.gear) if (n.gear[k] && n.gear[k].isObject3D && n.gear[k].parent === G.scene) n.gear[k].visible = false; continue; }
+    if (!vis) { if (n.gear) for (const k in n.gear) if (n.gear[k] && n.gear[k].isObject3D && n.gear[k].parent === G.scene) n.gear[k].visible = false; return; }
     const g = gearOf(n), av = inst.av;
     if (g.chain) follow(g.chain, inst.bones.spine, av.ref.spine);
     if (g.cig) {

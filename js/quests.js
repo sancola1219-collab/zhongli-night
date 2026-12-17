@@ -216,7 +216,7 @@
 
   /* ---------- 接到任務引擎 ---------- */
   const QG = { id: 'quest', name: '任務仲介 阿德', icon: '關', idle: '十關都破了，厲害！之後有新委託再找你。', at: () => spot('station', -16, 2),
-    look: { female: false, bottom: 'pants', shirt: 0x2c3e50, top: 'jacket', inner: 0xd4af37, pants: 0x1c1c1e, hair: 0x141414, hairStyle: 'short', glasses: 'clear', hat: null, bag: null, chain: true } };
+    look: { female: false, bottom: 'pants', shirt: 0x18233d, top: 'suit', inner: 0xf0f0f0, pants: 0x151e35, hair: 0x141414, hairStyle: 'side', glasses: 'clear', hat: null, bag: null, chain: false, shoes: 'leather' } };
   const giverPos = () => ({ x: QG.x, z: QG.z });
   const FRIENDS = ['ama', 'owner', 'vic', 'sick', 'stu', 'wit', 'boss', 'keeper', 'thx'];
   function releaseFriends(c) { for (const k of FRIENDS) { const n = c[k]; if (!n || n.removed || n.hp <= 0) continue; const i = c.ents.indexOf(n); if (i >= 0) c.ents.splice(i, 1); n.mission = false; n.temp = true; n.leader = null; n.state = 'react'; n.reactT = 5; n.prevS = 'return'; n.rt = null; n.pause = 0; } }

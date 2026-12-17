@@ -1261,16 +1261,19 @@ function bodyMask(B) { // 身體：皮膚、上衣、褲子（bodyStats 的遮�
   if (B.bodyMask) return B.bodyMask;
   const S = bodyStats(B), W = S.W, d = new Uint8Array(W * W * 4);
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; d[o] = S.mSkin[j]; d[o + 1] = S.mTop[j]; d[o + 2] = S.mBot[j]; d[o + 3] = S.mShoe[j]; } // A＝鞋子（身體材質的「頭髮」顏色欄位拿來換鞋子）
+  if (B.name === 'Male_Adult_06') { // 這件紅上衣的暗摺、袖口跟皮膚顏色很像，會被當成皮膚（換成別的顏色後留下一塊塊紅的）：很紅的一律算上衣
+    const q = pixels(B.img.body, W, W).data; for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const j = y * W + x, i = j * 4, o = ((W - 1 - y) * W + x) * 4; if (S.lab[j] < 1 || S.lab[j] > 4 || q[i] < 22) continue; const k = Math.min(1, Math.max(0, (q[i] / (Math.max(q[i + 1], q[i + 2]) + 4) - 1.75) / 0.5)); if (k > 0) { d[o] = Math.round(d[o] * (1 - k)); d[o + 1] = Math.max(d[o + 1], Math.round(255 * k)); } }
+  }
   return (B.bodyMask = maskTex(d, W, W));
 }
-function headMask(A) { // 臉（用自己的頭髮時）：頭皮上的頭髮＋眉毛算頭髮，其他算皮膚（眼睛牙齒不動）
-  if (A.headMask) return A.headMask;
+function headMask(A, dyed) { // 臉（用自己的頭髮時）：頭皮上的頭髮＋眉毛算頭髮，其他算皮膚（眼睛牙齒不動）。dyed：染淺色頭髮的人眉毛、眼窩留原本的深色（不然眼睛周圍一起變黃）
+  const mk = dyed ? 'headMaskD' : 'headMask'; if (A[mk]) return A[mk];
   const H = headStats(A), W = H.W, Z = zones(), d = new Uint8Array(W * W * 4);
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
     const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; if (H.prob[j] === 255) continue;
-    const hw = Z[j] === 3 ? H.prob[j] / 250 : Z[j] === 0 ? H.sc[j] / 250 : 0; d[o] = Math.round((1 - hw) * 255); d[o + 3] = Math.round(hw * 255);
+    const hw = Z[j] === 3 ? (dyed ? 0.12 : 1) * H.prob[j] / 250 : Z[j] === 0 ? H.sc[j] / 250 : 0; d[o] = Math.round((1 - hw) * 255); d[o + 3] = Math.round(hw * 255);
   }
-  return (A.headMask = maskTex(d, W, W));
+  return (A[mk] = maskTex(d, W, W));
 }
 /* 換色著色器：在 map 取樣之後，照遮罩把顏色換掉（算法跟玩家用的查表一樣，在 sRGB 空間算） */
 const RC_DECL = 'uniform sampler2D lkMask; uniform vec3 lkGain, lkTop, lkTopK, lkBot, lkBotK, lkHair, lkHairK;\n';
@@ -1327,7 +1330,7 @@ LK.npcSpec = function (h) {
   return (h.lkSpec = { body, face, cut, hair: L.hair !== undefined ? L.hair : 0x141414, skin: NSK[Math.max(0, Math.min(3, tone))], shirt: L.top === 'apron' ? (L.inner || L.shirt) : L.shirt, pants: L.pants, g, shoe: L.shoe !== undefined ? L.shoe : null,
     hat: /^(cap|beanie|bucket|conical)$/.test(L.hat || '') ? L.hat : null, hatC: L.hatColor, pom: r(5) < 0.5, glass: L.glasses || null, mask: !!L.mask, maskC: [0x9ad0e6, 0xf4f4f4, 0x1c1c1e, 0xf0b8c8, 0x9ad0e6][Math.floor(r(6) * 5)] }); // 帽子、眼鏡、口罩跟遠處的拼裝人物一樣
 };
-const gKey = sp => 'LKN:' + sp.body + '|' + sp.face + '|' + sp.cut;
+const gKey = LK.npcKey = sp => 'LKN:' + sp.body + '|' + sp.face + '|' + sp.cut;
 /* 路人的這張臉＋頭髮貼圖（同一組臉＋頭髮共用；自己的頭髮就直接用原本的頭部貼圖） */
 function npcFace(A, C) {
   if (A === C) return { tex: A.tex.head, mask: headMask(A), shared: true };
@@ -1341,6 +1344,7 @@ LK.npcPick = function (h, hint) {
   const sp = LK.npcSpec(h), nm = gKey(sp);
   if (PP().avs[nm]) { NPC.wantT.set(nm, G.t || 0); return (h.av = nm); }
   NPC.ask.set(nm, G.t || 0); // 還在附近、還要這個組合（people.js 每格都會再問）
+  if (sp.vip) for (const s of NPC.queue) if (gKey(s) === nm) s.vip = sp.vip; // 任務人物（cast.js）：插到最前面
   if (!NPC.wait.has(nm)) { NPC.wait.add(nm); NPC.queue.push(sp); pump(); }
   return null;
 };
@@ -1349,7 +1353,7 @@ function pump() { if (!pumpT) pumpT = setTimeout(work, 40); }
 function work() { // 一次只做一件事（分析一個模型或組一個組合），之後休息一下，畫面才不會卡
   pumpT = 0; if (!NPC.queue.length) return;
   /* 開車經過、早就不在附近的人：10 秒沒人再要就不組了；還在附近的人先組（不照排隊順序，不然要等前面一堆用不到的） */
-  const now = G.t || 0, pn = performance.now(), askOf = s => NPC.ask.get(gKey(s)) || 0;
+  const now = G.t || 0, pn = performance.now(), askOf = s => (NPC.ask.get(gKey(s)) || 0) + (s.vip || 0);
   for (let i = NPC.queue.length - 1; i >= 0; i--) { const k = gKey(NPC.queue[i]); if (now - (NPC.ask.get(k) || 0) > 10) { NPC.queue.splice(i, 1); NPC.wait.delete(k); NPC.ask.delete(k); NPC.dropped++; } }
   if (!NPC.queue.length) { SRC.clear(); return; }
   let bi = -1; for (let i = 0; i < NPC.queue.length; i++) { const s = NPC.queue[i]; if (s.retry > pn) continue; if (bi < 0 || askOf(s) > askOf(NPC.queue[bi])) bi = i; }
@@ -1394,16 +1398,23 @@ function buildNpc(sp) {
   sm.material = npcMats(av, null);
   PP().avs[nm] = av; PP().pool[nm] = []; NPC.wantT.set(nm, G.t || 0);
 }
+/* 一次做完（不分步驟，會卡一下；自我測試用）：原始模型還沒下載好就回傳 null */
+LK.npcBuild = function (sp) {
+  const nm = gKey(sp); if (PP().avs[nm]) return nm; for (const n of [sp.body, sp.face, sp.cut]) { const I = info(n); if (!I) return null; headStats(I); }
+  const B = LK.info[sp.body], A = LK.info[sp.face], C = LK.info[sp.cut]; bodyStats(B); if (A !== C) { hairShift(C, A); hairOcc(A, C); npcFace(A, C); }
+  buildNpc(sp); NPC.built++; NPC.wait.delete(nm); NPC.ask.delete(nm); const i = NPC.queue.findIndex(s => gKey(s) === nm); if (i >= 0) NPC.queue.splice(i, 1); return nm;
+};
 /* 這個路人的材質（每人一組 uniform，貼圖、遮罩都共用） */
+const lumOf = c => ((c >> 16 & 255) * 0.299 + (c >> 8 & 255) * 0.587 + (c & 255) * 0.114) / 255;
 function npcMats(av, h, inst) {
-  if (inst) npcAcc(av, h, inst); // 帽子、眼鏡、口罩：每個人不同，掛在這個人物實體的頭骨頭上
+  if (inst) { npcAcc(av, h, inst); if (G.cast) G.cast.wear(av, h, inst); } // 帽子、眼鏡、口罩：每個人不同，掛在這個人物實體的頭骨頭上；任務人物的圍裙、名牌（cast.js）
   if (h && h.lkMats && h.lkMats.av === av) return h.lkMats.m;
   const sp = h ? LK.npcSpec(h) : null, B = av.B, A = av.A, C = av.C, HA = headStats(A), HB = headStats(B), HC = headStats(C), BS = bodyStats(B);
   const sk = sp ? rgb(sp.skin) : HA.skin.rgb, gB = v3(...sk.map((t, k) => t / HB.skin.rgb[k])), gA = v3(...sk.map((t, k) => t / HA.skin.rgb[k]));
   const hair = sp ? { hair: c01(sp.hair), hairK: v3(HC.hair.L / 255, 0.78, 1) } : {};
   const cl = sp ? { top: c01(sp.shirt), topK: clothK(BS.topL), bot: c01(sp.pants), botK: clothK(BS.botL) } : {};
   if (sp && sp.shoe !== null) { cl.hair = c01(sp.shoe); cl.hairK = clothK(BS.shoeL); } // 鞋子顏色（遮罩的 A）
-  const m = [rcMat(B.tex.body, bodyMask(B), Object.assign({ gain: gB }, cl)), rcMat(av.face.tex, av.face.mask, Object.assign({ gain: gA }, hair)), rcMat(C.tex.head, M_HAIR, hair),
+  const m = [rcMat(B.tex.body, bodyMask(B), Object.assign({ gain: gB }, cl)), rcMat(av.face.tex, sp && av.face.shared && lumOf(sp.hair) > 0.42 ? headMask(A, true) : av.face.mask, Object.assign({ gain: gA }, hair)), rcMat(C.tex.head, M_HAIR, hair),
     rcMat(C.tex.op || C.tex.head, M_HAIR, hair, true), rcMat(A.tex.op || A.tex.head, M_NONE, {}, true), rcMat(B.tex.head, M_SKIN, { gain: gB })];
   if (h) h.lkMats = { av, m };
   return m;

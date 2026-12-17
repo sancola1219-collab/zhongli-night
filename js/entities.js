@@ -53,7 +53,7 @@ FX.explosion = function (x, z) {
 };
 FX.marker = function (x, z, color, r, beam) {
   const g = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.3, 28, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.3, r > 2 ? 80 : 28, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
   ring.position.y = 0.75; g.add(ring);
   if (beam !== false) {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 70, 8, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));

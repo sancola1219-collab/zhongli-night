@@ -13,7 +13,7 @@
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   .ui { position: fixed; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
   #hud { top: 14px; right: 18px; text-align: right; width: 270px; }
-  #clock { font-size: 15px; opacity: .9; letter-spacing: 1px; white-space: nowrap; }
+  #clock { font-size: 15px; opacity: .9; letter-spacing: 1px; } #clock span { display: inline-block; white-space: nowrap; } #clock span + span { margin-left: .8em; }
   #money { font-size: 30px; font-weight: 900; color: #7dff9b; line-height: 1.15; }
   #bank { font-size: 12px; opacity: .7; margin-bottom: 4px; }
   .bar { height: 9px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25); border-radius: 5px; margin: 4px 0 0 auto; width: 200px; overflow: hidden; }
@@ -161,9 +161,12 @@
   body.touch #hud { top: 48px; right: max(8px, env(safe-area-inset-right)); width: 170px; transform: scale(.78); transform-origin: top right; }
   @media (max-height: 520px) { body.touch #hud { top: 4px; transform: scale(.6); } body.touch #gps { top: 46px; } }
   body.touch #gps { top: 48px; padding: 3px 10px 3px 6px; gap: 6px; } body.touch #gpsI { font-size: 26px; width: 30px; } body.touch #gpsM { font-size: 15px; } body.touch #gpsS { font-size: 11px; }
-  body.touch #sub { bottom: 44%; max-width: 64vw; font-size: 14px; padding: 4px 12px; }
+  body.touch #clock { font-size: 19px; line-height: 1.2; letter-spacing: 0; } /* 日期、時間放不下一行：折成兩行 */
+  body.touch #sub { bottom: auto; top: 84px; max-width: 54vw; width: max-content; font-size: 14px; line-height: 1.35; padding: 4px 12px; box-sizing: border-box; } /* 位置由 ui.js 的 placeNotes 算（上方沒有東西的地方） */
   body.touch #prompt { display: none !important; }
-  body.touch #area { right: auto; left: 50%; transform: translateX(-50%); bottom: 54%; font-size: 16px; }
+  body.touch #area { right: auto; left: max(10px, env(safe-area-inset-left)); bottom: auto; top: 188px; font-size: 16px; white-space: nowrap; } /* 左邊：小地圖、裝備欄、任務文字下面 */
+  body.touch #banner { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: 92vw; top: 138px; } body.touch #b1 { font-size: 30px; letter-spacing: 2px; line-height: 1.2; -webkit-text-stroke-width: 1px; } body.touch #b2 { font-size: 14px; margin-top: 0; line-height: 1.2; }
+  @media (max-aspect-ratio: 1/1) { html body.touch #sub { max-width: 94vw; } }
   body.touch #vehhud { right: auto; left: 50%; transform: translateX(-50%); bottom: 10px; font-size: 12px; } body.touch #speed { font-size: 28px; }
   body.touch #dialog, body.touch #menu, body.touch #timing { pointer-events: auto; }
   body.touch #dialog { bottom: 8px; width: 94vw; padding: 10px 14px; } body.touch #dtext { font-size: 16px; } body.touch #dchoices div { font-size: 16px; padding: 9px 10px; margin-top: 6px; background: rgba(90,160,220,.18); border-radius: 8px; }
@@ -202,7 +205,7 @@
 <canvas id="c"></canvas>
 
 <div id="hud" class="ui">
-  <div id="clock">17:00</div>
+  <div id="clock"><span id="ckD"></span><span id="ckT">17:00</span></div>
   <div id="money">$500</div>
   <div id="bank"></div>
   <div class="bar"><i id="hp"></i></div>
@@ -236,7 +239,7 @@
 <span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#0b7a3f" stroke="#fff" stroke-width="2.4"/><path d="M14.4 17.5v-8M8 17.5q.4-4 5.4-5.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M14.4 5l3.2 5h-6.4z" fill="#fff"/></svg></i>國道入口<em>（點了就導航）</em></span>
 <span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#ffd23d" stroke-width="4"/></svg></i>建議路線</span>
 <span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#7dd3ff" stroke="#000"/><path d="M12 5.5l1.9 4.2 4.6.5-3.4 3 1 4.5-4.1-2.3-4.1 2.3 1-4.5-3.4-3 4.6-.5z" fill="#000"/></svg></i>導航點</span>
-</div><div>滾輪縮放・拖曳移動・左鍵點一下設定導航點（右鍵清除）・點綠色圖示＝導航到國道入口　[M] 關閉地圖</div></div>
+</div><div>滾輪縮放（放大才有小店、廁所）・拖曳移動・左鍵導航（右鍵清除）・綠色圖示＝國道入口　[M] 關閉</div></div>
 <div id="gps" class="ui"><div id="gpsI">↑</div><div><div id="gpsM"></div><div id="gpsS"></div></div></div>
 <div id="cross" class="ui"></div>
 <div id="tired" class="ui"></div>
@@ -315,6 +318,7 @@
 <script src="js/gear.js"></script>
 <script src="js/touch.js"></script>
 <script src="js/chars.js"></script>
+<script src="js/cast.js"></script>
 <script src="js/main.js"></script>
 <script src="js/testkit.js"></script>
 <script src="js/selftest.js"></script>

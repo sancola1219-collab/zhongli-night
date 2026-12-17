@@ -2,7 +2,7 @@
 /* 介面：HUD、字幕、對話、商店選單、小遊戲、小地圖 */
 const UI = {
   el: {}, D: null, M: null, T: null, subT: 0, banT: 0, areaT: 0, lastArea: '', hurtA: 0, fadeA: 0, fadeTo: 0, fadeRate: 1, mapOpen: false, _c: {},
-  IDS: ['hud', 'clock', 'money', 'bank', 'hp', 'armor', 'stars', 'weapon', 'vehhud', 'speed', 'fuel', 'objective', 'timer', 'area', 'sub', 'prompt', 'banner', 'b1', 'b2',
+  IDS: ['hud', 'ckD', 'ckT', 'money', 'bank', 'hp', 'armor', 'stars', 'weapon', 'vehhud', 'speed', 'fuel', 'objective', 'timer', 'area', 'sub', 'prompt', 'banner', 'b1', 'b2',
     'dialog', 'dname', 'dtext', 'dchoices', 'dhint', 'menu', 'timing', 'ttitle', 'tzone', 'tmark', 'minimap', 'bigmap', 'bigc', 'cross', 'hurt', 'fade', 'food', 'energy', 'clean', 'st_food', 'st_energy', 'st_clean', 'callhint', 'tired', 'overlay', 'ovtitle', 'ovsub', 'go', 'gps', 'gpsI', 'gpsM', 'gpsS'],
   init() {
     for (const id of this.IDS) this.el[id] = document.getElementById(id);
@@ -131,7 +131,7 @@ const UI = {
     const wd = WEAPONS[p.cur];
     this.set('weapon', G.arms ? G.arms.hud() : wd.name + (wd.melee ? '' : '　' + (G.infAmmo ? '∞' : p.ammo[p.cur] + ' 發'))); // 彈匣 / 備用子彈（guns.js）
     const LF = G.life;
-    this.set('clock', LF.dateStr() + '　' + LF.tod() + ' ' + LF.hhmm() + ' ' + (G.dayF > 0.4 ? '☀' : '🌙') + (G.rain > 0.3 ? ' ☔' : ''));
+    this.set('ckD', LF.dateStr()); this.set('ckT', LF.tod() + ' ' + LF.hhmm() + ' ' + (G.dayF > 0.4 ? '☀' : '🌙') + (G.rain > 0.3 ? ' ☔' : '')); // 兩段：窄的時候折成兩行，不會被切掉
     for (const k of ['food', 'energy', 'clean']) {
       const v = Math.round(p[k] === undefined ? 100 : p[k]); if (this._c['_' + k] !== v) { this._c['_' + k] = v; e[k].style.width = v + '%'; }
       const low = v < 25 ? 'stat low' : 'stat'; if (this._c['_l' + k] !== low) { this._c['_l' + k] = low; e['st_' + k].className = low; }
@@ -159,9 +159,22 @@ const UI = {
     const an = W.areaName(p.x, p.z);
     if (an !== this.lastArea) { this.lastArea = an; e.area.textContent = an; e.area.style.opacity = 1; this.areaT = 3.5; }
     if (this.areaT > 0) { this.areaT -= dt; if (this.areaT <= 0) e.area.style.opacity = 0; }
+    if (this.isTouch()) this.placeNotes(dt);
+  },
+  /* 手機：地名放左邊（小地圖、任務文字下面），字幕、大標題放在畫面上方沒有東西的地方（地平線以上）。主角在中間偏下、路人和任務人物在地平線以下、按鈕在右下角，都不會被蓋到。
+     上方的按鈕、狀態欄、導航、任務文字、裝備欄各種尺寸排法不同，所以量出它們現在的位置再往下找空位 */
+  placeNotes(dt) {
+    this.noteT = (this.noteT || 0) - dt; const e = this.el, on = this.subT > 0 || this.areaT > 0 || this.banT > 0; if (!on) return; const key = e.sub.textContent + '|' + e.b1.textContent + '|' + e.area.textContent + '|' + (this.subT > 0) + (this.areaT > 0) + (this.banT > 0) + innerWidth;
+    if (this.noteT > 0 && key === this._nk) return; this.noteT = 0.25; this._nk = key;
+    const box = [], add = el => { if (!el) return; const s = el.style; if (s.display === 'none' || s.opacity === '0') return; const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 4 && r.top < innerHeight * 0.6) box.push(r); };
+    for (const id of ['hud', 'gps', 'mapwrap', 'callhint', 'timer']) add(e[id] || document.getElementById(id)); if (e.objective.textContent) add(e.objective); for (const b of document.querySelectorAll('.tc-top button, #eqbar .eq')) add(b);
+    const put = (el, top, show) => { if (!show) return; const r = el.getBoundingClientRect(), x0 = r.left, x1 = r.right, h = r.height; let y = top; for (let k = 0; k < 12; k++) { const hit = box.find(q => q.left < x1 && q.right > x0 && q.top < y + h + 3 && q.bottom > y - 3); if (!hit) break; y = hit.bottom + 5; } el.style.top = Math.round(y) + 'px'; box.push({ left: x0, right: x1, top: y, bottom: y + h }); };
+    put(e.area, 142, this.areaT > 0); put(e.sub, 40, this.subT > 0); put(e.banner, 40, this.banT > 0); // 左邊的地名先，再來字幕，大標題排在字幕下面
   },
 
   /* ---- 地圖 ---- */
+  /* 大地圖放大到多少才畫這個地點：拉遠只留重要的（醫院、加油站；車站、分局在下面另外畫），中等看得到主要商店，小攤販、廁所、水龍頭放大才出現 */
+  shopAt(s) { return s.noBig ? 1.2 : s.id === 'toilet' ? 0.75 : s.small || s.stall ? 0.6 : s.id === 'hospital' || s.id === 'gas' ? 0 : s.id === 'home' ? 0.1 : 0.2; },
   arrow(c, X, Y, yaw, size) {
     const fx = Math.sin(yaw), fy = Math.cos(yaw);
     c.beginPath(); c.moveTo(X + fx * size, Y + fy * size);
@@ -296,7 +309,16 @@ const UI = {
     if (G.nav && G.nav.route) G.nav.drawRoute(b, toPx, 4 * Math.sqrt(fs));
     b.font = 'bold 13px ' + W.FONT; b.textAlign = 'center'; b.textBaseline = 'middle';
     // 地名：地標
-    for (const k in W.anchors) { const a = W.anchors[k]; if (!a.label) continue; const q = toPx(a.x, a.z); if (q[0] < -40 || q[1] < -20 || q[0] > S + 40 || q[1] > S + 20) continue; const w = b.measureText(a.label).width + 8; mo.occ.push([q[0] - w / 2, q[1] - 9, w, 18]); b.fillStyle = 'rgba(0,0,0,.65)'; b.fillRect(q[0] - w / 2, q[1] - 9, w, 18); b.fillStyle = '#fff'; b.fillText(a.label, q[0], q[1] + 1); }
+    // 重要的（車站、醫院、分局、加油站）有圖示、名字寫在圖示下面，先排；其他地標跟別人擠在一起時就先不寫，放大才出現
+    const gv = MS.active ? [] : MS.givers.map(g => toPx(g.x, g.z)).map(q => [q[0] - 13, q[1] - 13, 26, 26]), ov = R => mo.occ.concat(gv).some(o => o[0] < R[0] + R[2] && o[0] + o[2] > R[0] && o[1] < R[1] + R[3] && o[1] + o[3] > R[1]); // 接任務的人的圖示等一下才畫，名字先避開
+    const AI = { station: ['站', '#9fdcff'], hospital: null, police: ['警', '#7fb0ff'], gas: null }, AK = Object.keys(AI).filter(k => W.anchors[k]), icons = [];
+    for (const k of AK.concat(Object.keys(W.anchors).filter(k => !(k in AI)))) {
+      const a = W.anchors[k], im = k in AI; if (!a || (!a.label && !im)) continue; const q = toPx(im && a.cx !== undefined ? a.cx : a.x, im && a.cz !== undefined ? a.cz : a.z); if (q[0] < -40 || q[1] < -20 || q[0] > S + 40 || q[1] > S + 20) continue;
+      if (im) { mo.occ.push([q[0] - 9, q[1] - 9, 18, 18]); if (AI[k]) icons.push([q, AI[k]]); }
+      if (!a.label) continue; const w = b.measureText(a.label).width + 8, at = im ? [[0, 19], [0, -19], [w / 2 + 14, 0], [-w / 2 - 14, 0], [0, 34], [0, -34], [w / 2 + 28, 16], [0, 50]] : [[0, 0]]; let R = null; // 重要的：圖示下面放不下就換上面、旁邊
+      for (const [dx, dy] of at) { const T = [q[0] + dx - w / 2, q[1] + dy - 9, w, 18]; if (!ov(T)) { R = T; break; } } if (!R) continue;
+      mo.occ.push(R); b.fillStyle = 'rgba(0,0,0,.65)'; b.fillRect(...R); b.fillStyle = '#fff'; b.fillText(a.label, R[0] + w / 2, R[1] + 10);
+    }
     // 近看時標主要路名
     if (v.s >= 0.55) { b.font = '11px ' + W.FONT; const seen = new Set(); for (const r of W.roads) { if (r.c > 5 || r.c <= 2 || r.n < 0 || r.tu) continue; const nmx = W.name(r.n); if (seen.has(nmx)) continue; const m = Math.floor(r.p.length / 4) * 2, q = toPx(r.p[m], r.p[m + 1]); if (q[0] < 20 || q[1] < 20 || q[0] > S - 20 || q[1] > S - 20) continue; seen.add(nmx); b.fillStyle = 'rgba(20,20,20,.7)'; const w = b.measureText(nmx).width + 6; b.fillRect(q[0] - w / 2, q[1] - 7, w, 14); b.fillStyle = '#e8e8e8'; b.fillText(nmx, q[0], q[1] + 1); } b.font = 'bold 13px ' + W.FONT; }
     const BB = (x, z, color, r, ch) => {
@@ -304,7 +326,8 @@ const UI = {
       b.fillStyle = color; b.beginPath(); b.arc(q[0], q[1], r, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1; b.stroke();
       if (ch) { b.fillStyle = '#000'; b.font = 'bold 11px sans-serif'; b.fillText(ch, q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
     };
-    for (const s of W.shops) if (!s.room && !(s.noBig && v.s < 1.2)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 水龍頭太多，放大到很近才畫
+    for (const s of W.shops) if (!s.room && v.s >= this.shopAt(s)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 攤販、廁所、水龍頭太多，放大才畫
+    for (const [q, i] of icons) { b.fillStyle = i[1]; b.beginPath(); b.arc(q[0], q[1], 9, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1.2; b.stroke(); b.fillStyle = '#000'; b.font = 'bold 12px ' + W.FONT; b.fillText(i[0], q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
     if (G.realnpc && G.realnpc.drawMarks) G.realnpc.drawMarks(b, toPx, { S, font: W.FONT }); // 真人 NPC：「人」字加名字
     for (const f of G.mapMarks) f(b, toPx, { mini: false, S, sc: v.s, pulse, mark: BB });
     for (const q of MS.blips()) if (!MK || !(q.npc || (q.pulse && MK.covers(q.x, q.z)))) BB(q.x, q.z, q.color, q.r * pulse, q.ch || null);

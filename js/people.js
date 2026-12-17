@@ -122,7 +122,7 @@ function make(av) {
 PP.pick = function (h, hint) {
   if (h.avFix) return PP.avs[h.avFix] ? (h.av = h.avFix) : null; // 玩家選的角色：還沒載入就先用拼裝模型
   if (h.av && PP.avs[h.av]) return h.av;
-  if (G.looks && G.looks.npcPick) { const r = G.looks.npcPick(h, hint); if (r !== undefined) return r; } // 路人：照自己的外觀組一個真人模型（looks.js），還沒組好先用拼裝人物
+  if (G.looks && G.looks.npcPick) { const r = G.looks.npcPick(h, hint); if (r !== undefined) return r || (h.vip ? standIn(h) : null); } // 路人：照自己的外觀組一個真人模型（looks.js），還沒組好先用拼裝人物（任務人物：先用原版真人模型頂著）
   const L = h.look, have = a => a.filter(n => PP.avs[n]);
   let c = hint === 'cop' ? ['Police_Male_01'] : hint === 'office' ? [L.female ? 'Business_Female_01' : 'Business_Male_01'] : hint === 'delivery' ? ['Delivery_Male_01'] : hint === 'player' ? ['Male_Adult_12'] : null;
   const pf = G.player && G.player.h && G.player.h !== h ? G.player.h.avFix : null, mine = pf ? (PP.avs[pf] && PP.avs[pf].uses) || [pf] : []; // 路人不要跟主角撞臉、撞衫（自訂外觀：身體、臉、髮型來源都避開）
@@ -130,6 +130,11 @@ PP.pick = function (h, hint) {
   c = have(c || []); if (!c.length) c = notMine(have(L.female ? WOMEN : MEN)); if (!c.length) c = notMine(have(ALL)); if (!c.length) return null;
   return (h.av = c[Math.floor(h.seed * 7.3) % c.length]);
 };
+/* 任務人物（cast.js 標 h.vip）的模型還沒組好：先用同一種身體、或同性別的原版真人模型，不讓人看到拼裝人物；組好的下一格就換掉 */
+function standIn(h) {
+  const want = h.lkSpec && h.lkSpec.body, c = [want].concat(h.look && h.look.female ? WOMEN : MEN).filter(n => n && PP.avs[n]); if (!c.length) return null;
+  h.stand = true; return (h.av = c[0] === want ? want : c[Math.floor(h.seed * 7.3) % c.length]);
+}
 function attach(h, name) {
   const av = PP.avs[name], inst = PP.pool[name].pop() || make(av);
   if (av.npcMats) inst.mesh.material = av.npcMats(h, inst); // 路人的組合模型：每個人自己的顏色、帽子眼鏡口罩
@@ -153,9 +158,10 @@ let wants = [];
 PP.want = function (h, d2, hint) { if (PP.ready && d2 < PP.R2 * (h.sk ? 1.15 : 1)) wants.push({ h, d2, hint }); };
 PP.update = function (dt) {
   if (!PP.ready) { wants.length = 0; return; }
-  wants.sort((a, b) => a.d2 - b.d2);
+  const pri = w => w.hint === 'player' ? 2 : w.h.vip === 2 ? 1 : 0;
+  wants.sort((a, b) => pri(b) - pri(a) || a.d2 - b.d2); // 主角、任務人物先排：旁邊人再多也一定用真人模型
   const keep = new Set();
-  for (let i = 0; i < wants.length && i < PP.MAX; i++) { const w = wants[i]; if (!w.h.sk) { const nm = PP.pick(w.h, w.hint); if (!nm) continue; attach(w.h, nm); } keep.add(w.h); w.h.sk.d2 = w.d2; }
+  for (let i = 0; i < wants.length && i < PP.MAX; i++) { const w = wants[i]; if (w.h.stand && G.looks) { const nm = G.looks.npcPick(w.h, null); if (nm) { if (w.h.sk) detach(w.h); w.h.av = nm; w.h.stand = false; } } if (!w.h.sk) { const nm = PP.pick(w.h, w.hint); if (!nm) continue; attach(w.h, nm); } keep.add(w.h); w.h.sk.d2 = w.d2; }
   for (const h of Array.from(PP.active.keys())) if (!keep.has(h)) detach(h);
   wants.length = 0;
   PP.active.forEach((inst, h) => sync(h, inst, dt));
