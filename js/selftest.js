@@ -9,7 +9,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   const civ = react => G.npcs.find(n => n.type === 'civ' && n.state === 'walk' && n.persona && !n.temp && !n.group && !n.leader && !n.indoor && !G.npcs.some(m => m !== n && Math.hypot(m.x - n.x, m.z - n.z) < 3) && (!react || n.persona.react === react));
   const clearAround = (x, z, r, keep) => { for (const q of G.npcs.slice()) if (q !== keep && !q.mission && !q.keep && U.dist(q.x, q.z, x, z) < r) E.removeNPC(q); for (const v of G.vehicles.slice()) if (v.ai && !v.mission && U.dist(v.x, v.z, x, z) < r) E.removeVeh(v); };
   const ST = W.spot('station'), SG = A.sogo;
-  const slot0 = G.slot, ia0 = G.infAmmo; G.infAmmo = false; if (G.copHeavy) G.copHeavy.on = false; /* 五星時警方的戰車、直升機只在第 32 段測 */ /* 其他項目測的是原本要買子彈的規則；子彈無限另外測 */ G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
+  const slot0 = G.slot, ia0 = G.infAmmo; G.infAmmo = false; if (G.copHeavy) G.copHeavy.on = false; if (G.undead) G.undead.on = false; /* 晚上的殭屍只在第 36 段測 */ /* 五星時警方的戰車、直升機只在第 32 段測 */ /* 其他項目測的是原本要買子彈的規則；子彈無限另外測 */ G.slot = 9; if (G.inc) { G.inc.off = true; G.inc.clear(); } // 測試時不要隨機發生路上的突發事件
   try {
   const only = opt && (opt.only || (opt.from ? G.tests.filter(q => q.n >= opt.from).map(q => q.n) : null));
   MS.done = {}; p.money = 5000; p.bank = 0; p.weapons = { fist: true }; p.ammo = { pistol: 0, smg: 0, shotgun: 0 }; G.raining = false; G.rain = 0; G.wT = 9999; p.runMul = 1;
@@ -1396,7 +1396,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   for (const q of G.tests.slice().sort((a, b) => a.n - b.n)) { if (only && !only.includes(q.n)) continue;
     try { q.run({ ok, fresh, civ, clearAround, ST, SG, p, E, W, MS, A, T: window.T, out }); } catch (e) { ok('第 ' + q.n + ' 段（' + q.name + '）中斷：' + e.message, false, String(e.stack || '').split(String.fromCharCode(10))[1]); } }
   } catch (e) { out.push('✘ 測試中斷：' + e.message + '  ' + String(e.stack || '').split(String.fromCharCode(10))[1]); G.slot = slot0; }
-  if (G.inc) G.inc.off = false; G.infAmmo = ia0; if (G.copHeavy) G.copHeavy.on = true;
+  if (G.inc) G.inc.off = false; G.infAmmo = ia0; if (G.copHeavy) G.copHeavy.on = true; if (G.undead) G.undead.on = true;
   const fails = out.filter(q => q[0] === '✘').length;
   out.push((fails ? '✘ 有 ' + fails + ' 項失敗' : '✔ 全部 ' + out.length + ' 項通過'));
   return out.join('\n');

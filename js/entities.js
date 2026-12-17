@@ -399,6 +399,7 @@ function npcShoot(n, d) {
 }
 function updateNPC(n, dt) {
   const p = G.player, h = n.h;
+  if (G.undead && G.undead.drive(n, dt)) return; // 晚上的殭屍、大型怪物，以及正在對付牠們的警察、幫派、被抓住的人（undead.js）
   n.atkT = Math.max(0, n.atkT - dt); if (n.hitT > 0) n.hitT = Math.max(0, n.hitT - dt * 2.6);
   if (n.hitAt && G.t >= n.hitAt) { n.hitAt = 0; if (n.hp > 0 && !n.air && n.state !== 'down' && !p.dead && U.dist(n.x, n.z, p.x, p.z) < 2) { Sfx.punch(0.8); G.hurtPlayer(n.hitDmg || 5, n); } } // 出拳打到玩家：拳頭伸到最長的那一刻（玩家退開就打空）
   if (n.air) { // 被撞飛 / 炸飛
@@ -846,7 +847,7 @@ function blockedAhead(v) {
     if (pathProj(P, p.x, p.z) && PJ.u > 0.2 && PJ.u < reach + 2.5 && PJ.d < v.spec.wid / 2 + 0.6 && onRoad(v, ai, p, PJ.u)) { blockedAhead.ped = p; return 'obst'; }
   }
   for (const n of G.npcs) {
-    if (n.hp <= 0 || Math.abs((n.y || 0) - (v.y || 0)) > 2.5) continue;
+    if (n.hp <= 0 || Math.abs((n.y || 0) - (v.y || 0)) > 2.5 || (n.und && !G.undead.brake(v, n))) continue; // 殭屍擋在路上：先煞車、繞開，等一下還不走就慢慢開過去（undead.js）
     const dx = n.x - v.x, dz = n.z - v.z; if (Math.abs(dx) > 20 || Math.abs(dz) > 20) continue;
     if (pathProj(P, n.x, n.z) && PJ.u > 0.2 && PJ.u < reach + 2 && PJ.d < v.spec.wid / 2 + 0.5 && onRoad(v, ai, n, PJ.u)) { blockedAhead.ped = n; return 'ped'; }
   }
@@ -1241,7 +1242,7 @@ E.knockScooter = function (v, dx, dz, rel, byP) {
 function stillPush(v) {
   const R = v.spec.len / 2 + v.spec.wid / 2 + 0.6, r2 = R * R;
   for (const n of G.npcs) {
-    if (n.air || n.hp <= 0 || n.indoor || (n.ia && n.ia.v === v) || Math.abs((n.y || 0) - v.y) > 2.5) continue; // 正要上這台車的人（突發事件的駕駛、員警）不推開
+    if (n.air || n.hp <= 0 || n.indoor || (n.und && n.und.big) || (n.ia && n.ia.v === v) || Math.abs((n.y || 0) - v.y) > 2.5) continue; // 正要上這台車的人（突發事件的駕駛、員警）不推開
     const dx = n.x - v.x, dz = n.z - v.z; if (dx * dx + dz * dz > r2) continue;
     if (pushOut(n, 0.3, v)) W.collide(n, 0.3);
   }
@@ -1250,7 +1251,7 @@ function vehHitPeds(v) {
   const sp = Math.abs(v.speed), p = G.player, byP = v.driver === 'player';
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), hl = v.spec.len / 2 + 0.3, hw = v.spec.wid / 2 + 0.3;
   for (const n of G.npcs) {
-    if (n.air || n.hp <= 0 || Math.abs((n.y || 0) - v.y) > 2.5) continue;
+    if (n.air || n.hp <= 0 || (n.und && n.und.big) || Math.abs((n.y || 0) - v.y) > 2.5) continue; // 大型怪物撞不飛（undead.js 自己算）
     const dx = n.x - v.x, dz = n.z - v.z; if (dx * dx + dz * dz > 14) continue;
     const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx;
     if (Math.abs(lz) > hl || Math.abs(lx) > hw) continue;
@@ -1497,7 +1498,7 @@ function bigHitPeds(v) {
   const sp = Math.abs(v.speed), p = G.player, own = v.tow || v, byP = own.driver === 'player';
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), hl = v.spec.len / 2 + 0.3, hw = v.spec.wid / 2 + 0.3, R2 = (hl + 1) * (hl + 1), dir = Math.sign(v.speed) || 1;
   for (const n of G.npcs) {
-    if (n.air || n.hp <= 0 || n.indoor || Math.abs((n.y || 0) - v.y) > 2.5) continue;
+    if (n.air || n.hp <= 0 || n.indoor || (n.und && n.und.big) || Math.abs((n.y || 0) - v.y) > 2.5) continue;
     const dx = n.x - v.x, dz = n.z - v.z; if (dx * dx + dz * dz > R2) continue;
     const lz = dx * fx + dz * fz, lx = -dx * fz + dz * fx; if (Math.abs(lz) > hl || Math.abs(lx) > hw) continue;
     if (n.y > v.y + MD.carTop(v.type, lz) - 0.35) continue;
@@ -1662,17 +1663,15 @@ const HALO = { money: 0x4dff88, health: 0xff5a5a, armor: 0x5ab0ff, weapon: 0xffd
 E.spawnPickup = function (kind, x, z, o) {
   const pk = Object.assign({ kind, x, z, t: U.rand(6), hidden: 0, taken: false }, o || {});
   let geo;
-  if (kind === 'money') geo = cGeo('pk_money', b => { b.box(0, 0, 0, 0.5, 0.22, 0.28, { color: 0x3fae5a, bottom: true }); b.box(0, 0, 0, 0.14, 0.23, 0.29, { color: 0xf0f0d0, bottom: true }); });
-  else if (kind === 'health') geo = cGeo('pk_health', b => { b.box(0, 0, 0, 0.5, 0.5, 0.2, { color: 0xffffff, bottom: true }); b.box(0, 0, 0, 0.34, 0.12, 0.22, { color: 0xd22a2a, bottom: true }); b.box(0, 0, 0, 0.12, 0.34, 0.22, { color: 0xd22a2a, bottom: true }); });
-  else if (kind === 'armor') geo = cGeo('pk_armor', b => { b.box(0, 0, 0, 0.5, 0.6, 0.24, { color: 0x2a5fa8, bottom: true }); b.box(0, 0.1, 0, 0.3, 0.2, 0.26, { color: 0x1b3f78, bottom: true }); });
+  const PF = G.pickupFx, fine = kind === 'money' || kind === 'health'; // 鈔票、急救包的模型和地上的光圈在 pickup.js
+  if (kind === 'armor') geo = cGeo('pk_armor', b => { b.box(0, 0, 0, 0.5, 0.6, 0.24, { color: 0x2a5fa8, bottom: true }); b.box(0, 0.1, 0, 0.3, 0.2, 0.26, { color: 0x1b3f78, bottom: true }); });
   else if (pk.geo) geo = pk.geo; // 任務物品：自己帶模型
-  else geo = MD.weaponGeo(pk.id);
-  const g = new THREE.Group(), m = new THREE.Mesh(geo, G.mat.vc);
+  else if (!fine) geo = MD.weaponGeo(pk.id);
+  const g = new THREE.Group(), m = fine ? PF.model(kind, pk.amount) : new THREE.Mesh(geo, G.mat.vc);
   if (kind === 'weapon') { m.scale.setScalar(1.5); m.position.set(0, 0.95, 0); }
   g.add(m);
-  const halo = new THREE.Mesh(E._hg || (E._hg = new THREE.CylinderGeometry(0.55, 0.55, 1.6, 14, 1, true)), new THREE.MeshBasicMaterial({ color: HALO[kind], transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
-  g.add(halo);
-  pk.by = W.groundY(x, z) + 0.9; g.position.set(x, pk.by, z); scene.add(g); pk.g = g; G.pickups.push(pk);
+  const halo = PF.glow(HALO[kind]); g.add(halo); pk.halo = halo; pk.gy = PF.surf(x, z); /* 路面、人行道的表面比地面高一點，光圈要放在上面 */
+  pk.by = pk.gy + (PF.LIFT[kind] || 0.9); halo.position.y = pk.gy + 0.012 - pk.by; g.position.set(x, pk.by, z); scene.add(g); pk.g = g; G.pickups.push(pk);
   return pk;
 };
 E.removePickup = function (pk) { scene.remove(pk.g); const i = G.pickups.indexOf(pk); if (i >= 0) G.pickups.splice(i, 1); pk.removed = true; };
@@ -1681,7 +1680,7 @@ function updatePickups(dt) {
   for (let i = G.pickups.length - 1; i >= 0; i--) {
     const pk = G.pickups[i];
     if (pk.hidden > 0) { pk.hidden -= dt; if (pk.hidden <= 0) pk.g.visible = true; continue; }
-    pk.t += dt; pk.g.rotation.y = pk.t * 1.6; pk.g.position.y = pk.by + Math.sin(pk.t * 2.2) * 0.12;
+    pk.t += dt; pk.g.rotation.y = pk.t * 1.1; pk.g.position.y = pk.by + Math.sin(pk.t * 2) * 0.05; if (pk.halo) pk.halo.position.y = pk.gy + 0.012 - pk.g.position.y; // 光圈一直貼在地上
     if (pk.ttl !== undefined) { pk.ttl -= dt; if (pk.ttl <= 0) { E.removePickup(pk); continue; } }
     if (p.veh || p.dead || U.dist(pk.x, pk.z, p.x, p.z) > 1.4) continue;
     if (pk.kind === 'money') { if (pk.amount > 0) { p.money += pk.amount; UI.sub('+$' + pk.amount, 1.5); } Sfx.cash(); }
@@ -1827,6 +1826,7 @@ E.update = function (dt) {
   const p = G.player, R2 = 185 * 185;
   const HI2 = 28 * 28, LO2 = 34 * 34, pk = 'p' + p.look.shirt, PP = G.people;
   for (const n of N) {
+    if (n.und) continue; // 殭屍自己決定畫不畫（undead.js）
     const dx = n.x - p.x, dz = n.z - p.z, d2 = dx * dx + dz * dz; let vis = d2 < 19600 && !(n.indoor && d2 > 3600);
     // 50 公尺外、站著或走著的人改畫成合併的簡化人形（不佔繪製次數）
     if (vis && (n.farOn ? d2 > 2025 : d2 > 2700) && n.hp > 0 && !n.air && n.state !== 'down' && !n.indoor) { n.farOn = true; if (MD.farAdd(n.x, n.y, n.z, n.yaw, n.h.look)) vis = false; } else n.farOn = false;
@@ -1861,7 +1861,7 @@ function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {
 E.fireRay = function (ox, oy, oz, dx, dy, dz, range, minT, ignoreVeh) {
   let hit = { t: W.rayHit(ox, oy, oz, dx, dy, dz, range, false) };
   for (const n of G.npcs) {
-    if (n.hp <= 0) continue;
+    if (n.hp <= 0 || n.und) continue; // 殭屍照身體每一段判定（undead.js 包在外面）
     const ex = n.x - ox, ez = n.z - oz; if (ex * dx + ez * dz < -2) continue;
     for (let k = 0; k < 3; k++) {
       const t = raySphere(ox, oy, oz, dx, dy, dz, n.x, n.y + (k === 0 ? 0.5 : k === 1 ? 1.05 : 1.55), n.z, k === 2 ? 0.24 : 0.45);

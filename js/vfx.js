@@ -237,7 +237,7 @@ E.hurtNPC = function (n, dmg, by, kind, dirx, dirz) {
 /* 玩家被打中也會流血（main.js 比這個檔案晚載入，第一次更新時才包） */
 function wrapPlayer() {
   const b0 = G.hurtPlayer; if (!b0 || b0.vfx) return;
-  const f = function (d, src) { const p = P(), hp = p.hp; const r = b0.call(this, d, src); if (p.hp < hp - 1 && !p.veh) { const sx = src && src.x !== undefined ? src.x : p.x + U.rand(-1, 1), sz = src && src.z !== undefined ? src.z : p.z + U.rand(-1, 1), dx = p.x - sx, dz = p.z - sz, l = Math.hypot(dx, dz) || 1; bleed(p.h, new THREE.Vector3(p.x - dx / l * 0.15, p.y + U.rand(0.9, 1.45), p.z - dz / l * 0.15), { x: dx / l, y: 0.05, z: dz / l }, hp - p.hp, src ? 'gun' : 'car'); p.bleedT = 12; } return r; };
+  const f = function (d, src) { const p = P(), hp = p.hp; const r = b0.call(this, d, src); if (p.hp < hp - 1 && !p.veh) { const sx = src && src.x !== undefined ? src.x : p.x + U.rand(-1, 1), sz = src && src.z !== undefined ? src.z : p.z + U.rand(-1, 1), dx = p.x - sx, dz = p.z - sz, l = Math.hypot(dx, dz) || 1; if (src && src.und && G.undead) { G.undead.bleedPlayer(src, dx / l, dz / l, hp - p.hp); p.bleedT = src.und.acid ? p.bleedT : 12; return r; } /* 被殭屍咬、抓（undead.js） */ bleed(p.h, new THREE.Vector3(p.x - dx / l * 0.15, p.y + U.rand(0.9, 1.45), p.z - dz / l * 0.15), { x: dx / l, y: 0.05, z: dz / l }, hp - p.hp, src ? 'gun' : 'car'); p.bleedT = 12; } return r; };
   Object.assign(f, b0); f.vfx = true; G.hurtPlayer = f;
 }
 /* 倒地的人身下的血泊、受傷的人邊走邊滴血 */

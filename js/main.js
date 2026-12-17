@@ -82,10 +82,10 @@ G.crime = function (pts, x, z, o) {
 };
 /* 被車撞飛：倒在地上一下才爬得起來 */
 G.throwPlayer = function (dx, dz, rel) {
-  if (P.veh) G.exitVehicle(true);
+  const rode = !!P.veh; if (rode) G.exitVehicle(true);
   P.downT = 1.6 + Math.min(1.2, rel / 15); P.kx = dx * (3 + rel * 0.4); P.kz = dz * (3 + rel * 0.4); P.vy = 3 + rel * 0.1;
   G.hurtPlayer(6 + rel * 1.8, null); G.shake = Math.max(G.shake, 0.7);
-  UI.sub(U.pick(['你被撞飛了！', '連人帶車摔出去了！']), 2);
+  UI.sub(rode ? U.pick(['你被撞飛了！', '連人帶車摔出去了！']) : '你被撞飛了！', 2); // 走路的時候沒有車，不說「連人帶車」
 };
 G.hurtPlayer = function (d, src) {
   if (P.dead || G.god) return;

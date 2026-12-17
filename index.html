@@ -84,7 +84,10 @@
   #ovmenu button:hover, #charsel button:hover, #slotsel button:hover { background: rgba(60,50,20,.9); border-color: #ffe14d; }
   #ovmenu button.big { font-size: 24px; border-color: #ffe14d; background: rgba(90,60,10,.75); }
   #ovmenu button small, #charsel button small { display: block; font-size: 12px; font-weight: 400; opacity: .8; margin-top: 2px; }
-  #overlay.paused { background: rgba(6,8,16,.72); }
+  #overlay.paused { background: rgba(6,8,16,.72); justify-content: safe center; overflow-y: auto; }
+  #overlay.paused #ovtitle { font-size: clamp(34px, 5.4vw, 64px); } #overlay.paused #ovsub { margin-bottom: 16px; } #overlay.paused #go { margin-top: 14px; }
+  #ovmenu .ovrow { display: flex; gap: 10px; width: 100%; } #ovmenu .ovrow button { flex: 1 1 0; min-width: 0; width: auto; padding-left: 8px; padding-right: 8px; } /* 兩顆放同一排 */
+  body.pausing .ui, body.pausing #tc, body.pausing #bubbles, body.pausing #scope, body.pausing #hlLock { visibility: hidden !important; } /* 暫停時藏起小地圖、裝備列、觸控按鈕 */
   #ovcredit { position: absolute; bottom: 8px; left: 0; right: 0; font-size: 11px; opacity: .55; }
   #charsel, #slotsel { pointer-events: auto; display: none; z-index: 9; text-shadow: none; background: rgba(10,12,18,.88); border: 1px solid rgba(255,225,77,.45); border-radius: 14px; padding: 16px 20px; }
   #charsel { right: 3vw; top: 50%; transform: translateY(-50%); width: min(430px, 92vw); max-height: 94vh; overflow-y: auto; }
@@ -197,6 +200,8 @@
   @media (max-height: 520px) {
     #overlay { justify-content: flex-start; overflow-y: auto; padding: 8px 0; touch-action: pan-y; } #ovtitle { font-size: 40px; letter-spacing: 4px; } #ovmenu { gap: 6px; margin-bottom: 8px; }
     #tchelp { font-size: 12px; line-height: 1.5; padding: 6px 12px; } #ovcredit { position: static; margin-top: 6px; }
+    #overlay.paused #ovtitle { font-size: 30px; } #overlay.paused #ovsub { margin: 0 0 6px; font-size: 13px; } #overlay.paused #go { margin-top: 6px; font-size: 18px; order: 1; } #overlay.paused #tchelp, #overlay.paused #keys { order: 2; margin-top: 8px; } #overlay.paused #ovcredit { order: 3; }
+    #overlay.paused #ovmenu { display: grid; grid-template-columns: 1fr 1fr; width: min(720px, 94vw); } #overlay.paused #ovmenu .ovrow { display: contents; } /* 橫拿的手機：按鈕排成兩欄，「點擊畫面繼續」一定看得到 */
   }
   @media (max-height: 520px) { #charsel { left: auto; width: min(400px, 52vw); top: 1vh; bottom: 1vh; max-height: none; overflow-y: auto; } #ovsub { margin: 2px 0 8px; font-size: 14px; } }
 </style>
@@ -285,6 +290,7 @@
 <script src="js/scenery.js"></script>
 <script src="js/grass.js"></script>
 <script src="js/places.js"></script>
+<script src="js/pickup.js"></script>
 <script src="js/entities.js"></script>
 <script src="js/missions.js"></script>
 <script src="js/quests.js"></script>
@@ -316,6 +322,9 @@
 <script src="js/boutique.js"></script>
 <script src="js/realnpc.js"></script>
 <script src="js/gear.js"></script>
+<script src="js/undeadmdl.js"></script>
+<script src="js/undeadsnd.js"></script>
+<script src="js/undead.js"></script>
 <script src="js/touch.js"></script>
 <script src="js/chars.js"></script>
 <script src="js/cast.js"></script>
@@ -324,5 +333,6 @@
 <script src="js/selftest.js"></script>
 <!-- 33 段以後的自我測試：js/tests/ 裡一段一個檔案，加在這一行下面 -->
 <script src="js/tests/st33.js"></script>
+<script src="js/tests/st36.js"></script>
 </body>
 </html>

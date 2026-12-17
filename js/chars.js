@@ -64,6 +64,7 @@ T.init = function () {
   T.slots = el('div', 'ui'); T.slots.id = 'slotsel'; document.body.appendChild(T.slots);
   T.credit = el('div', '', '地圖資料 © OpenStreetMap contributors（ODbL）・人物模型 Microsoft Rocketbox（MIT）'); T.credit.id = 'ovcredit'; ov.appendChild(T.credit);
   const rs = $('reset'); if (rs) rs.remove();
+  if (window.MutationObserver) new MutationObserver(() => document.body.classList.toggle('pausing', ov.classList.contains('paused') && ov.style.display !== 'none')).observe(ov, { attributes: true, attributeFilter: ['style', 'class'] }); // 暫停的時候把小地圖、裝備列、觸控按鈕都藏起來，才不會蓋到選單
   window.addEventListener('keydown', e => {
     if (T.mode !== 'select' || document.activeElement === $('cname')) return;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') { T.pick(T.ci - 1); e.preventDefault(); }
@@ -98,7 +99,9 @@ T.showPause = function () {
   T.menu.innerHTML = '';
   const sv = el('button', '', '儲存遊戲<small>存到存檔 ' + (G.slot || '-') + '（每 20 秒也會自動存）</small>'); sv.onclick = e => { e.stopPropagation(); const ok = G.save(); sv.innerHTML = ok ? '已儲存 ✔<small>' + G.life.dateStr() + ' ' + G.life.hhmm() + '・' + esc(G.world.areaName(G.player.x, G.player.z)) + '</small>' : '存檔失敗（瀏覽器不允許儲存）'; }; T.menu.appendChild(sv);
   if (G.setQuality) { const qb = el('button', '', ''), qtx = () => { const q = G.quality, s = G.renderer.getDrawingBufferSize(new THREE.Vector2()); qb.innerHTML = '畫質：' + G.QN[q] + '<small>' + ['最省電、最不卡（解析度較低、沒有陰影）', '原本的設定（卡的時候會自動降低）', '畫面更清楚、陰影一直開著', '最清楚（超取樣、精細陰影），比較吃效能'][q] + '・畫面 ' + s.x + '×' + s.y + '・點一下換</small>'; }; qtx(); qb.onclick = e => { e.stopPropagation(); G.setQuality((G.quality + 1) % 4); qtx(); }; T.menu.appendChild(qb); } /* 畫質：省電 → 標準 → 高 → 最高 */
-  const bt = el('button', '', '回到標題畫面<small>會先自動存檔</small>'); bt.onclick = e => { e.stopPropagation(); G.save(); location.reload(); }; T.menu.appendChild(bt);
+  const row = el('div', 'ovrow', ''); T.menu.appendChild(row); /* 兩顆放同一排，選單才不會太長 */
+  if (G.undead) { const ub = el('button', '', ''), utx = () => { ub.innerHTML = '夜間怪物：' + (G.undead.want ? '開' : '關') + '<small>' + (G.undead.want ? '晚上街上會有殭屍、怪物' : '晚上不會出現殭屍、怪物') + '</small>'; }; utx(); ub.onclick = e => { e.stopPropagation(); G.undead.set(!G.undead.want); utx(); }; row.appendChild(ub); }
+  const bt = el('button', '', '回到標題畫面<small>會先自動存檔</small>'); bt.onclick = e => { e.stopPropagation(); G.save(); location.reload(); }; row.appendChild(bt);
 };
 
 /* ---------- 選角色 ---------- */

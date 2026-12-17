@@ -4,3 +4,7 @@
 貼圖由原本的 2048 TGA 縮成 1024 PNG；動作由 FBX 轉成 JSON 並去掉原地位移。
 
 Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+
+undead/ 資料夾：十種殭屍由上面的 Rocketbox 人物模型改造（網格變形、切開傷口），
+貼圖與法線由 tools/undead/ 的程式重新合成；兩種大型怪物（brute、stilt）的網格、
+貼圖、骨架全部由 tools/undead/monsters.js 產生，為本遊戲原創，沒有使用其他素材。
