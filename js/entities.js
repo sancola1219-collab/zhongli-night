@@ -398,6 +398,7 @@ function npcShoot(n, d) {
   } else FX.tracer(mx, my, mz, p.x + U.rand(-1.6, 1.6), p.y + U.rand(0.2, 2.4), p.z + U.rand(-1.6, 1.6));
 }
 function updateNPC(n, dt) {
+  if (n.lootN) return; // 在房子裡面的人（屋主、衝進去的警察）：由 lootppl.js 控制
   const p = G.player, h = n.h;
   if (G.undead && G.undead.drive(n, dt)) return; // 晚上的殭屍、大型怪物，以及正在對付牠們的警察、幫派、被抓住的人（undead.js）
   n.atkT = Math.max(0, n.atkT - dt); if (n.hitT > 0) n.hitT = Math.max(0, n.hitT - dt * 2.6);

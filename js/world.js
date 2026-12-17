@@ -247,7 +247,7 @@ function decalTex() {
   }, false);
 }
 /* 公寓外牆：4x4 格窗戶（每格 4m×3.2m）。kind 決定牆面材質；每扇窗隨機配窗簾、百葉、鐵窗、冷氣、盆栽。lit=true 產生夜間亮燈圖 */
-function facadeTex(base, glass, lit, kind) {
+function facadeTex(base, glass, lit, kind, bare) { // bare：只要牆，不畫窗戶（門旁邊那段實牆用，lootdoor.js）
   const S = lit ? 512 : 1024;
   return canvasTex(S, S, (x) => {
     x.save(); x.scale(S / 512, S / 512); // 以下都用 512 單位作畫（128 單位＝一格）
@@ -267,7 +267,7 @@ function facadeTex(base, glass, lit, kind) {
       x.fillStyle = 'rgba(60,60,60,0.5)'; x.fillRect(3, 0, 3, 512); x.fillStyle = 'rgba(255,255,255,0.12)'; x.fillRect(6, 0, 1, 512);   // 排水管
     }
     const CUR = ['rgba(232,222,200,0.86)', 'rgba(186,204,222,0.84)', 'rgba(224,192,192,0.84)', 'rgba(202,222,192,0.84)', 'rgba(240,236,226,0.9)', 'rgba(150,120,100,0.86)'];
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+    if (!bare) for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
       const X = c * 128, Y = r * 128, q = Math.random(), q2 = Math.random(), q3 = Math.random();
       if (lit) {
         if (q < 0.44) {
@@ -330,8 +330,8 @@ function shopTex() {
         x.fillStyle = '#1e6fb8'; x.fillRect(X + 190, 100, 50, 60); T('冰品', X + 215, 130, 20, '#fff');
         x.fillStyle = '#c9ccd0'; x.fillRect(X + 10, 26, 236, 5); x.fillRect(X + 10, 243, 236, 5);
       } else if (k === 1) { // 鐵捲門：招租、塗鴉、信箱口
-        shutter(X, 26, 250); // 住家車庫的鐵捲門：門牌、信箱口、底部鏽痕、輪胎磨出的髒印（不貼招租，免得整條街都在出租）
-        x.fillStyle = '#1e4f8a'; x.fillRect(X + 196, 52, 36, 20); T(String(10 + Math.floor(Math.random() * 280)), X + 214, 62, 13, '#fff');
+        shutter(X, 26, 250); // 住家車庫的鐵捲門：請勿停車的牌子（門牌掛在旁邊的門上）、信箱口、底部鏽痕、輪胎磨出的髒印（不貼招租，免得整條街都在出租）
+        x.fillStyle = '#e8e6de'; x.fillRect(X + 190, 64, 44, 26); x.strokeStyle = '#b3201c'; x.lineWidth = 2; x.strokeRect(X + 192, 66, 40, 22); T('車庫門前', X + 212, 72, 8, '#b3201c'); T('請勿停車', X + 212, 82, 8, '#b3201c');
         x.fillStyle = '#2a2a2c'; x.fillRect(X + 106, 150, 44, 7); x.fillStyle = 'rgba(255,255,255,0.25)'; x.fillRect(X + 106, 150, 44, 2);
         x.fillStyle = '#6a6d72'; x.fillRect(X + 120, 238, 16, 10); x.fillStyle = '#3a3b3e'; x.fillRect(X + 124, 241, 8, 5);
         const rust = x.createLinearGradient(0, 200, 0, 250); rust.addColorStop(0, 'rgba(120,70,30,0)'); rust.addColorStop(1, 'rgba(120,70,30,0.35)'); x.fillStyle = rust; x.fillRect(X + 10, 200, 236, 50);

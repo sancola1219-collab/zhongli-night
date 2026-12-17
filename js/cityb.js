@@ -46,7 +46,7 @@ function buildingAtlas(lit) {
   const c = cnv(2048, 2048), x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 2048, 2048);
   const put = (slot, src, sx, sy, sw, sh, dim) => { x.globalAlpha = dim || 1; x.drawImage(src, sx || 0, sy || 0, sw || src.width, sh || src.height, (slot % 4) * 512, Math.floor(slot / 4) * 512, 512, 512); x.globalAlpha = 1; };
   const FD = [['#d9d6cc', '#3b4a5a'], ['#cbb894', '#3f4c55'], ['#c9a59a', '#40484f'], ['#9aa79b', '#34424c'], ['#a9b4bd', '#2f4257'], ['#9b6f58', '#3a4650'], ['#56646f', '#22313f']];
-  for (let i = 0; i < 7; i++) { const t = TL.facadeTex(FD[i][0], FD[i][1], lit, i); put(i, t.image); t.dispose(); }
+  W.FACDEF = FD; for (let i = 0; i < 7; i++) { const t = TL.facadeTex(FD[i][0], FD[i][1], lit, i); put(i, t.image); t.dispose(); }
   if (!lit) put(7, paint(x => { x.fillStyle = '#8a9096'; x.fillRect(0, 0, 512, 512); for (let i = 0; i < 512; i += 16) { x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(i, 0, 3, 512); x.fillStyle = 'rgba(255,255,255,.12)'; x.fillRect(i + 3, 0, 2, 512); } x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(0, 250, 512, 6); for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(80,60,40,.12)'; x.fillRect(Math.random() * 512, Math.random() * 512, 3, 40 + Math.random() * 120); } }));
   const st = TL.shopTex(), im = st.image; st.dispose();
   for (let k = 0; k < 8; k++) put(8 + k, im, k * 256, 0, 256, 256, lit ? (k === 1 || k === 6 ? 0.15 : 0.9) : 1);
@@ -834,6 +834,7 @@ function* buildTileGen(tx, tz, hold) {
     const top = temple ? b.tH : h, gp = arc ? moveEdge(p, arc.k, arc.A) : p;
     if (arc) b.cp = moveEdge(p, arc.k, arc.A + arc.D);
     if (plain) b.cp = moveEdge(p, plain.k, plain.D);
+    b.ft = { k: front, t: temple ? 'temple' : arc ? 'arc' : plain ? 'plain' : front >= 0 ? 'flat' : 'none', A: arc ? arc.A : 0, D: arc ? arc.D : plain ? plain.D : 0, church, un: null }; // 門面怎麼蓋的：loot.js 找門口用（un：每一間是什麼店）
     // 外牆
     let u = 0;
     for (let k = 0; k < n; k++) {
@@ -1106,6 +1107,7 @@ function* buildTileGen(tx, tz, hold) {
       if (!poi && G.boutique && G.boutique.unit) { const t2 = G.boutique.unit(type, b, j, busy); if (t2) { type = t2; sub = null; } } // 商圈（車站、SOGO、夜市、中原）多開幾間服飾店：boutique.js 決定
       const gname = type === 'eatery' ? GEN_EAT[Math.floor(hash(b.i, j + 5) * GEN_EAT.length)] : type === 'breakfast' ? GEN_BF[Math.floor(hash(b.i, j + 5) * GEN_BF.length)] : type === 'drinks' ? GEN_DR[Math.floor(hash(b.i, j + 5) * GEN_DR.length)] : type === 'shop' && sub ? SUBNAME[sub] : type === 'clothes' && G.boutique && G.boutique.gname ? G.boutique.gname(b, j) : GENNAME[type]; /* 服飾店：女裝、男裝、潮牌…各有店名 */
       const name = poi ? poi.name : type === 'home' ? '民宅' : type === 'lobby' ? (b.n >= 0 ? W.name(b.n) : '大樓') + '大廳' : gname || '';
+      (b.ft.un || (b.ft.un = [])).push(type === 'closed' || uw < 2.8 ? 'closed' : type);
       if (type === 'closed' || uw < 2.8) { closedUnit(f, u0, u1, A, D, j); if (type !== 'home') W.shopStat.closed++; }
       else { room(f, u0, u1, A, D, type, name, b, !!poi, sub); if (type !== 'home' && type !== 'lobby') W.shopStat.room++; }
       if (poi || (type !== 'closed' && type !== 'home' && type !== 'lobby' && gname)) { const cell = signCell(name, false); if (cell) { T.signs.push(cell); const cc = f.P((u0 + u1) / 2, 0.32); vc.box(cc[0], 4.15, cc[1], uw - 0.3, 1.12, 0.55, { color: 0x2a2a2c, ry: f.ry }); signQuad(cc[0] + f.nx * 0.28, 4.15, cc[1] + f.nz * 0.28, f.nx, f.nz, uw - 0.4, 1.02, cell); } }
@@ -1118,7 +1120,7 @@ function* buildTileGen(tx, tz, hold) {
   }
   function fr2(b) { return Math.hypot(b.cx, b.cz) < 1800 || W.density(Math.floor(b.cx / 32), Math.floor(b.cz / 32)) >= 6; }
   function closedUnit(f, u0, u1, A, D, j) {
-    const a = f.P(u0, -A), b2 = f.P(u1, -A), n2 = [f.nx, 0, f.nz], slot = hash(Math.round(a[0] * 10), j) < 0.7 ? SHOP.shutter : SHOP.half;
+    const a = f.P(u0, -A), b2 = f.P(u1, -A), n2 = [f.nx, 0, f.nz], slot = SHOP.shutter; void j; // 一律拉到底：上面有一扇可以撬開的小門（lootdoor.js）
     bl.pbr(slot, 0, 0); bl.quadUV([a[0], 0.13, a[1]], [b2[0], 0.13, b2[1]], [b2[0], 3.5, b2[1]], [a[0], 3.5, a[1]], n2, n2, n2, n2, rgb(0xffffff), [0.004, 0.004], [0.996, 0.004], [0.996, 0.996], [0.004, 0.996]);
     const c0 = f.P(u0, -A), c1 = f.P(u1, -A), c2 = f.P(u1, -A - D), c3 = f.P(u0, -A - D); W.addPoly([c0[0], c0[1], c3[0], c3[1], c2[0], c2[1], c1[0], c1[1]], 3.6, T);
   }

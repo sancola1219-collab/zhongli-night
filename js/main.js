@@ -389,6 +389,7 @@ function callTaxi() {
 
 /* ---------- 玩家更新 ---------- */
 function nearestInteract() {
+  if (G.loot && G.loot.inside && G.loot.inside()) return G.loot.interact(); // 在別人家裡：搜櫃子、開關燈、出去（loot.js）
   for (const g of MS.givers) if (U.dist(g.npc.x, g.npc.z, P.x, P.z) < 2.8) return { label: '和' + g.name + '交談', act: () => MS.talk(g) };
   { const ic = G.inc && G.inc.interact(); if (ic) return ic; } // 路上的突發事件：勸架、撲倒小偷、急救…
   { const gi = G.gangs && G.gangs.interact && G.gangs.interact(); if (gi) return gi; } // 街頭幫派：繳保護費、說想加入、嗆聲（gangs.js）
@@ -468,6 +469,7 @@ G.actMenu = function () {
   if (P.act) { G.stopAct(); return; }
   UI.menu({ title: '動作', note: '走路、按 E 或跳就會停下來。', items: [
     { label: P.crouch ? '站起來（C）' : '蹲下（C）', close: true, fn: () => G.toggleCrouch() },
+    ...(G.loot && G.loot.bagItem ? [G.loot.bagItem()] : []), // 搜刮來的東西（loot.js）
     { label: '坐在地上', close: true, fn: () => G.startAct('sitf') },
     { label: '躺下', close: true, fn: () => G.startAct('lie') },
     { label: '跳舞：' + DANCES[0], close: true, fn: () => G.startAct('dance', 0) },
@@ -497,7 +499,8 @@ function updateFoot(dt, busy) {
   // 站在車上：跟著車子一起移動、轉向（車子是上一格動的）
   if (P.onVeh && (!G.vehicles.includes(P.onVeh) || Math.abs(P.y - vehTopAt(P.onVeh, P.x, P.z, -0.3)) > 0.4)) P.onVeh = null; // 傳送、上下車之後就不算站在車上了
   if (P.onVeh && P.onPrev) { const v = P.onVeh, pr = P.onPrev, dy = v.yaw - pr.yaw, c = Math.cos(dy), s = Math.sin(dy), rx = P.x - pr.x, rz = P.z - pr.z; P.x = v.x + rx * c + rz * s; P.z = v.z - rx * s + rz * c; P.y += v.y - pr.y; P.yaw += dy; cam.yaw += dy; }
-  if (G.swim && G.swim.foot(dt, busy)) return; // 跳進河裡、游泳、從階梯走進水裡（swim.js）
+  const inH = !!(G.loot && G.loot.inside && G.loot.inside()); // 在房子裡（loot.js）：只跟室內的牆和家具碰撞
+  if (!inH && G.swim && G.swim.foot(dt, busy)) return; // 跳進河裡、游泳、從階梯走進水裡（swim.js）
   // 爬車中：雙手撐著，身體沿著弧線上到車頂
   if (P.climb) {
     // 三段：先靠到車邊 → 手撐車頂把身體撐上去 → 跨進車頂（座標都跟著車子算，車子動了也沒關係）
@@ -534,7 +537,7 @@ function updateFoot(dt, busy) {
   const m = Math.hypot(dx, dz);
   if (m > 0) {
     const run = K('ShiftLeft') || K('ShiftRight'); if (run && P.crouch) P.crouch = false; // 蹲著按跑步：站起來跑
-    dx /= m; dz /= m; sp = run ? (P.energy < 15 || P.food <= 0 ? 6 : 7.6) * (P.runMul || 1) : P.crouch ? 1.9 : 4.3; // 太累、太餓跑不快；蹲著走很慢
+    dx /= m; dz /= m; sp = run ? (P.energy < 15 || P.food <= 0 ? 6 : 7.6) * (P.runMul || 1) * (inH ? 0.72 : 1) : P.crouch ? (inH ? 1.5 : 1.9) : inH ? 3 : 4.3; // 太累、太餓跑不快；蹲著走很慢；屋子裡地方小，走慢一點
     P.yaw = U.angLerp(P.yaw, Math.atan2(dx, dz), 11 * dt);
   }
   { // 起步、停下、轉彎有加減速（跑步加速比較猛、煞停最快），不再一按就全速、一放開就定住
@@ -548,9 +551,10 @@ function updateFoot(dt, busy) {
   if (P.roof) { // 頂樓：只能在女兒牆裡面走，樓梯間也擋人
     const b = P.roof.b; if (!roofIn(b, P.x, P.z, 0.45)) { if (roofIn(b, P.x, oz, 0.45)) P.z = oz; else if (roofIn(b, ox, P.z, 0.45)) P.x = ox; else { P.x = ox; P.z = oz; } }
     const ddx = P.x - P.roof.dx, ddz = P.z - P.roof.dz; if (Math.abs(ddx) < 1.6 && Math.abs(ddz) < 1.6) { if (Math.abs(ddx) > Math.abs(ddz)) P.x = P.roof.dx + Math.sign(ddx) * 1.6; else P.z = P.roof.dz + Math.sign(ddz) * 1.6; }
-  } else {
+  } else if (inH) G.loot.foot(ox, oz);
+  else {
     if (!W.hwFoot(P, 0.4)) W.collide(P, 0.4); // 在國道橋面上：只擋護欄，不跟橋下的東西碰撞
-    { const rm = W.roomAt(P.x, P.z); if (rm !== P.room) { P.room = rm; if (rm) UI.sub('走進：' + rm.name, 1.6); } } // 走進店面或民宅
+    { const rm = W.roomAt(P.x, P.z); if (rm !== P.room) { P.room = rm; if (rm && rm.name) UI.sub('走進：' + rm.name, 1.6); } } // 走進店面或民宅
     for (const v of G.vehicles) {
       if (Math.abs(v.x - P.x) > v.spec.len / 2 + 1 || Math.abs(v.z - P.z) > v.spec.len / 2 + 1) continue;
       const top = vehTopAt(v, P.x, P.z, 0.12);
@@ -560,7 +564,7 @@ function updateFoot(dt, busy) {
   }
   if (dt > 0) { const ax = (P.x - ox) / dt, az = (P.z - oz) / dt; if (Math.hypot(ax, az) < P.speed - 0.05) { P.vx = ax; P.vz = az; P.speed = Math.hypot(ax, az); } } // 被擋住：速度只剩實際走得動的
   let gy = P.roof ? P.roof.y : W.groundY(P.x, P.z, P.y); if (onCar && carTop > gy) gy = carTop; // 國道橋面：照腳的高度找那一層
-  if (!busy && Input.hit('Space') && P.y <= gy + 0.02 && !(P.jumpPrep > 0)) { const ct = !onCar && climbTarget(); if (ct) { const v = ct.v, vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, sz = dx * vx + dz * vz, sx = -dx * vz + dz * vx, hw = v.spec.wid / 2 + 0.32, hl = v.spec.len / 2 + 0.32; P.climb = { v, lx: ct.lx, lz: ct.lz, sx, sz, ex: U.clamp(sx, -hw, hw), ez: U.clamp(sz, -hl, hl), y0: P.y, t: 0, dur: 0.85 }; P.jumpT = undefined; return; } const vt = !onCar && vaultTarget(gy); if (vt) { P.vault = vt; P.crouch = false; P.jumpT = undefined; return; } P.jumpPrep = 0.1; } // 面前有矮牆就翻過去；不然先蹲一下再跳
+  if (!busy && Input.hit('Space') && P.y <= gy + 0.02 && !(P.jumpPrep > 0)) { const ct = !onCar && !inH && climbTarget(); if (ct) { const v = ct.v, vx = Math.sin(v.yaw), vz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z, sz = dx * vx + dz * vz, sx = -dx * vz + dz * vx, hw = v.spec.wid / 2 + 0.32, hl = v.spec.len / 2 + 0.32; P.climb = { v, lx: ct.lx, lz: ct.lz, sx, sz, ex: U.clamp(sx, -hw, hw), ez: U.clamp(sz, -hl, hl), y0: P.y, t: 0, dur: 0.85 }; P.jumpT = undefined; return; } const vt = !onCar && !inH && vaultTarget(gy); if (vt) { P.vault = vt; P.crouch = false; P.jumpT = undefined; return; } P.jumpPrep = 0.1; } // 面前有矮牆就翻過去；不然先蹲一下再跳
   if (P.jumpPrep > 0) { P.jumpPrep -= dt; if (P.jumpPrep <= 0) { P.jumpPrep = 0; P.vy = 6; P.jumpT = 0; } }
   if (!onCar && P.jumpT === undefined && P.y > gy + 0.45) P.jumpT = 0; // 從車頂走下去：也有空中、落地的動作
   P.vy -= 17 * dt; P.y += P.vy * dt;
@@ -589,7 +593,7 @@ function updateFoot(dt, busy) {
     if (bv) prompt += (prompt ? '　　' : '') + '[F] ' + (bv.ai ? '搶' : '上') + bv.spec.name;
     if (Input.hit('KeyF') && bv) { if (bv.spec.boat && G.boat) G.boat.board(bv); else enterVehicle(bv); UI.prompt(''); return; }
     if (Input.hit('KeyE') && it) it.act();
-    else if (Input.hit('KeyT')) callTaxi();
+    else if (Input.hit('KeyT') && !inH) callTaxi();
   }
   UI.prompt(G.busy ? '' : prompt);
 }
@@ -678,7 +682,7 @@ function syncPlayer(dt) {
   const mf = moveFeel(dt); P.phase += dt * (P.speed > 0.05 ? Math.max(P.speed * (P.crouch ? 3.4 : 2.3), 6) : 0) + dt * mf.shuffle; // 慢慢走時步子變小但步頻不掉（一起步就跨出第一步、不會腳不動在滑）；原地轉身踩小碎步
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { phase: P.phase, spd: P.speed, amp: P.speed > 5 ? 1 : Math.max(0.5 * Math.min(1, P.speed / 1.6), mf.shAmp), acc: mf.acc, look: mf.look, lookP: mf.lookP, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, guard: P.cur === 'fist' && P.speed < 3.6 && !P.act && !P.sit && (P.atkT > 0 || G.t - (P.lastAtk || -9) < 1.6) ? 1 : 0, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
+  E.pose(P.h, { rum: G.loot && G.loot.rum ? G.loot.rum() : 0, phase: P.phase, spd: P.speed, amp: P.speed > 5 ? 1 : Math.max(0.5 * Math.min(1, P.speed / 1.6), mf.shAmp), acc: mf.acc, look: mf.look, lookP: mf.lookP, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, guard: P.cur === 'fist' && P.speed < 3.6 && !P.act && !P.sit && (P.atkT > 0 || G.t - (P.lastAtk || -9) < 1.6) ? 1 : 0, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
   if (P.act === 'lie') { const k = Math.min(1, (P.actT || 0) / 0.6); g.rotation.order = 'YXZ'; g.rotation.set(-1.52 * k, P.yaw, 0); g.position.set(P.x, P.y + 0.13 * k, P.z); }
   else { g.rotation.order = 'YXZ'; g.rotation.set(P.leanF || 0, P.yaw, P.leanS || 0); g.position.set(P.x, P.y, P.z); } // 以腳底為支點：轉彎往內傾、起跑往前、急停往後
 }
@@ -738,6 +742,7 @@ function updateCamera(dt) {
   if (G.boat && G.boat.cam(camera, dt)) return; // 開快艇：水面比地面低，鏡頭有自己的算法（boat.js）
   if (G.boutique && G.boutique.cam(camera, dt)) return; // 服飾店試穿：鏡頭對著人（boutique.js）
   if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
+    if (Input.mdx || Input.mdy || ax || ay) cam.idle = 0; else cam.idle += dt; if (G.loot && G.loot.cam && G.loot.inside()) G.loot.cam(dt, cam); // 搜東西：視線帶到抽屜（loot.js）
     if (!G.busy) P.yaw = cam.yaw;
     const eh = 1.6 * ((P.look && P.look.scale) || 1) - (P.eyeDrop || 0), bob = P.speed > 0.5 ? Math.abs(Math.sin(P.phase || 0)) * 0.035 * Math.min(1, P.speed / 7) : 0;
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), ex = P.x + Math.sin(cam.yaw) * 0.12, ez = P.z + Math.cos(cam.yaw) * 0.12, ey = P.y + eh + bob;
@@ -749,7 +754,7 @@ function updateCamera(dt) {
   if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
   if (Input.mdx || Input.mdy || ax || ay) cam.idle = 0; else cam.idle += dt;
   if (cam.saveT > 0 && (cam.saveT -= dt) <= 0) { try { localStorage.setItem('zn_camDist', cam.want.toFixed(2)); } catch (e) { /* 不能存就算了 */ } }
-  const v = P.veh; let td, tx = P.x, ty, tz = P.z;
+  const v = P.veh, inH = !!(G.loot && G.loot.inside && G.loot.inside()); let td, tx = P.x, ty, tz = P.z;
   if (v) {
     td = (v.spec.cam ? v.spec.cam + (v.trl ? 6 : 0) : v.type === 'scooter' ? 6.5 : 9) * U.clamp(cam.want / 5, 0.55, 1.6); ty = P.y + (v.spec.camY || 1.7); /* 滾輪也能拉近拉遠（照比例，不會鑽進車裡） */ // 大車：鏡頭拉遠拉高（聯結車要看得到拖車）
     if (cam.idle > 1.2 && Math.abs(v.speed) > 2 && !v.spec.turret && !v.spec.heli) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); } // 戰車：鏡頭不自動轉回車頭（砲塔跟著鏡頭）
@@ -758,13 +763,14 @@ function updateCamera(dt) {
     const near = U.clamp((2.4 - cam.dist) / (2.4 - CAM_MIN), 0, 1), sh = gun ? 0.55 : 0.4 * near * near * (3 - 2 * near); /* 拉很近時鏡頭移到右肩後面，人不會擋住正前方 */
     ty = P.y + 1.65 - (P.eyeDrop || 0) * 0.8 - 0.1 * near;
     if (sh) { const rx = -Math.cos(cam.yaw), rz = Math.sin(cam.yaw), s2 = Math.max(0, Math.min(sh, W.rayHit(tx, ty, tz, rx, 0, rz, sh + 0.3, true) - 0.3)); tx += rx * s2; tz += rz * s2; } /* 右手邊貼著牆：肩膀的偏移縮小，鏡頭不會穿到牆的另一邊 */
+    if (inH && G.loot.cam) { const T = G.loot.T0 || (G.loot.T0 = {}); T.x = tx; T.y = ty; T.z = tz; T.d = td; G.loot.cam(dt, cam, T); tx = T.x; ty = T.y; tz = T.z; td = T.d; } /* 搜東西：鏡頭轉到側面、靠近抽屜（loot.js） */
   }
   cam.dist = U.lerp(cam.dist, td, Math.min(1, 6 * dt));
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const dx = -Math.sin(cam.yaw) * cp, dy = sp, dz = -Math.cos(cam.yaw) * cp;
-  let d = cam.dist; const t = Math.min(W.rayHit(tx, ty, tz, dx, dy, dz, d + 0.4, d > 2.2), v ? 1e9 : camVehHit(tx, ty, tz, dx, dy, dz, d + 0.4) + 0.05); /* 拉近時連細柱子、售票機也算；走路時旁邊的車也會擋鏡頭（不會鑽進車身裡） */
-  d = Math.max(0.7, Math.min(d, t - 0.3)); cam.cur = d;
-  let cx = tx + dx * d, cy = Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
+  let d = cam.dist; const t = Math.min(W.rayHit(tx, ty, tz, dx, dy, dz, d + 0.4, d > 2.2), v || inH ? 1e9 : camVehHit(tx, ty, tz, dx, dy, dz, d + 0.4) + 0.05); /* 拉近時連細柱子、售票機也算；走路時旁邊的車也會擋鏡頭（不會鑽進車身裡） */
+  d = inH ? Math.max(0.25, Math.min(d, t - 0.12)) : Math.max(0.7, Math.min(d, t - 0.3)); cam.cur = d; /* 屋子裡牆很近：鏡頭可以貼到牆邊 */
+  let cx = tx + dx * d, cy = inH ? ty + dy * d : Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
   if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }
   camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz);
   if (P.swim && !v && G.swim) G.swim.cam(camera, tx, ty, tz, dx, dy, dz, cam.dist); // 游泳：鏡頭留在河道裡、不鑽進岸裡（swim.js）
@@ -801,8 +807,8 @@ function updateWeather(dt) {
 /* ---------- 存檔（三格）：角色、名字、位置、錢、武器、任務進度、時間、生活狀態 ---------- */
 G.slot = 0;
 function snapshot() {
-  const c = G.charOf ? G.charOf(P.char) : null;
-  return { v: 2, char: P.char, pname: P.pname, x: Math.round(P.x * 10) / 10, z: Math.round(P.z * 10) / 10, yaw: P.yaw,
+  const c = G.charOf ? G.charOf(P.char) : null, sp = (G.loot && G.loot.savePos && G.loot.savePos()) || P; // 在別人家裡存檔：記門口的位置
+  return { v: 2, char: P.char, pname: P.pname, x: Math.round(sp.x * 10) / 10, z: Math.round(sp.z * 10) / 10, yaw: sp.yaw,
     money: P.money, bank: P.bank, weapons: P.weapons, ammo: P.ammo, done: MS.done, look: P.look, clock: G.clock, day: G.day, date0: G.date0,
     ext: Object.keys(G.saveExt).reduce((o, k) => { const v = G.saveExt[k].get(); if (v !== undefined) o[k] = v; return o; }, {}), // 後來加的系統自己要存的東西
     food: P.food, energy: P.energy, clean: P.clean, items: P.items, rentUntil: P.rentUntil, luckDay: P.luckDay,
@@ -822,6 +828,7 @@ function applyChar(c) {
 }
 G.applyChar = applyChar;
 function placeAt(x, z, yaw) {
+  if (G.loot && G.loot.placeHook) G.loot.placeHook(); // 在屋子裡被送走（醫院、讀檔）：先收掉室內
   if (P.roof) { P.roof = null; if (W.roofDoor) scene.remove(W.roofDoor); }
   P.x = x; P.z = z; P.yaw = yaw || 0; cam.yaw = P.yaw; W.ensure(P.x, P.z); P.y = W.groundY(P.x, P.z);
   if (E.repopulate) E.repopulate();
@@ -865,7 +872,7 @@ function tick(dt) {
   G.fillAmmo(); /* 子彈無限：撿到、買到、任務給的槍也馬上補滿 */
   G.t += dt; G.tickN++; G.shake = Math.max(0, G.shake - dt * 2.5);
   updateSky(dt); updateWeather(dt);
-  updatePlayer(dt);
+  if (G.loot && G.loot.scope) G.loot.scope(updatePlayer, dt); else updatePlayer(dt); // 在屋子裡：只看得到、打得到屋子裡的人
   E.update(dt);
   syncPlayer(dt);
   MS.update(dt); if (G.nav) G.nav.update(dt); if (G.fpv) G.fpv.update(dt);
@@ -873,7 +880,7 @@ function tick(dt) {
   for (const f of G.onTick) f(dt); // 後來加的系統（光環、搜刮、快艇、殭屍…）：自己的檔案裡 G.onTick.push(fn)
   if (G.meal) G.meal.update(dt); // 手上、桌上的食物
   FX.update(dt); W.update(dt);
-  updateCamera(dt);
+  if (G.loot && G.loot.scope) G.loot.scope(updateCamera, dt, undefined, true); else updateCamera(dt);
   UI.update(dt); if (G.tickN % 2 === 0) E.bubbles();
   G.saveT = (G.saveT || 0) + dt; if (G.saveT > 20) { G.saveT = 0; save(); }
 }

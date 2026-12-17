@@ -57,7 +57,7 @@ function psys(max, add) {
   const at = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
   const S = { pos: at('aPos', 3), sz: at('aSz', 1), rot: at('aRot', 1), col: at('aCol', 4), tile: at('aTile', 1), st: at('aSt', 1) }; g.instanceCount = 0;
   const m = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null } }]), vertexShader: PVS, fragmentShader: PFS, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, fog: !add });
-  m.uniforms.map.value = PA; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = add ? 9 : 8; G.scene.add(mesh);
+  m.uniforms.map.value = PA; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = add ? 9 : 8; mesh.userData.lootFx = true; G.scene.add(mesh);
   return { g, S, mesh, max, list: [], add };
 }
 function init() {
@@ -71,12 +71,12 @@ function init() {
     vertexShader: 'attribute float aTile; attribute float aAlpha; attribute vec3 aTint; varying vec2 vUv; varying float vA; varying vec3 vT;\n#include <fog_pars_vertex>\nvoid main() { vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition; float tx = mod(aTile, 4.0), ty = floor(aTile / 4.0); vUv = (vec2(tx, 3.0 - ty) + (uv * 0.98 + 0.01)) / 4.0; vA = aAlpha; vT = aTint;\n#include <fog_vertex>\n}',
     fragmentShader: 'uniform sampler2D map; uniform float lit; varying vec2 vUv; varying float vA; varying vec3 vT;\n#include <fog_pars_fragment>\nvoid main() { vec4 t = texture2D(map, vUv); gl_FragColor = vec4(t.rgb * vT * lit, t.a * vA); if (gl_FragColor.a < 0.01) discard;\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n#include <fog_fragment>\n}' });
   dm.uniforms.map.value = DA;
-  const dmesh = new THREE.InstancedMesh(dg, dm, N); dmesh.frustumCulled = false; dmesh.renderOrder = 2; M1.makeScale(0, 0, 0); for (let i = 0; i < N; i++) dmesh.setMatrixAt(i, M1); G.scene.add(dmesh);
+  const dmesh = new THREE.InstancedMesh(dg, dm, N); dmesh.frustumCulled = false; dmesh.renderOrder = 2; dmesh.userData.lootFx = true; M1.makeScale(0, 0, 0); for (let i = 0; i < N; i++) dmesh.setMatrixAt(i, M1); G.scene.add(dmesh);
   DEC = { mesh: dmesh, aT, aA, aC, list: new Array(N).fill(null), next: { ground: 0, wall: 0, wound: 0 } };
   // 碎片：不規則的石塊、水泥塊（揉亂的二十面體）、扭曲的金屬片
   const rock = new THREE.IcosahedronGeometry(0.11, 1), rp = rock.attributes.position; for (let i = 0; i < rp.count; i++) { const k = 0.7 + Math.random() * 0.55; rp.setXYZ(i, rp.getX(i) * k * 1.2, rp.getY(i) * k * 0.8, rp.getZ(i) * k); } rock.computeVertexNormals();
   const sh = new THREE.PlaneGeometry(0.28, 0.16, 4, 2), sp = sh.attributes.position; for (let i = 0; i < sp.count; i++) { const x0 = sp.getX(i), y0 = sp.getY(i); sp.setZ(i, Math.sin(x0 * 12) * 0.03 + y0 * y0 * 1.5 + (Math.random() - 0.5) * 0.015); } sh.computeVertexNormals();
-  const mk = (geo, n, mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.castShadow = false; M1.makeScale(0, 0, 0); for (let i = 0; i < n; i++) { m.setMatrixAt(i, M1); m.setColorAt(i, CO.setHex(0x444444)); } m.count = n; G.scene.add(m); return m; };
+  const mk = (geo, n, mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.userData.lootFx = true; /* 室內也要畫（loot.js） */ m.castShadow = false; M1.makeScale(0, 0, 0); for (let i = 0; i < n; i++) { m.setMatrixAt(i, M1); m.setColorAt(i, CO.setHex(0x444444)); } m.count = n; G.scene.add(m); return m; };
   DEB = { rock: mk(rock, 70, new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.05 })), shard: mk(sh, 50, new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.6, side: THREE.DoubleSide })), list: [], ri: 0, si: 0 };
   // 兩盞一直在場景裡的點光源（爆炸、燃燒）；不要臨時新增光源，會讓所有材質重新編譯而卡一下
   LIGHTS = [0, 1].map(() => { const l = new THREE.PointLight(0xffa04a, 0, 50, 1.6); l.position.set(0, -999, 0); G.scene.add(l); return { l, t: 0, I: 0, dur: 1 }; });

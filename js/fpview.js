@@ -686,7 +686,7 @@ FPV.update = function (dt) {
     else { root.position.set(0.15 - s * 0.25 + bx, -0.15 + by, -0.4 - s * 0.28); root.rotation.set(0.15 - s * 0.6, 0.05 + s * 0.4, -0.1 + s * 0.6); }
   }
   if (rig && rig.arms) { root.updateMatrixWorld(true); poseArms(rig); }
-  const day = G.dayF === undefined ? 1 : G.dayF; hemi.intensity = 0.32 + 0.55 * day; sun.intensity = 0.3 + 0.75 * day; fill.intensity = 0.25 + 0.15 * day;
+  const day = G.loot && G.loot.inside && G.loot.inside() ? Math.min(0.85, G.loot.cur().br * 0.8 + G.loot.torch * 0.25) - 0.28 : G.dayF === undefined ? 1 : G.dayF; hemi.intensity = 0.32 + 0.55 * day; sun.intensity = 0.3 + 0.75 * day; fill.intensity = 0.25 + 0.15 * day;
   if (G.scene && G.scene.environment) vmScene.environment = G.scene.environment;
 };
 /* 在主畫面畫完之後，清掉深度再畫手和槍 */
