@@ -24,7 +24,7 @@ const SF = {}, pwr = (v, k) => Math.sign(v) * Math.pow(Math.abs(v), k);
 function softU(N, E) { const key = N + '_' + E; let q = SF[key]; if (q) return q; const M = Math.max(4, N >> 1); q = SF[key] = []; for (let j = 0; j <= M; j++) { const a = (j / M - 0.5) * Math.PI, ca = Math.cos(a), sa = Math.sin(a); for (let i = 0; i <= N; i++) { const t = i / N * TAU, ct = Math.cos(t), st = Math.sin(t); q.push(pwr(ca, E) * pwr(ct, E), pwr(sa, E), pwr(ca, E) * pwr(st, E), pwr(ca, 2 - E) * pwr(ct, 2 - E), pwr(sa, 2 - E), pwr(ca, 2 - E) * pwr(st, 2 - E)); } } return q; }
 class MB {
   /* cx：好幾個貼圖的模型共用同一個變換和房間編號（家具一次用到木紋、布、貼紙） */
-  constructor(cx) { this.cx = cx || { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], st: [], room: 0 }; this.nv = 0; this.a = new Float32Array(336); this.i = []; this.k = [1, 1, 1]; this.gl = 0.15; this.em = 0; this.ts = 1; } // a：每個頂點 14 個數字（位置 3、法線 3、顏色 3、貼圖 2、房間、光澤、發光）
+  constructor(cx) { this.cx = cx || { m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], st: [], room: 0 }; this.nv = 0; this.a = new Float32Array(336); this.i = []; this.k = [1, 1, 1]; this.gl = 0.15; this.em = 0; this.ts = 1; this.gr = false; } // a：每個頂點 14 個數字（位置 3、法線 3、顏色 3、貼圖 2、房間、光澤、發光）
   /* 裝不下就換大一點的 */
   grow() { const b = new Float32Array(this.a.length * (this.a.length > 2e6 ? 1.5 : 4)); b.set(this.a); this.a = b; }
   get m() { return this.cx.m; }
@@ -52,11 +52,40 @@ class MB {
   quad(a, b, c, d, n, uv) { const t = uv || [0, 0, 1, 1], k = this.v(a[0], a[1], a[2], n[0], n[1], n[2], t[0], t[1]); this.v(b[0], b[1], b[2], n[0], n[1], n[2], t[2], t[1]); this.v(c[0], c[1], c[2], n[0], n[1], n[2], t[2], t[3]); this.v(d[0], d[1], d[2], n[0], n[1], n[2], t[0], t[3]); this.i.push(k, k + 1, k + 2, k, k + 2, k + 3); return this; }
   /* 面向 +Z 的一片（貼圖、海報、螢幕） */
   face(x, y, z, w, h, uv) { const a = w / 2, b = h / 2; return this.quad([x - a, y - b, z], [x + a, y - b, z], [x + a, y + b, z], [x - a, y + b, z], [0, 0, 1], uv); }
+  /* 丟在地上的衣服：k＝0 短袖、1 長褲；照輪廓鋪一片，有好幾道折痕，邊緣貼地，凹的地方比較暗 */
+  garment(W, D, H, sd, k) {
+    const NX = 26, NZ = 22, b = this.nv, k0 = this.k, sm = (a, c, t) => { const x = Math.min(1, Math.max(0, (t - a) / (c - a))); return x * x * (3 - 2 * x); }, Q = [], rg = (a, f) => Math.pow(1 - Math.abs(Math.sin(a * f)), 2.6);
+    const P = (i, j) => { const s = i / NX * 2 - 1, t = j / NZ, as = Math.abs(s); let x, z; if (k) { const hw = 0.46 + 0.16 * t, g = sm(0.28, 0.5, t) * (0.07 + 0.2 * t); x = Math.sign(s || 1) * (g + as * hw); z = (t - 0.5) * 1.5; x += Math.sin(t * 2.4 + sd) * 0.2 * t; z += s > 0 ? 0.12 * Math.sin(t * 3 + sd) : 0; } else { const hw = 0.34 + 0.6 * sm(0.0, 0.1, t) * (1 - sm(0.3, 0.42, t)) + 0.16 * sm(0.3, 0.42, t); x = s * hw; z = (t - 0.5) * 1.3 + (t < 0.42 ? as * as * 0.16 : 0); }
+      x += 0.1 * Math.sin(z * 2.6 + sd) + 0.03 * Math.sin(z * 9 + sd * 2); z += 0.1 * Math.sin(x * 2.4 + sd * 1.7) + 0.02 * Math.sin(x * 11 + sd); const e = Math.min(1, (1 - as) * 5.5) * Math.min(1, t * 7) * Math.min(1, (1 - t) * 7) * (k && t > 0.28 ? Math.min(1, 0.06 + as * 4.5) : 1), f = 0.16 + 0.5 * rg(x * 0.8 + z * 0.5 + sd, 3.1) + 0.42 * rg(x * -0.6 + z + sd * 0.7, 4.3) + 0.2 * rg(x + z * 0.2 + sd, 8.5) + 0.3 * Math.max(0, Math.sin(x * 2 + sd) * Math.cos(z * 1.7 + sd * 1.3)); return [x * W / 2, 0.003 + e * H * f, z * D / 2, e * f]; };
+    for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) Q.push(P(i, j)); const at = (i, j) => Q[Math.min(NZ, Math.max(0, j)) * (NX + 1) + Math.min(NX, Math.max(0, i))];
+    for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { const A = at(i, j), l = at(i - 1, j), r = at(i + 1, j), u = at(i, j - 1), d = at(i, j + 1), ax = r[0] - l[0], ay = r[1] - l[1], az = r[2] - l[2], cx = d[0] - u[0], cy = d[1] - u[1], cz = d[2] - u[2]; let nx = cy * az - cz * ay, ny = cz * ax - cx * az, nz = cx * ay - cy * ax; const q = (ny < 0 ? -1 : 1) / (Math.hypot(nx, ny, nz) || 1), v = 0.5 + 0.6 * Math.min(1, A[3]); this.k = [k0[0] * v, k0[1] * v, k0[2] * v]; this.v(A[0], A[1], A[2], nx * q, ny * q, nz * q, A[0] / this.ts, A[2] / this.ts); if (i < NX && j < NZ && !(k && i === NX / 2 - 1 && j >= NZ * 0.3)) { const o = b + j * (NX + 1) + i; this.i.push(o, o + NX + 1, o + NX + 2, o, o + NX + 2, o + 1); } }
+    this.k = k0; return this;
+  }
+  /* 掛著的衣服、布袋：從上面一點垂下來，越往下摺痕越深；W 是半寬（0～1 → 公尺）的函式 */
+  hung(H, W, D, sd, fold) {
+    const NX = 24, NY = 20, b = this.nv, k0 = this.k, Q = []; fold = fold || 0.02;
+    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) { const s = i / NX * 2 - 1, t = j / NY, w = W(t), q = Math.sqrt(Math.max(0, 1 - s * s * s * s)), f = 0.62 * Math.cos(s * 9 + sd + Math.sin(t * 2.6 + sd) * 0.8) + 0.38 * Math.cos(s * 19 + sd * 2.3 + t * 1.4), m = Math.min(1, t * 2.4) * fold; Q.push([s * w + Math.sin(t * 3 + sd) * 0.008, -t * H - s * s * 0.05 * Math.min(1, t * 5) + 0.008 * Math.sin(s * 8 + sd) * t, 0.006 + q * (D * (0.45 + 0.55 * t) + m * f), f]); }
+    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) { const at = (a, c) => Q[Math.min(NY, Math.max(0, c)) * (NX + 1) + Math.min(NX, Math.max(0, a))], A = at(i, j), l = at(i - 1, j), r = at(i + 1, j), u = at(i, j - 1), d = at(i, j + 1), ax = r[0] - l[0], ay = r[1] - l[1], az = r[2] - l[2], cx = u[0] - d[0], cy = u[1] - d[1], cz = u[2] - d[2], nx = ay * cz - az * cy, ny = az * cx - ax * cz, nz = ax * cy - ay * cx, n = Math.hypot(nx, ny, nz) || 1, v = 0.82 + 0.2 * A[3] * Math.min(1, j / NY * 2.4); this.k = [k0[0] * v, k0[1] * v, k0[2] * v]; this.v(A[0], A[1], A[2], nx / n, ny / n, nz / n, A[0] / this.ts, A[1] / this.ts); if (i < NX && j < NY) { const o = b + j * (NX + 1) + i; this.i.push(o, o + NX + 1, o + NX + 2, o, o + NX + 2, o + 1); } }
+    this.k = k0; return this;
+  }
+  /* 蓋在東西上面的布：中間高高低低（底下有椅背、箱子），四邊垂到地上，越往下摺痕越深 */
+  drape(W, H, D, sd) {
+    const N = 72, M = 15, b = this.nv, k0 = this.k, Q = [], sm = (a, c, t) => { const x = Math.min(1, Math.max(0, (t - a) / (c - a))); return x * x * (3 - 2 * x); }, RR = [0, 0.2, 0.42, 0.62, 0.8, 0.91, 0.975, 1, 1.01, 1.02, 1.035, 1.05, 1.07, 1.095, 1.13, 1.2], YY = [1, 1, 1, 1, 1, 0.985, 0.93, 0.84, 0.72, 0.59, 0.46, 0.33, 0.21, 0.1, 0.03, 0.008];
+    const top = (x, z) => H * (0.6 + 0.28 * sm(0.02, -0.34, z) + 0.14 * sm(0.02, 0.2, x * Math.cos(sd)) * sm(0.25, -0.1, z) + 0.03 * Math.sin(x * 5 + sd) * Math.cos(z * 4 + sd) - 0.05 * Math.pow(1 - Math.abs(Math.sin(x * 3.1 + z * 2.2 + sd)), 4)), sg = (c, e) => Math.sign(c) * Math.pow(Math.abs(c), e);
+    for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2, r = RR[j], cx = sg(Math.cos(a), 0.42), cz = sg(Math.sin(a), 0.42), dn = sm(5, M, j), f = 0.6 * Math.cos(a * 11 + sd + Math.sin(a * 3 + sd) * 1.5) + 0.4 * Math.cos(a * 23 + sd * 2.1), k = r + f * 0.05 * dn, x = cx * k * W / 2, z = cz * k * D / 2; Q.push([x, Math.max(0.006, top(cx * Math.min(1, r) / 2, cz * Math.min(1, r) / 2) * YY[j]), z, f * dn]); }
+    const at = (i, j) => Q[Math.min(M, Math.max(0, j)) * (N + 1) + ((i % N) + N) % N];
+    for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) { const A = at(i, j), l = at(i - 1, j), r = at(i + 1, j), u = at(i, j - 1), d = at(i, j + 1); let ax = r[0] - l[0], ay = r[1] - l[1], az = r[2] - l[2], cx = d[0] - u[0], cy = d[1] - u[1], cz = d[2] - u[2], nx = cy * az - cz * ay, ny = cz * ax - cx * az, nz = cx * ay - cy * ax; if (!j || Math.hypot(nx, ny, nz) < 1e-9) { nx = 0; ny = -1; nz = 0; } const q = -1 / Math.hypot(nx, ny, nz), v = 0.84 + 0.18 * A[3]; this.k = [k0[0] * v, k0[1] * v, k0[2] * v]; this.v(A[0], A[1], A[2], nx * q, ny * q, nz * q, (A[0] + A[2] * 0.6) / this.ts, (A[1] + A[2] * 0.8) / this.ts); if (i < N && j < M) { const o = b + j * (N + 1) + i; this.i.push(o, o + 1, o + N + 2, o, o + N + 2, o + N + 1); } }
+    this.k = k0; return this;
+  }
+  /* 一片葉子：從原點往 +Z 長出去，先往上再垂下來，中間有一條葉脈凹下去；L 長、W 寬、up 起始角度、dr 下垂多少 */
+  leaf(L, W, up, dr, n) {
+    n = n || 6; const b = this.nv, k0 = this.k; let y = 0, z = 0, a = up; for (let i = 0; i <= n; i++) { const t = i / n, w = W * 0.5 * Math.pow(Math.sin(Math.PI * Math.min(0.999, 0.06 + t * 0.94)), 0.75) * (1 - t * 0.25), f = 0.22 * w, ny = Math.cos(a), nz = -Math.sin(a); for (let j = -1; j <= 1; j++) { const s = j ? 1 + 0.16 * t : 0.72; this.k = [k0[0] * s, k0[1] * s, k0[2] * (j ? 1 : 0.8)]; const l = Math.hypot(0.4, 1); this.v(j * w, y + (j ? f * ny : 0), z + (j ? f * nz : 0), -j * 0.4 / l, ny / l, nz / l, 0, 0); } if (i < n) { const o = b + i * 3; this.i.push(o, o + 1, o + 4, o, o + 4, o + 3, o + 1, o + 2, o + 5, o + 1, o + 5, o + 4); } a -= dr / n; y += Math.sin(a) * L / n; z += Math.cos(a) * L / n; } this.k = k0; return this;
+  }
   flat(x, y, z, w, d, uv) { const a = w / 2, b = d / 2; return this.quad([x - a, y, z + b], [x + a, y, z + b], [x + a, y, z - b], [x - a, y, z - b], [0, 1, 0], uv); }
   /* 方塊：(x,y,z) 是底面中心；r 圓角半徑（倒角＋平滑法線，邊緣會有一條亮邊）。貼圖照公尺數鋪 */
   box(x, y, z, w, h, d, r, o) {
     const X = w / 2, Y = h / 2, Z = d / 2, cy = y + Y, s = (o && o.ts) || this.ts, f = o && o.f; r = Math.min(r || 0, X * 0.98, Y * 0.98, Z * 0.98); if (r > 0.0015) return this.rbox(x, cy, z, X, Y, Z, r, s);
-    const V = (a, b, c, n0, n1, n2, u, v) => this.v(x + a, cy + b, z + c, n0, n1, n2, u / s, v / s);
+    const gr = this.gr, jo = gr ? Math.abs(x * 3.7 + cy * 5.3 + z * 2.9 + w * 1.7) % 1 : 0, V = (a, b, c, n0, n1, n2, u, v) => { if (gr) { u += jo * 2.3; v += jo * 1.9; if (n2 ? Y > X : n0 ? Y > Z : Z > X) { const t = u; u = v; v = t; } } return this.v(x + a, cy + b, z + c, n0, n1, n2, u / s, v / s); };
     const q = (a, b, c, d2) => this.i.push(a, b, c, a, c, d2);
     {
       if (!f || f.f !== 0) q(V(-X, -Y, Z, 0, 0, 1, -X, -Y), V(X, -Y, Z, 0, 0, 1, X, -Y), V(X, Y, Z, 0, 0, 1, X, Y), V(-X, Y, Z, 0, 0, 1, -X, Y));
@@ -71,12 +100,13 @@ class MB {
   /* 圓角方塊：每個角 3 個頂點（各屬一面），倒角的面共用頂點 → 法線平滑過渡。接法都一樣，RB 只算一次 */
   rbox(x, cy, z, X, Y, Z, r, s) {
     const a = X - r, b = Y - r, c = Z - r, k = this.nv, I = this.i;
+    if (this.gr) { /* 木頭：紋路順著最長的方向，每塊從不同地方開始 */ const jo = Math.abs(x * 3.7 + cy * 5.3 + z * 2.9 + X * 3.4) % 1, ou = jo * 2.3, ov = jo * 1.9, V = (A, B, C, n0, n1, n2, u, v, f) => f ? this.v(A, B, C, n0, n1, n2, (v + ov) / s, (u + ou) / s) : this.v(A, B, C, n0, n1, n2, (u + ou) / s, (v + ov) / s); for (let j = 0; j < 8; j++) { const p = j & 4 ? 1 : -1, q = j & 2 ? 1 : -1, t = j & 1 ? 1 : -1; V(x + p * X, cy + q * b, z + t * c, p, 0, 0, -p * t * c, q * b, Y > Z); V(x + p * a, cy + q * Y, z + t * c, 0, q, 0, p * a, -t * c, Z > X); V(x + p * a, cy + q * b, z + t * Z, 0, 0, t, p * a, q * b, Y > X); } for (let j = 0; j < RB.length; j++) I.push(k + RB[j]); return this; }
     for (let j = 0; j < 8; j++) { const p = j & 4 ? 1 : -1, q = j & 2 ? 1 : -1, t = j & 1 ? 1 : -1; this.v(x + p * X, cy + q * b, z + t * c, p, 0, 0, -p * t * c / s, q * b / s); this.v(x + p * a, cy + q * Y, z + t * c, 0, q, 0, p * a / s, -t * c / s); this.v(x + p * a, cy + q * b, z + t * Z, 0, 0, t, p * a / s, q * b / s); }
     for (let j = 0; j < RB.length; j++) I.push(k + RB[j]); return this;
   }
   /* 圓柱／圓錐台：(x,y,z) 底面中心 */
   cyl(x, y, z, r0, r1, h, seg, o) {
-    const s = seg || 12, c = o && o.cap !== undefined ? o.cap : 3, sl = (r0 - r1) / (h || 1), l = Math.hypot(1, sl), b = this.nv, ts = this.ts;
+    const s = Math.max(seg || 12, Math.max(r0, r1) > 0.14 ? 26 : Math.max(r0, r1) > 0.05 ? 18 : 0), c = o && o.cap !== undefined ? o.cap : 3, sl = (r0 - r1) / (h || 1), l = Math.hypot(1, sl), b = this.nv, ts = this.ts;
     for (let i = 0; i <= s; i++) { const t = i / s * TAU, cs = Math.cos(t), sn = Math.sin(t); this.v(x + cs * r0, y, z + sn * r0, cs / l, sl / l, sn / l, t * r0 / ts, 0); this.v(x + cs * r1, y + h, z + sn * r1, cs / l, sl / l, sn / l, t * r0 / ts, h / ts); }
     for (let i = 0; i < s; i++) { const k = b + i * 2; this.i.push(k, k + 1, k + 3, k, k + 3, k + 2); }
     if (c & 1 && r1 > 0.001) { const m = this.v(x, y + h, z, 0, 1, 0, 0, 0); for (let i = 0; i <= s; i++) { const t = i / s * TAU; this.v(x + Math.cos(t) * r1, y + h, z + Math.sin(t) * r1, 0, 1, 0, Math.cos(t) * r1 / ts, Math.sin(t) * r1 / ts); if (i) this.i.push(m, m + i + 1, m + i); } }
@@ -85,7 +115,7 @@ class MB {
   }
   /* 車床曲面：輪廓 [[半徑,高],…] 由下往上（花瓶、碗、燈罩、馬桶） */
   lathe(x, y, z, pr, seg, sx, sz) {
-    const s = seg || 14, n = pr.length, b = this.nv; sx = sx || 1; sz = sz || 1;
+    let mr = 0; for (const q of pr) mr = Math.max(mr, q[0]); const s = Math.max(seg || 14, mr > 0.14 ? 28 : mr > 0.05 ? 20 : 0), n = pr.length, b = this.nv; sx = sx || 1; sz = sz || 1;
     for (let j = 0; j < n; j++) { const a = pr[Math.max(0, j - 1)], c = pr[Math.min(n - 1, j + 1)]; let nr = c[1] - a[1], ny = -(c[0] - a[0]); const l = Math.hypot(nr, ny) || 1; nr /= l; ny /= l; for (let i = 0; i <= s; i++) { const t = i / s * TAU, cs = Math.cos(t), sn = Math.sin(t); this.v(x + cs * pr[j][0] * sx, y + pr[j][1], z + sn * pr[j][0] * sz, cs * nr / sx, ny, sn * nr / sz, i / s, pr[j][1]); } }
     for (let j = 0; j < n - 1; j++) for (let i = 0; i < s; i++) { const k = b + j * (s + 1) + i, q = k + s + 1; this.i.push(k, q, q + 1, k, q + 1, k + 1); }
     return this;
@@ -179,23 +209,37 @@ const PAINT = {
   corr: [128, 0.5, (x, n) => { const g = x.createLinearGradient(0, 0, n / 2, 0); g.addColorStop(0, '#d8dadb'); g.addColorStop(0.25, '#ffffff'); g.addColorStop(0.5, '#d8dadb'); g.addColorStop(0.75, '#a2a6aa'); g.addColorStop(1, '#d8dadb'); for (let i = 0; i < 2; i++) { x.save(); x.translate(i * n / 2, 0); x.fillStyle = g; x.fillRect(0, 0, n / 2, n); x.restore(); } speck(x, n, n, 8, true); }],
 };
 /* 其他檔加貼圖用：PAINT[名稱] = [邊長, 幾公尺, 畫法]；ATLAS[名稱] = 回傳整張貼紙畫布的函式 */
-const ATLAS = LT.ATLAS = { decal: () => decalAtlas() }; LT.PAINT = PAINT; LT.cnv = cnv; LT.rr = rr; LT.speck = speck;
+const ATLAS = LT.ATLAS = {}; const atlas = LT.atlas = (k, begin) => { ATLAS[k] = () => { const j = begin(); for (const f of j.L) f(); return j.c; }; ATLAS[k].job = begin; }; atlas('decal', () => decalAtlas()); LT.PAINT = PAINT; LT.cnv = cnv; LT.rr = rr; LT.speck = speck;
 TX.scale = k => PAINT[k] ? PAINT[k][1] : 1;
+/* 一張貼圖拆成很多小步（{ c 畫布, L 每一步 }），在街上每格只畫一點點；進屋時還沒畫完的才一次補完 */
+let job = null; const STOP = {};
+const begin = k => {
+  if (ATLAS[k]) { const j = ATLAS[k].job ? ATLAS[k].job() : null; return j ? { k, c: j.c, L: j.L, i: 0 } : { k, c: ATLAS[k](), L: [], i: 0 }; }
+  const q = PAINT[k], n = q[0], c = cnv(n, n), x = c.getContext('2d'), L = [], J = { k, c, L, i: 0, rep: true }, R = LT.pixRec = { cap: true };
+  try { q[2](x, n); } catch (e) { if (e !== STOP) { LT.pixRec = null; throw e; } } LT.pixRec = null;
+  if (R.fn) { const id = x.createImageData(n, n), st = 4; for (let y = 0; y < n; y += st) L.push(() => R.run(id, n, R.fn, y, Math.min(n, y + st))); L.push(() => { LT.pixRec = { id }; try { q[2](x, n); } finally { LT.pixRec = null; } }); } /* 一點一點算的那一層先分段算好，最後一步再把其他的畫上去 */
+  return J;
+}; LT.STOP = STOP;
+const finish = J => { const t = new THREE.CanvasTexture(J.c); if (J.rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return (made[J.k] = t); };
 TX.get = function (k) {
-  if (made[k]) return made[k]; let t;
-  if (ATLAS[k]) t = new THREE.CanvasTexture(ATLAS[k]()); else { const q = PAINT[k], c = cnv(q[0], q[0]); q[2](c.getContext('2d'), q[0]); t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return (made[k] = t);
+  if (made[k]) return made[k]; let J = job && job.k === k ? job : null; if (J) job = null; else J = begin(k); for (; J.i < J.L.length; J.i++) J.L[J.i](); return finish(J);
 };
 const ORDER = LT.ORDER = ['flat', 'plaster', 'grain', 'tile60', 'decal', 'wood', 'terrazzo', 'bath', 'mosaic', 'concrete', 'fabric', 'paper', 'panel', 'corr'];
-/* 還沒進屋之前先偷偷畫好，一次一張，進門時才不會頓一下；畫完回傳 false */
-TX.warm = () => { for (const k of ORDER) if (!made[k]) { TX.get(k); return true; } return false; };
+/* 還沒進屋之前先偷偷畫好，每格最多花 ms 毫秒，走路不會卡、進門也不會頓；全部畫完回傳 false */
+let upl = null; const tnow = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
+TX.warm = (ms = 2.5) => {
+  const t0 = tnow(); if (LT.noiseStep && LT.noiseStep()) return true;
+  if (upl) { const t = upl; upl = null; if (G.renderer && G.renderer.initTexture) G.renderer.initTexture(t); return true; } /* 送進顯示卡也單獨排一格 */
+  if (!job) { const k = ORDER.find(q => !made[q]); if (!k) return false; job = begin(k); return true; }
+  while (job.i < job.L.length) { job.L[job.i++](); if (tnow() - t0 > ms) return true; } const J = job; job = null; upl = finish(J); return true;
+};
 
 /* ---------- 貼紙圖集：月曆、春聯、電視畫面、黑板、海報、書背、商品… ---------- */
 const CELL = LT.cell = {}; const AT = 2048;
 const F = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif', FK = '"DFKai-SB","BiauKai","KaiTi","STKaiti","Noto Serif TC",serif';
 function decalAtlas() {
-  const c = cnv(AT, AT), x = c.getContext('2d'); let cx = 4, cy = 4, rh = 0; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const put = (name, w, h, fn) => { if (cx + w + 4 > AT) { cx = 4; cy += rh + 6; rh = 0; } const X = cx, Y = cy; x.save(); x.beginPath(); x.rect(X - 2, Y - 2, w + 4, h + 4); x.clip(); x.translate(X, Y); fn(x, w, h); x.restore(); CELL[name] = [X / AT, 1 - (Y + h) / AT, (X + w) / AT, 1 - Y / AT]; cx += w + 6; rh = Math.max(rh, h); };
+  const c = cnv(AT, AT), x = c.getContext('2d'); let cx = 4, cy = 4, rh = 0; x.textAlign = 'center'; x.textBaseline = 'middle'; const L = [];
+  const put = (name, w, h, fn) => { if (cx + w + 4 > AT) { cx = 4; cy += rh + 6; rh = 0; } const X = cx, Y = cy; L.push(() => { x.save(); x.beginPath(); x.rect(X - 2, Y - 2, w + 4, h + 4); x.clip(); x.translate(X, Y); fn(x, w, h); x.restore(); }); CELL[name] = [X / AT, 1 - (Y + h) / AT, (X + w) / AT, 1 - Y / AT]; cx += w + 6; rh = Math.max(rh, h); };
   const bg = (col) => (x, w, h) => { x.fillStyle = col; x.fillRect(-2, -2, w + 4, h + 4); };
   const txt = (s, px, py, size, col, font, w) => { x.fillStyle = col; x.font = (w || 700) + ' ' + size + 'px ' + (font || F); x.fillText(s, px, py); };
   const vtx = (s, px, y0, size, col, gap) => { [...s].forEach((ch, i) => txt(ch, px, y0 + i * (gap || size * 1.12), size, col, FK, 700)); };
@@ -205,7 +249,7 @@ function decalAtlas() {
   put('mon0', 200, 120, (x, w, h) => { x.fillStyle = '#2b4c7e'; x.fillRect(0, 0, w, h); x.fillStyle = '#f5f6f8'; x.fillRect(16, 12, 128, 84); x.fillStyle = '#4a7fd0'; x.fillRect(16, 12, 128, 10); x.fillStyle = '#b8bec8'; for (let i = 0; i < 8; i++) x.fillRect(24, 30 + i * 8, 60 + (i * 37) % 50, 3); x.fillStyle = '#1b2b44'; x.fillRect(0, 108, w, 12); });
   put('mon1', 200, 120, (x, w, h) => { x.fillStyle = '#f7f9f7'; x.fillRect(0, 0, w, h); x.fillStyle = '#217346'; x.fillRect(0, 0, w, 14); x.strokeStyle = '#cfd6d0'; for (let i = 0; i < 12; i++) { x.beginPath(); x.moveTo(0, 22 + i * 9); x.lineTo(w, 22 + i * 9); x.stroke(); } for (let i = 0; i < 8; i++) { x.beginPath(); x.moveTo(i * 26, 14); x.lineTo(i * 26, h); x.stroke(); } x.fillStyle = '#555'; for (let i = 0; i < 40; i++) x.fillRect(4 + (i % 8) * 26, 26 + Math.floor(i / 8) * 9, 8 + (i * 7) % 13, 3); });
   // 月曆（日曆紙）
-  put('cal0', 120, 180, (x, w, h) => { bg('#fbfaf5')(x, w, h); x.fillStyle = '#b01c22'; x.fillRect(0, 0, w, 34); txt('中壢農會', 60, 18, 17, '#ffe9a8'); txt('18', 60, 92, 78, '#c01820', 'Arial,' + F, 900); txt('星期五', 60, 140, 17, '#333'); txt('宜 祭祀 開市', 60, 164, 12, '#2a6a3a'); });
+  put('cal0', 120, 180, (x, w, h) => { bg('#fbfaf5')(x, w, h); x.fillStyle = '#b01c22'; x.fillRect(0, 0, w, 34); txt('桃山農會', 60, 18, 17, '#ffe9a8'); txt('18', 60, 92, 78, '#c01820', 'Arial,' + F, 900); txt('星期五', 60, 140, 17, '#333'); txt('宜 祭祀 開市', 60, 164, 12, '#2a6a3a'); });
   put('cal1', 150, 200, (x, w, h) => { bg('#fdfdfb')(x, w, h); const g = x.createLinearGradient(0, 0, w, 90); g.addColorStop(0, '#8fc4e8'); g.addColorStop(1, '#4f8f5a'); x.fillStyle = g; x.fillRect(0, 0, w, 92); x.fillStyle = '#3d6f45'; x.beginPath(); x.moveTo(0, 92); x.lineTo(40, 44); x.lineTo(84, 92); x.lineTo(118, 52); x.lineTo(150, 92); x.fill(); for (let i = 0; i < 31; i++) txt(i + 1, 15 + (i % 7) * 20, 112 + Math.floor(i / 7) * 18, 10, i % 7 === 0 ? '#c01820' : '#333', 'Arial'); });
   // 春聯、福字、全家福、山水畫、獎狀
   put('spr0', 56, 300, (x, w, h) => { bg('#b5121b')(x, w, h); vtx('天增歲月人增壽', 28, 30, 36, '#171010', 40); }); put('spr1', 56, 300, (x, w, h) => { bg('#b5121b')(x, w, h); vtx('春滿乾坤福滿門', 28, 30, 36, '#171010', 40); });
@@ -238,7 +282,7 @@ function decalAtlas() {
   put('wine', 300, 110, (x, w, h) => { bg('#2a1a10')(x, w, h); for (let i = 0; i < 14; i++) { const px = 12 + i * 20.5, c = ['#1f3a22', '#5a1a18', '#b8802a', '#13140f'][i % 4]; x.fillStyle = c; x.fillRect(px - 7, 50, 14, 60); x.beginPath(); x.moveTo(px - 7, 52); x.quadraticCurveTo(px - 3, 42, px - 3, 34); x.lineTo(px - 3, 16); x.lineTo(px + 3, 16); x.lineTo(px + 3, 34); x.quadraticCurveTo(px + 3, 42, px + 7, 52); x.fill(); x.fillStyle = '#efe6cc'; x.fillRect(px - 6, 66, 12, 22); x.fillStyle = 'rgba(255,255,255,.35)'; x.fillRect(px - 5, 52, 2, 56); } });
   // 地毯、棉被花、麻將桌、報紙、告示
   put('rug0', 300, 200, (x, w, h) => { bg('#7a1f24')(x, w, h); x.strokeStyle = '#d8b46a'; x.lineWidth = 6; x.strokeRect(12, 12, w - 24, h - 24); x.strokeStyle = '#1f2f4a'; x.lineWidth = 12; x.strokeRect(26, 26, w - 52, h - 52); for (let i = 0; i < 7; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) & 1 ? '#d8b46a' : '#2f5a5a'; x.beginPath(); const px = 54 + i * 32, py = 54 + j * 31; x.moveTo(px, py - 11); x.lineTo(px + 10, py); x.lineTo(px, py + 11); x.lineTo(px - 10, py); x.fill(); } speckBox(x, w, h); });
-  put('rug1', 200, 200, (x, w, h) => { bg('#d9d3c6')(x, w, h); x.strokeStyle = '#8a9a9a'; x.lineWidth = 9; for (let i = -w; i < w; i += 34) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + w, h); x.stroke(); x.beginPath(); x.moveTo(i + w, 0); x.lineTo(i, h); x.stroke(); } speckBox(x, w, h); });
+  put('rug1', 200, 200, (x, w, h) => { bg('#d9d3c6')(x, w, h); x.strokeStyle = '#8a9a9a'; x.lineWidth = 9; for (let i = -w; i < w; i += 34) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + w, h); x.stroke(); x.beginPath(); x.moveTo(i + w, 0); x.lineTo(i, h); x.stroke(); } x.strokeStyle = '#5f7274'; x.lineWidth = 16; x.strokeRect(8, 8, w - 16, h - 16); x.strokeStyle = '#e9e4d8'; x.lineWidth = 2.4; x.strokeRect(17, 17, w - 34, h - 34); x.strokeRect(4, 4, w - 8, h - 8); speckBox(x, w, h); });
   const quilt = (nm, a, b, d2) => put(nm, 220, 220, (x, w, h) => { bg(a)(x, w, h); for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) { const px = 18 + i * 37 + (j & 1 ? 18 : 0), py = 18 + j * 37; x.fillStyle = b; for (let k = 0; k < 5; k++) { x.beginPath(); x.ellipse(px + Math.cos(k * 1.257) * 8, py + Math.sin(k * 1.257) * 8, 6, 4, k * 1.257, 0, 7); x.fill(); } x.fillStyle = d2; x.beginPath(); x.arc(px, py, 4, 0, 7); x.fill(); } speckBox(x, w, h); });
   quilt('qt0', '#c43a48', '#f3d9d0', '#e8b23a'); quilt('qt1', '#5f88a8', '#e8f0f4', '#f2d36a');
   put('qt2', 220, 220, (x, w, h) => { bg('#8f9a8a')(x, w, h); for (let i = 0; i < 11; i++) { x.fillStyle = i & 1 ? '#e3dccb' : '#5f6f66'; x.fillRect(i * 20, 0, 8, h); x.globalAlpha = 0.5; x.fillRect(0, i * 20, w, 8); x.globalAlpha = 1; } speckBox(x, w, h); });
@@ -255,7 +299,7 @@ function decalAtlas() {
   put('cert', 130, 90, (x, w, h) => { bg('#f6f4ee')(x, w, h); txt('醫師證書', 65, 20, 15, '#1d3a6a', FK); x.fillStyle = '#999'; for (let i = 0; i < 5; i++) x.fillRect(18, 36 + i * 9, 92 - (i * 13) % 30, 2.6); x.strokeStyle = '#b89a4a'; x.lineWidth = 4; x.strokeRect(3, 3, w - 6, h - 6); });
   put('dark', 40, 40, bg('#0b0d10')); put('mir', 90, 120, (x, w, h) => { const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#b9cad2'); g.addColorStop(0.45, '#eef5f7'); g.addColorStop(0.55, '#d3e0e4'); g.addColorStop(1, '#93a8b0'); x.fillStyle = g; x.fillRect(-2, -2, w + 4, h + 4); });
   put('frost', 90, 120, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#e8f0f2'); g.addColorStop(1, '#c4d2d4'); x.fillStyle = g; x.fillRect(-2, -2, w + 4, h + 4); x.strokeStyle = 'rgba(255,255,255,.6)'; for (let i = 0; i < 120; i++) { x.beginPath(); x.arc(R0() * w, R0() * h, rr(1, 4), 0, 4); x.stroke(); } });
-  return c;
+  return { c, L };
 }
 function speckBox(x, w, h) { for (let i = 0; i < w * h / 22; i++) { x.fillStyle = R0() < 0.5 ? 'rgba(0,0,0,.09)' : 'rgba(255,255,255,.1)'; x.fillRect(R0() * w, R0() * h, 1.6, 1.6); } }
 
@@ -266,34 +310,60 @@ const UN = LT.un = { uL: { value: V4(NR) }, uLC: { value: V3(NR) }, uB0: { value
 const VS = `
 attribute vec3 dat; attribute vec3 color;
 uniform vec4 uL[${NR}]; uniform vec3 uLC[${NR}]; uniform vec3 uB0[${NR}]; uniform vec3 uB1[${NR}]; uniform vec4 uW[${NR}]; uniform vec3 uWN[${NR}];
-varying vec3 vP; varying vec3 vN; varying vec3 vC; varying vec2 vU; varying vec2 vD; varying vec4 vL; varying vec3 vLC; varying vec3 vB0; varying vec3 vB1; varying vec4 vW; varying vec3 vWN; varying vec3 vE;
-uniform vec3 uEye; uniform mat4 uInv;
+varying vec3 vP; varying vec3 vN; varying vec3 vC; varying vec2 vU; varying vec2 vD; varying vec4 vL; varying vec3 vLC; varying vec3 vB0; varying vec3 vB1; varying vec4 vW; varying vec3 vWN; varying vec4 vS; varying vec3 vSC;
+uniform mat4 uInv; uniform vec4 uS[${NR}]; uniform vec3 uSC[${NR}];
 void main() {
   int r = int(dat.x + 0.5); vec4 q = vec4(position, 1.0); vec3 n = normal;
   #ifdef PART
   q = uInv * modelMatrix * q; n = mat3(uInv) * mat3(modelMatrix) * n;
   #endif
   vP = q.xyz; vN = n; vC = color; vU = uv; vD = dat.yz;
-  vL = uL[r]; vLC = uLC[r]; vB0 = uB0[r]; vB1 = uB1[r]; vW = uW[r]; vWN = uWN[r]; vE = uEye - q.xyz;
+  vL = uL[r]; vLC = uLC[r]; vB0 = uB0[r]; vB1 = uB1[r]; vW = uW[r]; vWN = uWN[r]; vS = uS[r]; vSC = uSC[r];
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const FS = `
-uniform sampler2D map; uniform vec3 uDay; uniform vec3 uAmb; uniform vec4 uF; uniform vec3 uFD; uniform vec4 uP;
-varying vec3 vP; varying vec3 vN; varying vec3 vC; varying vec2 vU; varying vec2 vD; varying vec4 vL; varying vec3 vLC; varying vec3 vB0; varying vec3 vB1; varying vec4 vW; varying vec3 vWN; varying vec3 vE;
+uniform sampler2D map; uniform vec3 uDay; uniform vec3 uAmb; uniform vec4 uF; uniform vec3 uFD; uniform vec4 uP; uniform vec3 uEye; uniform sampler2D uNz, uHA, uHB; uniform vec4 uHM; uniform vec4 uMt; uniform float uAge, uInd; uniform vec4 uCh[5];
+varying vec3 vP; varying vec3 vN; varying vec3 vC; varying vec2 vU; varying vec2 vD; varying vec4 vL; varying vec3 vLC; varying vec3 vB0; varying vec3 vB1; varying vec4 vW; varying vec3 vWN; varying vec4 vS; varying vec3 vSC;
+float hs(vec4 t, float f) { return (f < 0.5 ? t.r : f < 1.5 ? t.g : f < 2.5 ? t.b : t.a) * 2.55; } // 這一層樓的家具有多高
+vec3 bmp(vec3 N, float hx, float hy) { vec3 dx = dFdx(vP), dy = dFdy(vP), r1 = cross(dy, N), r2 = cross(N, dx); float d = dot(dx, r1); vec3 g = sign(d) * (hx * r1 + hy * r2); return normalize(abs(d) * N - g + N * 1e-9); } // 照高低把法線歪一點
 void main() {
   vec4 t = texture2D(map, vU);
-  vec3 base = t.rgb * vC, N = normalize(vN), E = normalize(vE); if (dot(N, E) < 0.0 && !gl_FrontFacing) N = -N;
+  
+  #ifdef GRAIN
+  { float mx = max(vC.r, max(vC.g, vC.b)), sa = (mx - min(vC.r, min(vC.g, vC.b))) / (mx + 1e-4); t.rgb = mix(vec3(0.9), t.rgb, 0.22 + 0.78 * smoothstep(0.16, 0.42, sa) * step(vC.b, vC.g * 1.02) * step(vC.g, vC.r * 1.02)); } // 漆成灰的、白的、藍的、綠的：看不太到木紋
+  #endif
+  vec3 base = t.rgb * vC, N = normalize(vN), E = normalize(uEye - vP), G = N; if (dot(N, E) < 0.0 && !gl_FrontFacing) N = -N; G = N; vec3 aG = abs(G);
+  float fl = floor((vP.y + 0.02) / 3.1), hy = vP.y - fl * 3.1;
+  vec2 wq = aG.y > 0.6 ? vP.xz : aG.x > aG.z ? vP.zy : vP.xy; vec3 n1 = texture2D(uNz, wq * 0.11 + 0.13 * fl).rgb, n2 = texture2D(uNz, wq * 0.47 + 0.37).rgb;
+  vec3 e0 = abs(vP - vB0), e1 = abs(vB1 - vP); float nr = aG.y > 0.6 ? min(e0.y, e1.y) : aG.x > aG.z ? min(e0.x, e1.x) : min(e0.z, e1.z), shl = smoothstep(0.03, 0.004, nr), wal = shl * step(aG.y, 0.6); // shl：牆、地板、天花板本身（不是家具）
+  #ifdef BUMP
+  { vec2 ux = dFdx(vU), uy = dFdy(vU); float l0 = dot(t.rgb, vec3(0.333)), hx = (dot(texture2D(map, vU + ux).rgb, vec3(0.333)) - l0) * uMt.x, h2 = (dot(texture2D(map, vU + uy).rgb, vec3(0.333)) - l0) * uMt.x; float q = n2.g * 0.0035 * wal * uMt.z; N = bmp(N, hx + dFdx(q), h2 + dFdy(q)); }
+  #endif
+  // 髒污、深淺：大片的牆不會是一整塊同一個顏色
+  base *= 1.0 + ((n1.r - 0.5) * 0.3 + (n2.g - 0.5) * 0.14) * uMt.y * (0.35 + 0.35 * uInd + (0.65 - 0.35 * uInd) * shl);
+  if (uInd > 0.0 && shl < 0.5) { float s3 = texture2D(uNz, vec2(wq.x * 2.3, wq.y * 0.18) + 0.6).b; base *= mix(vec3(1.0), vec3(0.6, 0.53, 0.45), uMt.y * clamp(smoothstep(0.5, 0.85, n2.r) * 0.32 + smoothstep(0.35, 0.0, hy) * (0.2 + 0.5 * n2.g) + smoothstep(0.68, 0.95, s3) * 0.28, 0.0, 0.7)); } // 廠房、工地、倉庫裡的東西：油污、灰塵、刮痕
+  float ag = 0.35 + 0.65 * uAge;
+  if (wal > 0.0) {
+    float lo = 1.0 - smoothstep(0.0, 0.16 + 0.55 * n2.r, hy), up = smoothstep(0.55, 0.0, e1.y), co = aG.x > aG.z ? min(e0.z, e1.z) : min(e0.x, e1.x), st = smoothstep(0.6, 0.92, texture2D(uNz, vec2(wq.x * 1.7, wq.y * 0.06 + 0.2)).g);
+    base *= mix(vec3(1.0), vec3(0.74, 0.69, 0.61), wal * uMt.y * clamp(lo * (0.3 + 0.45 * ag) + up * n2.g * 0.34 * ag + smoothstep(0.35, 0.0, co) * n1.b * 0.35 * ag + st * 0.22 * ag + smoothstep(0.62, 0.85, n2.r) * smoothstep(0.5, 0.9, hy) * smoothstep(1.7, 1.2, hy) * 0.24 * ag, 0.0, 0.85));
+  } else if (shl > 0.0) { float ed = min(min(e0.x, e1.x), min(e0.z, e1.z)); if (G.y > 0.0) base *= mix(vec3(1.0), vec3(0.66, 0.61, 0.54), uMt.y * clamp(smoothstep(0.5, 0.0, ed) * (0.18 + 0.4 * n2.g) + smoothstep(0.56, 0.8, n1.g) * 0.3, 0.0, 0.8) * ag); else base *= mix(vec3(1.0), vec3(0.88, 0.83, 0.72), uMt.y * (smoothstep(0.5, 0.82, n1.r) * 0.7 + smoothstep(0.4, 0.0, ed) * 0.4) * ag); }
+  // 家具擋光：貼著地和牆的地方變暗、往燈的方向一路看有沒有東西擋住
+  vec2 hp = (vP.xz + G.xz * 0.1 - uHM.xy) * uHM.z; float hb = hs(texture2D(uHB, hp), fl), ha = hs(texture2D(uHA, (vP.xz + G.xz * 0.12 - uHM.xy) * uHM.z), fl), ins = smoothstep(0.02, 0.14, ha - hy) * step(0.04, hy) * (1.0 - wal);
+  float occ = smoothstep(0.0, 0.42, hb - hy) * (shl > 0.5 ? (aG.y > 0.6 ? 0.5 : 0.44) : 0.3 * (1.0 - ins)) * step(G.y * (1.0 - shl), 0.7);
   vec3 a = max(vP - vB0, 0.0), b = max(vB1 - vP, 0.0), w = 1.0 - abs(N);
   vec3 f = (1.0 - 0.34 * exp(-a * 4.5)) * (1.0 - 0.34 * exp(-b * 4.5));
-  float ao = mix(1.0, f.x, w.x) * mix(1.0, f.y, w.y * 0.9) * mix(1.0, f.z, w.z);
+  float ao = mix(1.0, f.x, w.x) * mix(1.0, f.y, w.y * 0.9) * mix(1.0, f.z, w.z) * (1.0 - occ);
+  if (G.y > 0.7 && hy < 2.0) for (int i = 0; i < 5; i++) { vec4 c = uCh[i]; if (c.w > 0.0 && abs(c.y - vP.y) < 0.3) { vec2 o = vP.xz - c.xz, aw = c.xz - vL.xz; aw /= length(aw) + 0.6; vec2 o2 = o - aw * 0.28; ao *= (1.0 - 0.62 * c.w * exp(-dot(o, o) * 11.0)) * (1.0 - 0.3 * c.w * exp(-dot(o2, o2) * 5.0)); } } // 人腳下
   vec3 ld = vL.xyz - vP; float d2 = dot(ld, ld); vec3 l = ld / sqrt(d2 + 1e-4);
-  float nl = max(dot(N, l), 0.0), wl = 0.5 + 0.5 * dot(N, l), at = 1.0 / (0.55 + 0.22 * d2);
-  vec3 li = vLC * abs(vL.w) * (nl * at * 1.05 + wl * at * 0.22 + 0.17 * ao);
+  float sh = 0.0; if (ld.y > 0.3 && hy < 2.4 && G.y > -0.5) { vec3 s0 = vec3(vP.x, hy, vP.z) + G * vec3(0.07, 0.0, 0.07); for (int i = 1; i <= STEPS; i++) { float k = float(i) / float(STEPS), tt = 0.03 + 0.72 * k * k; vec3 q = s0 + ld * tt; sh = max(sh, smoothstep(0.02, 0.3, hs(texture2D(uHA, (q.xz - uHM.xy) * uHM.z), fl) - q.y) * (1.0 - 0.45 * k)); } sh *= (1.0 - 0.85 * ins); }
+  float nl = max(dot(N, l), 0.0), wl = 0.5 + 0.5 * dot(N, l), at = 1.0 / (0.5 + 0.27 * d2);
+  vec3 li = vLC * abs(vL.w) * (nl * at * 1.2 * (1.0 - 0.8 * sh) + wl * at * 0.17 * (1.0 - 0.4 * sh) * (0.5 + 0.5 * ao) + 0.105 * ao);
+  { vec3 sd = vS.xyz - vP; float s2 = dot(sd, sd); vec3 sn = sd / sqrt(s2 + 1e-4); li += vSC * vS.w * (0.75 * max(dot(N, sn), 0.0) + 0.25 * (0.5 + 0.5 * dot(N, sn))) / (0.07 + 1.5 * s2) * smoothstep(9.0, 1.0, s2); } // 檯燈、電視、神明燈
   vec3 wd = vW.xyz - vP; float w2 = dot(wd, wd); vec3 wn = wd / sqrt(w2 + 1e-4);
   float fc = max(dot(-wn, vWN), 0.0) * 0.8 + 0.2, dn = max(dot(N, wn), 0.0);
   li += uDay * vW.w * (dn * fc * 2.6 / (0.9 + 0.35 * w2) + 0.16 * ao * (0.75 + 0.25 * N.y));
   li += uAmb * ao * (0.7 + 0.3 * N.y);
-  vec3 H = normalize(l + E); float sp = pow(max(dot(N, H), 0.0), 8.0 + 150.0 * vD.x * vD.x) * vD.x * vD.x * 1.5 * at * nl;
+  float gz = vD.x * (shl > 0.5 ? 0.62 + 0.6 * n2.g : 1.0); vec3 H = normalize(l + E); float sp = pow(max(dot(N, H), 0.0), 8.0 + 150.0 * gz * gz) * gz * gz * 1.5 * at * nl * (1.0 - 0.85 * sh);
   vec3 sc = vLC * abs(vL.w) * sp; vec3 H2 = normalize(wn + E); sc += uDay * vW.w * pow(max(dot(N, H2), 0.0), 6.0 + 90.0 * vD.x) * vD.x * 0.7 / (0.9 + 0.2 * w2);
   if (uF.w > 0.0) { vec3 fd = vP - uF.xyz; float fl = length(fd); vec3 fn = fd / (fl + 1e-4); float cone = smoothstep(0.74, 0.985, dot(fn, uFD)); float k = uF.w * cone * (0.25 + 0.75 * max(dot(N, -fn), 0.0)) / (0.5 + 0.16 * fl * fl) * smoothstep(0.0, 1.7, fl); li += vec3(1.0, 0.97, 0.9) * k * 1.5; sc += vec3(1.0) * k * vD.x * vD.x * 0.25; }
   if (uP.w > 0.0) { vec3 q = uP.xyz - vP; float q2 = dot(q, q); li += vec3(0.86, 0.95, 1.0) * uP.w * (0.3 + 0.7 * max(dot(N, q / sqrt(q2 + 1e-4)), 0.0)) / (0.25 + 2.2 * q2); } // 打開的冰箱照出來的光
@@ -309,12 +379,13 @@ void main() {
   #include <tonemapping_fragment>
   #include <encodings_fragment>
 }`;
-const mats = {}; UN.uEye = { value: new THREE.Vector3() }; UN.uInv = { value: new THREE.Matrix4() };
+const mats = {}; UN.uEye = { value: new THREE.Vector3() }; UN.uInv = { value: new THREE.Matrix4() }; UN.uAge = { value: 0 }; UN.uInd = { value: 0 };
 /* 每種貼圖一個材質，共用同一組燈光參數；part：會動的門、抽屜（自己有位置，要先算回屋子座標） */
 LT.mat = function (k, part) {
-  if (k === 'shadow' || k === 'glass') return mats[k] || (mats[k] = k === 'shadow' ? new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, vertexShader: 'attribute vec3 color; varying vec2 vU; varying float vK; void main() { vU = uv; vK = color.r; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec2 vU; varying float vK; void main() { vec2 q = min(vU, 1.0 - vU); gl_FragColor = vec4(0.02, 0.015, 0.01, 0.5 * vK * smoothstep(0.0, 0.24, q.x) * smoothstep(0.0, 0.24, q.y)); }' }) : new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uDay: UN.uDay, uAmb: UN.uAmb }, vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform vec3 uDay; uniform vec3 uAmb; varying vec2 vU; void main() { float s = smoothstep(0.05, 0.0, abs(vU.x - vU.y * 0.5 - 0.22)) + 0.6 * smoothstep(0.02, 0.0, abs(vU.x - vU.y * 0.5 - 0.32)); gl_FragColor = vec4(vec3(0.62, 0.72, 0.76) * (uDay * 0.6 + uAmb), 0.1 + s * 0.1); }' }));
+  if (k === 'shadow' || k === 'glass') return mats[k] || (mats[k] = k === 'shadow' ? new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, vertexShader: 'attribute vec3 color; varying vec2 vU; varying float vK; void main() { vU = uv; vK = color.r; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec2 vU; varying float vK; void main() { vec2 q = min(vU, 1.0 - vU); gl_FragColor = vec4(0.02, 0.015, 0.01, 0.42 * vK * smoothstep(0.0, 0.24, q.x) * smoothstep(0.0, 0.24, q.y)); }' }) : new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uDay: UN.uDay, uAmb: UN.uAmb }, vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform vec3 uDay; uniform vec3 uAmb; varying vec2 vU; void main() { float s = smoothstep(0.05, 0.0, abs(vU.x - vU.y * 0.5 - 0.22)) + 0.6 * smoothstep(0.02, 0.0, abs(vU.x - vU.y * 0.5 - 0.32)); gl_FragColor = vec4(vec3(0.62, 0.72, 0.76) * (uDay * 0.6 + uAmb), 0.1 + s * 0.1); }' }));
   const id = k + (part ? '+' : ''), st = k === 'stain'; if (mats[id]) return mats[id]; // stain：有透明度的污漬
   const u = { map: { value: TX.get(k) } }; for (const q in UN) u[q] = UN[q];
-  const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: FS, defines: Object.assign(part ? { PART: 1 } : {}, st ? { STAIN: 1 } : {}), side: THREE.DoubleSide }); if (st) { m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2; } m.toneMapped = true; return (mats[id] = m);
+  const dc = !!ATLAS[k], bp = (LT.BUMP || {})[k] || 0; u.uMt = { value: new THREE.Vector4(bp, dc ? 0.25 : k === 'brick' || k === 'form' ? 0.7 : 1, k === 'plaster' || k === 'flat' ? 1 : 0, 0) };
+  const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: FS, extensions: { derivatives: true }, defines: Object.assign({ STEPS: LT.lite ? 4 : 8 }, part ? { PART: 1 } : {}, st ? { STAIN: 1 } : {}, k === 'grain' ? { GRAIN: 1 } : {}, !LT.lite && !dc && (bp || k === 'flat') ? { BUMP: 1 } : {}), side: THREE.DoubleSide }); if (st) { m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2; } m.toneMapped = true; return (mats[id] = m);
 };
 })();

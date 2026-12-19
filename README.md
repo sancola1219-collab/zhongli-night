@@ -87,7 +87,7 @@
 ## 檔案說明
 
 - `index.html`：遊戲主頁。
-- `js/`：遊戲程式。`city.js` 和 `cityb.js` 是真實地圖與城市產生器，`places.js` 是地標，`missions.js` 是任務，`nav.js` 是導航，`marks.js` 是任務人物的光環和地圖標示，`cast.js` 是任務人物的臉、衣服和配件，`hwmap.js` 是地圖上的國道和匝道入口，`life.js` 是日常生活，`talk.js` 是路人對話，`fpview.js` 是第一人稱，`chars.js` 是選角色與存檔，`guns.js` 是槍和開山刀的模型與握法，`arms.js` 是開槍、換彈匣、換武器、火箭與爆炸，`blackmkt.js` 是醫院旁的黑市，`tank.js` 是戰車與營區，`police.js` 是警察的裝備與武器，`loot.js`、`lootdoor.js`、`lootroom.js`、`lootfur.js`、`lootkit.js`、`lootdet.js`、`lootlife.js`、`lootppl.js` 是進屋搜刮（進出、門、格局、家具、打光、牆上地上的細節、生活痕跡、屋主），`undead.js`、`undeadmdl.js`、`undeadsnd.js` 是夜間殭屍與大型怪物的行為、模型動作和聲音，`pickup.js` 是掉在地上的鈔票、急救包和地上的光圈，`boat.js` 是快艇的駕駛、武器、上下船，`boatmdl.js` 是快艇的模型，`boatdock.js` 是碼頭（從水域資料自動算位置），`boatfx.js` 是水花、尾流、水柱。
+- `js/`：遊戲程式。`city.js` 和 `cityb.js` 是真實地圖與城市產生器，`places.js` 是地標，`missions.js` 是任務，`nav.js` 是導航，`marks.js` 是任務人物的光環和地圖標示，`cast.js` 是任務人物的臉、衣服和配件，`hwmap.js` 是地圖上的國道和匝道入口，`life.js` 是日常生活，`talk.js` 是路人對話，`fpview.js` 是第一人稱，`chars.js` 是選角色與存檔，`guns.js` 是槍和開山刀的模型與握法，`arms.js` 是開槍、換彈匣、換武器、火箭與爆炸，`blackmkt.js` 是醫院旁的黑市，`tank.js` 是戰車與營區，`police.js` 是警察的裝備與武器，`loot.js`、`lootdoor.js`、`lootroom.js`、`lootfur.js`、`lootkit.js`、`loottex.js`、`lootdet.js`、`lootlife.js`、`lootppl.js` 是進屋搜刮（進出、門、格局、家具、打光、貼圖與燈的光暈、牆上地上的細節、生活痕跡、屋主），`undead.js`、`undeadmdl.js`、`undeadsnd.js` 是夜間殭屍與大型怪物的行為、模型動作和聲音，`pickup.js` 是掉在地上的鈔票、急救包和地上的光圈，`boat.js` 是快艇的駕駛、武器、上下船，`boatmdl.js` 是快艇的模型，`boatdock.js` 是碼頭（從水域資料自動算位置），`boatfx.js` 是水花、尾流、水柱。
 - `assets/map/zhongli.js`：從 OpenStreetMap 轉出來的中壢區地圖資料。
 - `assets/people/`、`assets/anim.json`：人物模型與動作。
 - `assets/undead/`：殭屍與大型怪物的模型和貼圖，由 `tools/undead/` 的程式產生。

@@ -143,7 +143,8 @@ function trans(dt) {
 /* ================= 模型 ================= */
 function mesh(q) {
   grp = new THREE.Group(); grp.name = 'loot'; grp.position.set(q.o[0], q.base, q.o[1]); grp.rotation.y = q.d.f.ry; grp.updateMatrixWorld(true); q.fg = []; let nv = 0;
-  for (let f = 0; f < q.nf; f++) { const g = new THREE.Group(); grp.add(g); q.fg.push(g); const M = q.B.mb[f] || {}; for (const k in M) { const b = M[k]; if (!b.size) continue; const m = new THREE.Mesh(b.geo(), LT.mat(k)); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = k === 'shadow' || k === 'stain' ? 1 : k === 'glass' ? 3 : 0; g.add(m); nv += b.nv; } }
+  for (let f = 0; f < q.nf; f++) { const g = new THREE.Group(); grp.add(g); q.fg.push(g); const M = q.B.mb[f] || {}; for (const k in M) { const b = M[k]; if (!b.size) continue; const m = new THREE.Mesh(b.geo(), LT.mat(k)); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = k === 'shadow' || k === 'stain' ? 1 : k === 'glass' ? 3 : 0; g.add(m); nv += b.nv; } const hm = LT.haloMesh(q, f); if (hm) g.add(hm); }
+  LT.heights(q); UN.uAge.value = q.old ? 1 : 0; UN.uInd.value = q.kind === 'factory' || q.kind === 'site' || q.kind === 'shed' ? 1 : 0; for (let i = 0; i < LT.NR; i++) UN.uS.value[i].w = 0;
   for (const p of q.parts) { if (!p.m.size) continue; const m = p.o = new THREE.Mesh(p.m.geo(), LT.mat(p.k, true)); m.position.set(p.x, p.y, p.z); m.rotation.set(0, p.a, 0, 'YXZ'); q.fg[Math.min(p.f, q.nf - 1)].add(m); nv += p.m.nv; p.t = 0; p.want = 0; pose(p); }
   for (const L of q.loots) if (L.got) for (const p of L.parts) { p.t = p.want = L.keep ? 0 : 1; pose(p); }
   if (LT.messInit) LT.messInit(q); q.nv = nv; q.B = null; for (const p of q.parts) p.m = null; G.scene.add(grp); UN.uInv.value.copy(grp.matrixWorld).invert();
@@ -159,7 +160,7 @@ function parts(dt) {
 /* 每個房間的窗戶、燈有沒有開、從哪個門透光過來 */
 function lights(q) {
   const day = G.dayF === undefined ? 1 : G.dayF, hr = G.clock, night = hr >= 23 || hr < 6, eve = hr >= 17.5 && hr < 23, R = LT.rng(q.key + '/' + G.day + '/' + Math.floor(hr / 3));
-  for (const r of q.rooms) { r.win = null; let A = 0; for (const o of r.ops) { const w = o.q; if (w.kind !== 'win') continue; const ar = (w.a1 - w.a0) * (w.y1 - w.y0) * (w.real ? 1 : 0.6); A += ar; if (!r.win || ar > r.win.ar) { const c = (w.a0 + w.a1) / 2, S = o.side; r.win = { ar, u: w.ax === 'v' ? c : w.at, v: w.ax === 'v' ? w.at : c, y: r.f * ST + (w.y0 + w.y1) / 2, n: S === 'L' ? [1, 0, 0] : S === 'R' ? [-1, 0, 0] : S === 'F' ? [0, 0, -1] : [0, 0, 1] }; } } if (r.win) r.win.k = clamp(A * (q.kind === 'site' ? 0.95 : 0.42) / Math.sqrt(Math.max(1, (r.u1 - r.u0) * (r.v1 - r.v0) / 14)), 0.18, 1.35); }
+  for (const r of q.rooms) { r.win = null; let A = 0; for (const o of r.ops) { const w = o.q; if (w.kind !== 'win') continue; const ar = (w.a1 - w.a0) * (w.y1 - w.y0) * (w.real ? 1 : 0.6); A += ar; if (!r.win || ar > r.win.ar) { const c = (w.a0 + w.a1) / 2, S = o.side; r.win = { ar, u: w.ax === 'v' ? c : w.at, v: w.ax === 'v' ? w.at : c, y: r.f * ST + (w.y0 + w.y1) / 2, n: S === 'L' ? [1, 0, 0] : S === 'R' ? [-1, 0, 0] : S === 'F' ? [0, 0, -1] : [0, 0, 1] }; } } if (r.win) r.win.k = clamp(A * (q.kind === 'site' ? 1.5 : q.kind === 'school' ? 0.75 : 0.42) / Math.sqrt(Math.max(1, (r.u1 - r.u0) * (r.v1 - r.v0) / 14)), 0.18, q.kind === 'site' || q.kind === 'school' ? 1.9 : 1.35); }
   for (const r of q.rooms) { r.nb = []; for (const o of r.ops) if (o.q.kind === 'door' || o.q.kind === 'arch') for (const t of q.rooms) if (t !== r && t.f === r.f && t.ops.some(x => x.q === o.q)) r.nb.push({ r: t, q: o.q, k: o.q.kind === 'arch' ? 0.42 : 0.2 }); }
   const work = ['office', 'factory', 'school', 'clinic', 'shop', 'temple'].includes(q.kind), open = hr >= 8 && hr < 18;
   for (const r of q.rooms) { const dark = !r.win || day < 0.25; let on = false; if (work) on = open ? !r.win || R() < 0.5 : R() < 0.05; else if (q.kind === 'home') on = night ? (r.k === 'hall' || r.k === 'stair') && R() < 0.3 : eve ? (r.k === 'living' || r.k === 'stair' ? R() < 0.85 : R() < 0.4) : dark && R() < 0.35; else on = open && R() < 0.4; r.on = on; r.lv = on ? 1 : 0; }
@@ -177,7 +178,8 @@ function uniforms(dt, now) {
     if (r.lv > 0.02) { UN.uL.value[i].set(a.u, a.y, -a.v, r.lv * fl); c.set(a.c[0] * a.k, a.c[1] * a.k, a.c[2] * a.k); }
     else { let b = null; for (const n of r.nb) if (n.r.lv > 0.02 && (!b || n.k > b.k)) b = n; if (b) { const o = b.q, m = (o.a0 + o.a1) / 2; UN.uL.value[i].set(o.ax === 'v' ? m : o.at, r.f * ST + 1.5, -(o.ax === 'v' ? o.at : m), -b.k * b.r.lv); const l = b.r.lamp; c.set(l.c[0] * l.k, l.c[1] * l.k, l.c[2] * l.k); } else UN.uL.value[i].set(a.u, a.y, -a.v, 0); }
     let W1 = r.win, k = W1 ? W1.k : 0; if (!W1) for (const n of r.nb) if (n.r.win && n.k * n.r.win.k > k) { const o = n.q, m = (o.a0 + o.a1) / 2, uu = o.ax === 'v' ? m : o.at, vv = o.ax === 'v' ? o.at : m; k = n.k * n.r.win.k * 0.9; W1 = { u: uu, v: vv, y: r.f * ST + 1.3, n: o.ax === 'v' ? [0, 0, (r.v0 + r.v1) / 2 > vv ? -1 : 1] : [(r.u0 + r.u1) / 2 > uu ? 1 : -1, 0, 0] }; }
-    if (W1) { UN.uW.value[i].set(W1.u, W1.y, -W1.v, k); UN.uWN.value[i].set(W1.n[0], W1.n[1], W1.n[2]); } else UN.uW.value[i].set(0, 0, 0, 0); }
+    if (W1) { UN.uW.value[i].set(W1.u, W1.y, -W1.v, k); UN.uWN.value[i].set(W1.n[0], W1.n[1], W1.n[2]); } else UN.uW.value[i].set(0, 0, 0, 0);
+    const s = q.sl && q.sl[i]; if (s) { UN.uS.value[i].set(s.u, s.y, s.z, s.k * (s.fo ? r.lv : s.tv ? 0.8 + 0.2 * Math.sin(G.t * 7.3) * Math.sin(G.t * 2.9 + 1) : 1)); UN.uSC.value[i].set(s.c.r, s.c.g, s.c.b); } }
   const c = L2(p.x, p.z), f = floorOf(p.y), r = roomAt(c[0], c[1], f); q.pr = r; q.pu = c[0]; q.pv = c[1]; q.pf = f; const br = r ? bright(r) : 1, want = br < 0.2 && !LT.noTorch ? 1 : br > 0.3 ? 0 : torch > 0.5 ? 1 : 0; torch = now ? want : torch + clamp(want - torch, -dt * 5, dt * 5); q.br = br; LT.torch = torch;
 }
 /* 兩次畫：先街道、再室內 */
@@ -206,18 +208,19 @@ function draw(r0, R, s, cam) {
   const fr = IN, f = floorOf(cam.position.y - 1.2); fr.fg.forEach((g, i) => { g.visible = Math.abs(i - f) <= 1 || Math.abs(i - fr.pf) <= 1; });
   if (sun) sun.intensity = 0; light(lg, keep, hemi, sun, p); camUni(cam);
   s.background = null; s.children = hs.concat(lg, fxL); if (sun && sun.target) s.children.push(sun.target); cam.near = 0.06; cam.updateProjectionMatrix(); R.autoClear = false; R.shadowMap.needsUpdate = false; if (out) R.clearDepth();
-  try { r0.call(R, s, cam); } finally { s.children = all; s.background = bg; R.info.autoReset = ar; R.autoClear = ac; R.shadowMap.needsUpdate = out ? false : sn; lg.forEach((l, i) => { l.intensity = keep[i]; }); if (pl0) { const pl = pl0; pl.l.position.copy(pl.p); pl.l.color.copy(pl.c); pl0 = null; } cam.near = n0; cam.updateProjectionMatrix(); hs.forEach((o, i) => { o.visible = vis[i]; }); }
+  try { r0.call(R, s, cam); } finally { s.children = all; s.background = bg; R.info.autoReset = ar; R.autoClear = ac; R.shadowMap.needsUpdate = out ? false : sn; lg.forEach((l, i) => { l.intensity = keep[i]; }); if (hs0) { hs0[0].color.copy(hs0[1]); hs0[0].groundColor.copy(hs0[2]); hs0 = null; } if (pl0) { const pl = pl0; pl.l.position.copy(pl.p); pl.l.color.copy(pl.c); pl0 = null; } cam.near = n0; cam.updateProjectionMatrix(); hs.forEach((o, i) => { o.visible = vis[i]; }); }
 }
 let pl0 = null;
 /* 人物身上的光：用原本的環境光和跟著玩家的那盞燈，照房間的亮度調 */
+let hs0 = null;
 function light(lg, keep, hemi, sun, p) {
-  const r = IN.pr, day = G.dayF || 0, b = r ? clamp(IN.br, 0, 1.1) : 0.5, on = r ? Math.max(0, r.lv) : 0; if (hemi) hemi.intensity = 0.05 + 0.42 * b + torch * 0.2 + (1 - Math.min(1, on)) * (1 - torch) * (1 - day) * 0.3; /* 只靠隔壁房間的燈：背影不要全黑 */ const pl = lg.find(l => l.isPointLight && l.distance === 34); if (!pl) return;
+  const r = IN.pr, day = G.dayF || 0, b = r ? clamp(IN.br, 0, 1.1) : 0.5, on = r ? Math.max(0, r.lv) : 0; if (hemi) { hs0 = [hemi, hemi.color.clone(), hemi.groundColor.clone()]; const q = r && on > 0.1 ? r.lamp.c : null, m = Math.min(1, on); hemi.color.setRGB(1 + (q ? (q[0] - 1) * 0.5 * m : 0), 1 + (q ? (q[1] - 1) * 0.5 * m : 0), 1 + (q ? (q[2] - 1) * 0.5 * m : 0)).multiplyScalar(0.92); hemi.groundColor.setRGB(0.62, 0.59, 0.55); hemi.intensity = 0.06 + 0.66 * b + torch * 0.16 + (1 - Math.min(1, on)) * (1 - torch) * (1 - day) * 0.12; } /* 只靠隔壁房間的燈：背影不要全黑 */ const pl = lg.find(l => l.isPointLight && l.distance === 34); if (!pl) return;
   pl0 = { l: pl, p: pl.position.clone(), c: pl.color.clone() }; if (on > 0.1) { const a = r.lamp, w = LT.toW(IN, a.u, a.v); pl.position.set(w[0], IN.base + a.y - 0.25, w[1]); pl.color.setRGB(a.c[0], a.c[1], a.c[2]); pl.intensity = 0.95 * on; }
   else if (torch > 0.3) { const y = G.cam.yaw; pl.position.set(p.x - Math.sin(y) * 1.5 + Math.cos(y) * 0.9, p.y + 2.2, p.z - Math.cos(y) * 1.5 - Math.sin(y) * 0.9); pl.color.setRGB(1, 0.96, 0.88); pl.intensity = 0.42 * torch; } /* 手電筒的反光：從鏡頭這一側淡淡照回來，看得出衣服和背包 */
   else if (r && r.win && day > 0.1) { const w = LT.toW(IN, r.win.u + r.win.n[0] * 0.4, r.win.v - r.win.n[2] * 0.4); pl.position.set(w[0], IN.base + r.win.y + 0.2, w[1]); pl.color.setRGB(0.95, 0.98, 1); pl.intensity = 0.9 * r.win.k * day; } else pl.intensity = 0;
 }
 function camUni(cam) {
-  const p = P(), inv = UN.uInv.value; _cp.copy(cam.position).applyMatrix4(inv); UN.uEye.value.copy(_cp);
+  const p = P(), inv = UN.uInv.value; _cp.copy(cam.position).applyMatrix4(inv); UN.uEye.value.copy(_cp); { let i = 0; const CH = UN.uCh.value, ad = (x, y, z, k) => { if (i < 5) { _cp.set(x, y, z).applyMatrix4(inv); CH[i++].set(_cp.x, _cp.y, _cp.z, k); } }; ad(p.x, p.y, p.z, 1); for (const n of G.npcs) if (n.lootN && !n.removed && n.st !== 'sleep') ad(n.x, n.y, n.z, 1); while (i < 5) CH[i++].w = 0; } /* 腳下的影子 */
   if (torch > 0.02) { const fp = G.fpv && G.fpv.active(), y = G.cam.yaw, pt = fp ? G.cam.pitch : clamp(G.cam.pitch * 0.6 - 0.05, -0.6, 0.6), cp = Math.cos(pt); _cd.set(Math.sin(y) * cp, -Math.sin(pt), Math.cos(y) * cp); _v.set(p.x - Math.cos(y) * 0.2 + Math.sin(y) * 0.22, p.y + (fp ? 1.45 : 1.25) - (p.eyeDrop || 0) * 0.7, p.z + Math.sin(y) * 0.2 + Math.cos(y) * 0.22).applyMatrix4(inv); UN.uF.value.set(_v.x, _v.y, _v.z, torch * 1.5); _cd.transformDirection(inv); UN.uFD.value.copy(_cd); } else UN.uF.value.w = 0;
 }
 
@@ -349,7 +352,7 @@ LT.rum = () => act ? (act.low ? 2 : 1) : 0;
 let warmT = 0;
 G.onTick.push(dt => {
   trans(dt); D.update(dt); tickAct(dt); toast.tick(); const p = P();
-  if (!IN) { warmT -= dt; if (warmT <= 0 && G.started && !G.simming) { warmT = MOB() ? 0.5 : 0.25; if (D.act.length) TX.warm(); } return; }
+  if (!IN) { if (warmT <= 0 && G.started && !G.simming && D.act.length && !TX.warm(MOB() ? 1.5 : 2.5)) warmT = 1; return; } /* 畫完就不再問 */
   if (p.veh || p.roof) { LT.leave({ stay: true }); return; } // 不管被什麼系統搬走：馬上收掉室內，不會卡住
   const c = L2(p.x, p.z); if (!inUV(c[0], c[1], 2.5)) { LT.leave({ stay: true }); return; }
   if (p.y < IN.base - 2) p.y = IN.base; parts(dt); if (LT.messTick) LT.messTick(IN, dt); uniforms(dt); if (LT.ppl) LT.ppl.tick(dt);

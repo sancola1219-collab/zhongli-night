@@ -149,7 +149,7 @@ function detach(h) {
   if (h.helmet.parent === inst.head) { h.head.add(h.helmet); h.helmet.position.set(0, -0.55, 0); }
   if (h.umb && h.umb.parent === inst.root) { h.torso.add(h.umb); h.umb.position.set(-0.19, 0.317, 0.373); }
   h.g.remove(inst.root); h.torso.visible = true; h.legL.visible = true; h.legR.visible = true;
-  PP.active.delete(h); h.sk = null; PP.pool[inst.av.name].push(inst);
+  if (inst.lidK > 0) lids(inst, 0, 1); PP.active.delete(h); h.sk = null; PP.pool[inst.av.name].push(inst);
 }
 PP.release = detach;
 
@@ -200,6 +200,11 @@ function turnChar(inst, b, ax, ang) {
   if (!b || Math.abs(ang) < 1e-4) return;
   inst.root.getWorldQuaternion(QC); b.getWorldQuaternion(QD); QE.setFromAxisAngle(ax, ang);
   QD.premultiply(QCi.copy(QC).invert()).premultiply(QE).premultiply(QC); b.parent.getWorldQuaternion(QE); b.quaternion.copy(QE.invert().multiply(QD));
+}
+/* 眼皮：上眼皮往下拉、下眼皮往上一點點（眼皮骨頭在頭骨頭座標裡，x 是往上、y 是往前，公分） */
+function lids(inst, want, dt) {
+  if (!inst.lidB) { inst.lidB = []; for (const s of ['L', 'R']) for (const [n, x, y] of [['EyeBlinkTop', -1.3, 0.2], ['EyeBlinkBottom', 0.28, 0.06]]) { const b = inst.inner.getObjectByName('Bip01_' + s + n); if (b) inst.lidB.push([b, b.position.clone(), x, y]); } inst.lidK = 0; }
+  inst.lidK = want ? Math.min(1, inst.lidK + (dt || 0.016) * 8) : Math.max(0, inst.lidK - (dt || 0.016) * 5); for (const [b, p0, x, y] of inst.lidB) b.position.set(p0.x + x * inst.lidK, p0.y + y * inst.lidK, p0.z);
 }
 function sync(h, inst, dt) {
   const o = h.po || {}, p = h.pv, av = inst.av, hs = Math.floor(h.seed) % 3;
@@ -262,6 +267,7 @@ function sync(h, inst, dt) {
     const L = inst.handL || (inst.handL = inst.inner.getObjectByName('Bip01_L_Hand')), Rb = inst.bones.handR; if (h.incense.parent !== inst.root) inst.root.add(h.incense);
     if (L && Rb) { inst.inner.updateMatrixWorld(true); const a = Rb.getWorldPosition(new THREE.Vector3()), c = L.getWorldPosition(new THREE.Vector3()); a.add(c).multiplyScalar(0.5); inst.root.worldToLocal(a); h.incense.position.copy(a).add(V1.set(0, 0.04, 0.06)); h.incense.rotation.set(0.25, 0, 0); h.incense.visible = true; animSmoke(h.incense); }
   } else if (h.incense) h.incense.visible = false;
+  if (o.sleep || inst.lidK > 0) lids(inst, o.sleep && !(o.bedUp > 0.12) ? 1 : 0, dt); // 睡著：眼皮闔起來
   // 槍、刀、球棒：放進右手掌、手指包住（fpview.js），瞄準時手轉到槍口朝前；處理不了的才用舊的掛前臂方式
   const tp = G.fpv && G.fpv.tpHold ? G.fpv.tpHold(h, inst, o.aim ? inst.wU : 0) : false;
   if (tp && h.held && h.held.parent === inst.hand) h.foreR.add(h.held); // 舊的拼裝武器放回拼裝人物身上（已經隱藏）
