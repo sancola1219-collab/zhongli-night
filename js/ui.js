@@ -328,12 +328,13 @@ const UI = {
     };
     for (const s of W.shops) if (!s.room && v.s >= this.shopAt(s)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 攤販、廁所、水龍頭太多，放大才畫
     for (const [q, i] of icons) { b.fillStyle = i[1]; b.beginPath(); b.arc(q[0], q[1], 9, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1.2; b.stroke(); b.fillStyle = '#000'; b.font = 'bold 12px ' + W.FONT; b.fillText(i[0], q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
-    for (const f of G.mapMarks) f(b, toPx, { mini: false, S, sc: v.s, pulse, mark: BB });
+    for (const f of G.mapMarks) f(b, toPx, { mini: false, S, sc: v.s, pulse, mark: BB, occ: mo.occ });
     for (const q of MS.blips()) if (!MK || !(q.npc || (q.pulse && MK.covers(q.x, q.z)))) BB(q.x, q.z, q.color, q.r * pulse, q.ch || null);
     const pp = toPx(p.x, p.z); mo.occ.push([pp[0] - 12, pp[1] - 12, 24, 24]);
     if (G.touch && G.touch.on) { const r0 = this.el.bigc.getBoundingClientRect(), k = S / (r0.width || S); for (const e of document.querySelectorAll('.bm-btns button')) { const r = e.getBoundingClientRect(); if (r.width) mo.occ.push([(r.left - r0.left) * k, (r.top - r0.top) * k, r.width * k, r.height * k]); } } // 手機右邊那排按鈕：字不要跑到底下
     if (MK) MK.big(b, toPx, mo); // 可接任務的人（加名字）、任務要找的人、敵人
     if (HM) HM.labels(b, toPx, mo); // 匝道入口、交流道名稱、國道編號
+    for (const f of G.mapLabels || []) f(b, toPx, mo); // 最後排的名字（快艇碼頭）：避開上面所有的字、按鈕
     if (G.waypoint) BB(G.waypoint.x, G.waypoint.z, '#7dd3ff', 9 * pulse * Math.sqrt(fs), '★');
     this.arrow(b, pp[0], pp[1], p.veh ? p.veh.yaw : p.yaw, 12);
     b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(6, S - 22, 330, 18); b.fillStyle = '#ddd'; b.font = '11px ' + W.FONT; b.textAlign = 'left'; b.fillText(W.credit || '地圖資料 © OpenStreetMap contributors', 10, S - 12); b.textAlign = 'center';

@@ -227,13 +227,17 @@ B.grip = function (S2) { const p = P(), v = p.veh, inst = p.h && p.h.sk; if (!v 
 const EYE = { x: HX, y: 1.0, z: -0.02 }; B.EYE = EYE;
 
 /* ================= 鏡頭（main.js 的 updateCamera 會呼叫） ================= */
+/* 第三人稱的準心在畫面中間偏上（船頭上方），瞄準線從那裡出去：鏡頭不用動，不調準心也是打前面二十幾公尺的水，不會打在船頭前面 */
+const RY = 0.2; B.aimRY = () => (B.fp ? 0 : RY);
+B.aimDir = out => { const c = G.camera; c.updateMatrixWorld(); return out.set(0, B.aimRY(), 0.5).unproject(c).sub(c.position).normalize(); };
+function crossUp(on) { const e = UI.el && UI.el.cross; if (!e || !e.style) return; const px = on ? Math.round(RY * innerHeight / 2) : 0; if (e._up !== px) { e._up = px; e.style.marginTop = px ? (-4 - px) + 'px' : ''; } }
 B.cam = function (camera, dt) {
-  const p = P(), v = p.veh; if (!v || !v.bt) { if (B.camOn) { B.camOn = false; camera.up.set(0, 1, 0); if (camera.near < 0.4) { camera.near = 0.4; camera.updateProjectionMatrix(); } } return false; } const T = v.bt, cam = G.cam; B.camOn = true; const dy = U.angDiff(T.cy === undefined ? v.yaw : T.cy, v.yaw); T.cy = v.yaw;
+  const p = P(), v = p.veh; if (!v || !v.bt) { crossUp(false); if (B.camOn) { B.camOn = false; camera.up.set(0, 1, 0); if (camera.near < 0.4) { camera.near = 0.4; camera.updateProjectionMatrix(); } } return false; } const T = v.bt, cam = G.cam; B.camOn = true; const dy = U.angDiff(T.cy === undefined ? v.yaw : T.cy, v.yaw); T.cy = v.yaw;
   if (Input.mdx || Input.mdy) cam.idle = 0; else cam.idle += dt; const follow = cam.idle > 1.1 && Math.abs(v.speed) > 2 && !Input.mb[0];
   if (B.fp) { // 駕駛座視角：跟著船轉、跟著船傾斜
     cam.yaw += dy; cam.pitch = cl(cam.pitch, -1.1, 1.1); if (follow) { cam.yaw = U.angLerp(cam.yaw, v.yaw, 2 * dt); cam.pitch = lp(cam.pitch, 0.1, Math.min(1, 1.6 * dt)); }
     v.g.updateMatrixWorld(true); _c.set(EYE.x, EYE.y, EYE.z).applyMatrix4(v.g.matrixWorld); const sh = G.shake > 0 ? (Math.random() - 0.5) * G.shake * 0.12 : 0, cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch); camera.position.set(_c.x + sh, _c.y + sh, _c.z); const rl = (T.roll + T.rk) * 0.75 * Math.cos(U.angDiff(v.yaw, cam.yaw)); camera.up.set(-Math.cos(cam.yaw) * -rl, 1, Math.sin(cam.yaw) * -rl).normalize(); camera.lookAt(_c.x + sh + Math.sin(cam.yaw) * cp, _c.y + sh - sp, _c.z + Math.cos(cam.yaw) * cp); camera.up.set(0, 1, 0);
-    if (Math.abs(camera.fov - 72) > 0.05 || camera.near > 0.1) { camera.fov = 72; camera.near = 0.08; camera.updateProjectionMatrix(); } cam.cur = 0.3; cam.dist = 3; return true;
+    if (Math.abs(camera.fov - 72) > 0.05 || camera.near > 0.1) { camera.fov = 72; camera.near = 0.08; camera.updateProjectionMatrix(); } cam.cur = 0.3; cam.dist = 3; crossUp(false); return true;
   }
   const fv = 62 + 7 * (T.pl || 0); if (camera.near < 0.4) { camera.near = 0.4; camera.updateProjectionMatrix(); } if (Math.abs(camera.fov - fv) > 0.05) { camera.fov = lp(camera.fov, fv, Math.min(1, dt * 3)); camera.updateProjectionMatrix(); }
   if (follow) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1.5 ? v.yaw + Math.PI : v.yaw, 2.2 * dt); cam.pitch = lp(cam.pitch, 0.24, Math.min(1, 1.8 * dt)); }
@@ -243,7 +247,7 @@ B.cam = function (camera, dt) {
   }
   T.lo = lp(T.lo || 0, best.under || W.inCorr(v.x, v.z, 0.5) ? 1 : 0, Math.min(1, dt * 6)); let d = best.d, cx = v.x + best.dx * d, cz = v.z + best.dz * d, cy = Math.max(ty + best.sp * d, v.y + 0.45); if (T.lo > 0.01) { cy = lp(cy, Math.min(cy, Math.max(v.y + 0.75, -1.25)), T.lo); while (d > 2.4 && cy < 0.2 && !W.wetAt(cx, cz)) { d -= 0.4; cx = v.x + best.dx * d; cz = v.z + best.dz * d; } } if (!W.wetAt(cx, cz) || W.inCorr(cx, cz, 0.2)) { if (T.lo < 0.5) cy = Math.max(cy, 0.6); }
   T.cyS = T.cyS === undefined || dt === 0 || Math.abs(T.cyS - cy) > 6 ? cy : lp(T.cyS, cy, Math.min(1, dt * 9)); cam.cur = d; let sh = 0; if (G.shake > 0) sh = (Math.random() - 0.5) * G.shake * 0.5; camera.position.set(cx + sh, T.cyS + sh, cz + sh);
-  const lb = Math.atan2(T.cyS - ty, Math.hypot(cx - v.x, cz - v.z)), ls = cam.pitch >= lb ? lb : lp(cam.pitch, lb, sm(0.02, 0.22, cam.pitch)); /* 準心往上抬（岸上的人、天上的直升機）：鏡頭留在原位，視線跟著抬，船退到畫面下緣 */ T.lkS = T.lkS === undefined || dt === 0 ? ls : lp(T.lkS, ls, Math.min(1, dt * 18)); const lc = Math.cos(T.lkS); camera.lookAt(cx + sh - best.dx0 * lc, T.cyS + sh - Math.sin(T.lkS), cz + sh - best.dz0 * lc); return true;
+  const lb = Math.atan2(T.cyS - ty, Math.hypot(cx - v.x, cz - v.z)), ls = cam.pitch >= lb ? lb : lp(cam.pitch, lb, sm(0.02, 0.22, cam.pitch)); /* 準心往上抬（岸上的人、天上的直升機）：鏡頭留在原位，視線跟著抬，船退到畫面下緣 */ T.lkS = T.lkS === undefined || dt === 0 ? ls : lp(T.lkS, ls, Math.min(1, dt * 18)); const lc = Math.cos(T.lkS); camera.lookAt(cx + sh - best.dx0 * lc, T.cyS + sh - Math.sin(T.lkS), cz + sh - best.dz0 * lc); crossUp(true); return true;
 };
 
 /* ================= 射線：打到人、車、船、水面、岸 ================= */
@@ -271,7 +275,7 @@ function tickCasings(dt) { if (!CAS || (!CAS.L.length && !CAS.m.count)) return; 
 const YMAX = 2.4, minEl = y => lp(-0.16, 0.15, sm(1.35, 2.1, Math.abs(y))); // 往後面打時槍口抬高，不會打到自己的擋風玻璃
 /* 準心指到哪裡；砲塔往那裡轉 */
 function aim(v, dt) {
-  const T = v.bt, cam = G.camera; cam.getWorldDirection(_d); const t0 = B.fp ? 1.6 : (G.cam.cur || 8) * 0.95, h = ray(cam.position.x + _d.x * t0, cam.position.y + _d.y * t0, cam.position.z + _d.z * t0, _d.x, _d.y, _d.z, 260, v); T.at = T.at || vv(); T.at.copy(cam.position).addScaledVector(_d, t0 + h.t); T.ah = h; v.g.updateMatrixWorld(true); _m.copy(T.at).applyMatrix4(_M.copy(v.g.matrixWorld).invert()); const ex = _m.x - TUR.x, ey = _m.y - TUR.y - TUR.py, ez = _m.z - TUR.z, y0 = Math.atan2(ex, ez); T.arc = Math.abs(y0) < YMAX; const ty = cl(y0, -YMAX, YMAX), te = cl(Math.atan2(ey, Math.hypot(ex, ez)), minEl(T.gy), 1.15), mx = 5.5 * dt; T.gy += cl(ty - T.gy, -mx, mx); T.ge += cl(te - T.ge, -mx * 0.8, mx * 0.8); T.onT = Math.abs(ty - T.gy) < 0.05 && Math.abs(te - T.ge) < 0.05 && Math.abs(te - Math.atan2(ey, Math.hypot(ex, ez))) < 0.02;
+  const T = v.bt, cam = G.camera; B.aimDir(_d); const t0 = B.fp ? 1.6 : (G.cam.cur || 8) * 0.95, h = ray(cam.position.x + _d.x * t0, cam.position.y + _d.y * t0, cam.position.z + _d.z * t0, _d.x, _d.y, _d.z, 260, v); T.at = T.at || vv(); T.at.copy(cam.position).addScaledVector(_d, t0 + h.t); T.ah = h; v.g.updateMatrixWorld(true); _m.copy(T.at).applyMatrix4(_M.copy(v.g.matrixWorld).invert()); const ex = _m.x - TUR.x, ey = _m.y - TUR.y - TUR.py, ez = _m.z - TUR.z, y0 = Math.atan2(ex, ez); T.arc = Math.abs(y0) < YMAX; const ty = cl(y0, -YMAX, YMAX), te = cl(Math.atan2(ey, Math.hypot(ex, ez)), minEl(T.gy), 1.15), mx = 5.5 * dt; T.gy += cl(ty - T.gy, -mx, mx); T.ge += cl(te - T.ge, -mx * 0.8, mx * 0.8); T.onT = Math.abs(ty - T.gy) < 0.05 && Math.abs(te - T.ge) < 0.05 && Math.abs(te - Math.atan2(ey, Math.hypot(ex, ez))) < 0.02;
 }
 function fireMG(v) {
   const T = v.bt; T.cd = 0.072; T.brl = -T.brl; T.rec = 1; v.g.updateMatrixWorld(true); T.tur.rotation.y = T.gy; T.gun.rotation.x = -T.ge; T.gun.updateWorldMatrix(true, false); const mw = T.gun.matrixWorld, mp = vv().set(T.brl * TUR.dx, 0, TUR.mz).applyMatrix4(mw), dir = vv(); if (T.onT && T.at) dir.copy(T.at).sub(mp).normalize(); else dir.set(0, 0, 1).transformDirection(mw);
@@ -289,7 +293,7 @@ function crime(v) { G.crime(P().wanted === 0 ? 1 : 0.1, v.x, v.z, { loud: true, 
 /* ================= 導彈 ================= */
 const tgtPos = (t, o) => o.set(t.x, (t.y || 0) + (t.spec ? (t.spec.heli ? 1.5 : t.bt ? 0.4 : 0.8) : 1.05), t.z), tgtOK = t => t && !t.removed && !t.dead && t.hp > 0;
 function seek(v, dt) { // 鎖定準心附近看得到的車、船、警察、殭屍、正在打你的人
-  const T = v.bt, cam = G.camera; cam.getWorldDirection(_d); T.sk = (T.sk || 0) - dt; let L = B.lock; const ang = t => { tgtPos(t, _c).sub(cam.position); return Math.acos(cl(_c.dot(_d) / (_c.length() || 1), -1, 1)); }, seen = t => { tgtPos(t, _c); _m.set(v.x, v.y + 1.2, v.z); _c.sub(_m); const d = _c.length(); if (d > 260 || d < 8) return false; _c.divideScalar(d); const y0 = Math.max(_m.y, 0.4); return W.rayHit(_m.x, y0, _m.z, _c.x, _c.y, _c.z, d, true) > d - 3; };
+  const T = v.bt, cam = G.camera; B.aimDir(_d); T.sk = (T.sk || 0) - dt; let L = B.lock; const ang = t => { tgtPos(t, _c).sub(cam.position); return Math.acos(cl(_c.dot(_d) / (_c.length() || 1), -1, 1)); }, seen = t => { tgtPos(t, _c); _m.set(v.x, v.y + 1.2, v.z); _c.sub(_m); const d = _c.length(); if (d > 260 || d < 8) return false; _c.divideScalar(d); const y0 = Math.max(_m.y, 0.4); return W.rayHit(_m.x, y0, _m.z, _c.x, _c.y, _c.z, d, true) > d - 3; };
   if (L && (!tgtOK(L.t) || ang(L.t) > 0.32)) L = B.lock = null;
   if (T.sk <= 0) {
     T.sk = 0.12; if (L && !seen(L.t)) { L.lost = (L.lost || 0) + 1; if (L.lost > 5) L = B.lock = null; } else if (L) L.lost = 0; const C = [];
@@ -310,10 +314,15 @@ function fireMissile(v) {
   const T = v.bt, r = T.mis.find(q => q.t <= 0); if (!r || T.mcd > 0) { Sfx.click(); if (!r && !(T.msgT > G.t)) { T.msgT = G.t + 1; UI.sub('導彈裝填中……', 1); } return false; }
   r.t = 4; r.m.visible = false; T.mcd = 0.4; v.g.updateMatrixWorld(true); const el = LAUNCH.el, q = r.q, m = vv().set(q[0], q[1] + Math.sin(el) * 0.75, q[2] + Math.cos(el) * 0.75).applyMatrix4(v.g.matrixWorld), d = vv().set(0, Math.sin(el + 0.1), Math.cos(el + 0.1)).transformDirection(v.g.matrixWorld), L = B.lock && B.lock.k >= 1 && tgtOK(B.lock.t) ? B.lock.t : null;
   const g = new THREE.Group(), o = new THREE.Mesh(BM.missileFlyGeo(mob() ? 0 : 1), G.mat.pbr); g.add(o); const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, color: 0xffc070 })); fl.position.z = 0.85; fl.scale.setScalar(0.9); g.add(fl); G.scene.add(g);
-  const s0 = 15, pj = { x: m.x, y: m.y, z: m.z, dx: d.x, dy: d.y, dz: d.z, sp: s0 + Math.max(0, T.u || 0), vx0: T.vx, vz0: T.vz, t: 0, v, home: L, pt: L ? null : (T.at ? T.at.clone() : vv().set(m.x + d.x * 200, 0, m.z + d.z * 200)), g, fl, tr: 0, life: 12 }; B.msl.push(pj); B.lastMissile = pj; B.stats.mis++; posMsl(pj);
+  const s0 = 15, pj = { x: m.x, y: m.y, z: m.z, dx: d.x, dy: d.y, dz: d.z, sp: s0 + Math.max(0, T.u || 0), vx0: T.vx, vz0: T.vz, t: 0, v, home: L, pt: L ? null : misPt(v, T, m, d), g, fl, tr: 0, life: 12 }; B.msl.push(pj); B.lastMissile = pj; B.stats.mis++; posMsl(pj);
   if (G.vfx) { const bk = vv().set(q[0], q[1] - Math.sin(el) * 0.75, q[2] - Math.cos(el) * 0.75).applyMatrix4(v.g.matrixWorld); for (let i = 0; i < (mob() ? 10 : 18); i++) BF.white({ x: bk.x, y: bk.y, z: bk.z, vx: -d.x * U.rand(4, 11) + T.vx * 0.5 + U.rand(-1.2, 1.2), vy: U.rand(-0.6, 1.4), vz: -d.z * U.rand(4, 11) + T.vz * 0.5 + U.rand(-1.2, 1.2), drag: 2.6, life: U.rand(0.9, 1.9), s0: 0.35, s1: U.rand(1.6, 2.8), a0: 0.7, a1: 0, c0: 0xeeeae4, c1: 0xf4f2ee, vr: U.rand(-1, 1) }, 3); for (let i = 0; i < 4; i++) G.vfx.puff('fire', { x: bk.x, y: bk.y, z: bk.z, vx: -d.x * U.rand(5, 10), vy: 0.3, vz: -d.z * U.rand(5, 10), drag: 5, life: 0.2, s0: 0.5, s1: 1.5, a0: 1, a1: 0, c0: 0xffffff, c1: 0xff7020 }); }
   const bw = local(v, q[0], -4.6); for (let i = 0; i < 22; i++) BF.drop(bw[0], T.wy + 0.05, bw[1], U.rand(-2, 2) - d.x * 3, U.rand(0.8, 3.2), U.rand(-2, 2) - d.z * 3, U.rand(0.015, 0.035), T.wy); // 尾焰把船尾後面的水吹起來
   T.pitchV = (T.pitchV || 0) - 0.12; Sfx.shot('rpg', 1); Sfx.tone(900, 0.25, 0.12, 'sawtooth', 300); G.shake = Math.max(G.shake, 0.22); crime(v); return true;
+}
+/* 沒鎖定、準心指著船邊的水：導彈先平飛到安全距離才往下打（船開得快就再遠一點），不會炸到自己 */
+function misPt(v, T, m, d) {
+  if (!T.at) return vv().set(m.x + d.x * 200, 0, m.z + d.z * 200); const q = T.at.clone(), dx = q.x - v.x, dz = q.z - v.z, dh = Math.hypot(dx, dz), fl = Math.hypot(d.x, d.z) || 1, ux = dh > 1 ? dx / dh : d.x / fl, uz = dh > 1 ? dz / dh : d.z / fl, need = 28 + Math.max(0, T.vx * ux + T.vz * uz) * 1.3;
+  if (dh >= need || !(T.ah && T.ah.kind === 'water') && q.y > T.wy + 0.6) return q; return q.set(v.x + ux * need, T.wy, v.z + uz * need);
 }
 const posMsl = q => { q.g.position.set(q.x, q.y, q.z); q.g.lookAt(q.x - q.dx, q.y - q.dy, q.z - q.dz); }; // 彈體的 -z 是前面
 function tickMsl(dt) {
@@ -479,7 +488,9 @@ B.icon = icon; B.drawn = []; let allT = 0;
 G.mapMarks.push((c, toPx, o) => {
   const p = P(); if (o.mini) { const r = U.clamp(p.veh && p.veh.bt ? 900 : 420, 0, 2000); let n = 0; const L = DK.list.filter(d => U.dist(d.x, d.z, p.x, p.z) < r).sort((a, b) => U.dist(a.x, a.z, p.x, p.z) - U.dist(b.x, b.z, p.x, p.z)); for (const d of L) { const q = toPx(d.x + d.nx * d.Lg, d.z + d.nz * d.Lg), m = Math.hypot(q[0] - o.S / 2, q[1] - o.S / 2), R = o.S / 2 - 12; if (m > R) { if (n++ > 0) continue; icon(c, o.S / 2 + (q[0] - o.S / 2) * R / m, o.S / 2 + (q[1] - o.S / 2) * R / m, 6.5); } else icon(c, q[0], q[1], 7.5); } for (const v of G.vehicles) if (v.bt && v.mine && !v.dead && v !== p.veh) { const q = toPx(v.x, v.z); o.mark && o.mark(v.x, v.z, '#8fe3ff', 5, '', false); void q; } return; }
   const k = UI.bigFs ? UI.bigFs() : 1, occ = o.occ || (B.occ = []); if (!o.occ) occ.length = 0; B.drawn.length = 0; const r = (o.sc < 0.12 ? 6.5 : 9) * k; for (const d of DK.list) { const q = toPx(d.x, d.z); if (q[0] < -10 || q[1] < -10 || q[0] > o.S + 10 || q[1] > o.S + 10) continue; icon(c, q[0], q[1], r); occ.push([q[0] - r, q[1] - r, r * 2, r * 2]); B.drawn.push({ d, X: q[0], Y: q[1], r }); }
-  if (o.sc >= 0.16) for (const q of B.drawn) q.lab = UI.mapLabel(c, { S: o.S, occ }, q.X, q.Y, q.r + 3, q.d.name, { size: 12.5 * k, color: '#e2f5ff', bg: 'rgba(9,52,82,.92)', border: '#58c0f0' });
+});
+(G.mapLabels = G.mapLabels || []).push((c, toPx, o) => { /* 碼頭名字最後排：避開地標、任務的人、國道標示、手機的地圖按鈕 */
+  const k = UI.bigFs ? UI.bigFs() : 1; for (const q of B.drawn) q.lab = o.sc >= 0.16 ? UI.mapLabel(c, o, q.X, q.Y, q.r + 3, q.d.name, { size: 12.5 * k, color: '#e2f5ff', bg: 'rgba(9,52,82,.92)', border: '#58c0f0' }) : null;
 });
 B.hit = function (X, Y, fs) { let b = null, bd = 1e9; for (const q of B.drawn) { const d = Math.hypot(q.X - X, q.Y - Y); if ((d < q.r + 9 * (fs || 1) || (q.lab && UI.mapHit([q.lab], X - 2, Y - 2, 4, 4))) && d < bd) { bd = d; b = q.d; } } return b; };
 B.taxi = function () { const p = P(), L = DK.list.slice().sort((a, b) => U.dist(a.x, a.z, p.x, p.z) - U.dist(b.x, b.z, p.x, p.z)).slice(0, 3); return L.map(d => ['快艇碼頭：' + d.name, d.cb.x, d.cb.z]); };
