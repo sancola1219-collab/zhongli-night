@@ -1,7 +1,7 @@
 'use strict';
 /* 第 34 段：每一間房子都能進去搜刮（loot.js、lootdoor.js、lootroom.js、lootppl.js） */
 G.tests.push({ n: 34, name: '進屋搜刮', run({ ok, fresh, clearAround, SG, p, E, W, T }) {
-  const LT = G.loot, D = G.doors, r0 = LT.noPpl, o0 = LT.ppOdds, inf = G.infAmmo, clk = G.clock; LT.noPpl = true; const R = D.rng('st34'), L = W.blds; LT.leave();
+  const LT = G.loot, D = G.doors, r0 = LT.noPpl, o0 = LT.ppOdds, inf = G.infAmmo, clk = G.clock; LT.noPpl = true; const R = D.rng('st34'), L = W.bldsNear ? W.bldsNear(SG.x, SG.z, 700) : W.blds; LT.leave(); /* 地圖分區載入後 W.blds 只有附近的 */
   const prep = d => { T.tp(d.sx, d.sz, d.yaw + Math.PI); D.flush(d.x, d.z, 40); };
   // 從附近往外找，才不會為了一間少見的房子載入幾百個街區
   const TY = { home: [2, 3, 0, 1], office: [11, 10, 4], factory: [5, 14], shed: [5, 1, 0], school: [8], clinic: [9], temple: [7], site: [12], shop: [2, 4] }, near0 = L.filter(b => !D.skip(b)).map(b => [Math.hypot(b.cx - SG.x, b.cz - SG.z), b]).sort((a, b) => a[0] - b[0]).map(q => q[1]), cand = {};
