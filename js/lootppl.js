@@ -150,7 +150,8 @@ function body(n, up) { if (!n.rag) { E.pose(n.h, { dead: true }); n.rag = true; 
 /* 躺在床上：頭在枕頭那邊；k＝1 正要坐起來 */
 function inBed(n, k, dt) {
   const b = n.bed, ry = IN.d.f.ry, w0 = LT.toW(IN, b.u, b.v), w1 = LT.toW(IN, b.eu, b.ev), dx = w1[0] - w0[0], dz = w1[1] - w0[1], l = Math.hypot(dx, dz) || 1, yw = Math.atan2(dx, dz), y = IN.base + b.y; n.yaw = yw; n.sitA = U.lerp(n.sitA || 0, k ? 1 : 0, Math.min(1, dt * 3)); const a = 1.47 * (1 - n.sitA * 0.72), hp = 0.14, H = 0.9 + hp * Math.sin(a), fx = w0[0] + dx / l * H, fz = w0[1] + dz / l * H; /* 以屁股為支點：屁股離枕頭 0.9 公尺，頭剛好在枕頭上 */ n.x = w0[0] + dx / l * 0.9; n.z = w0[1] + dz / l * 0.9; n.y = IN.base + b.f * ST; void ry;
-  E.pose(n.h, k ? { sitf: 1, lieK: 1 - n.sitA, habit: false } : { sitf: 1, lieK: 1, sleep: true, habit: false }); const g = n.h.g; g.rotation.order = 'YXZ'; g.rotation.set(-a, yw, 0); g.position.set(fx, y - 0.03 + hp - hp * Math.cos(a), fz); g.visible = !!(k || n.h.sk || G.t - IN.t0 > 4); /* 真人模型組好才顯示，棉被先鼓著 */
+  const g = n.h.g; if (!k && n.sitA < 0.02) { /* 睡著：用平躺的姿勢（頭側一邊、手放肚子上），腳在床尾，人陷進床墊一點，棉被蓋得住 */ const L = n.h.look && n.h.look.female ? 1.56 : 1.66; E.pose(n.h, { lie: true, sleep: true, habit: false }); g.rotation.order = 'YXZ'; g.rotation.set(-1.52, yw, 0); g.position.set(w0[0] + dx / l * L, y + 0.07, w0[1] + dz / l * L); g.visible = !!(n.h.sk || G.t - IN.t0 > 4); return; }
+  E.pose(n.h, k ? { sitf: 1, lieK: 1 - n.sitA, habit: false } : { sitf: 1, lieK: 1, sleep: true, habit: false }); g.rotation.order = 'YXZ'; g.rotation.set(-a, yw, 0); g.position.set(fx, y - 0.03 + hp - hp * Math.cos(a), fz); g.visible = !!(k || n.h.sk || G.t - IN.t0 > 4); /* 真人模型組好才顯示，棉被先鼓著 */
 }
 function unquilt(n) { if (n.qm) { if (n.qm.parent) n.qm.parent.remove(n.qm); n.qm.geometry.dispose(); n.qm = null; } n.h.g.rotation.order = 'XYZ'; }
 /* 走近屋主按 E：嚇他閉嘴；倒地的人可以搜身 */
