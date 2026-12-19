@@ -22,7 +22,7 @@ const alive = n => n && n.hp > 0 && !n.removed, dark = () => !!UD.force || UD.is
 /* ---------- 地面高度（每半公尺記一次，布娃娃、腳每格都要問很多次） ---------- */
 const gyM = new Map();
 if (W.onRegion && W.onRegion.push) W.onRegion.push(() => gyM.clear());
-const surf = (x, z) => { const k = Math.round(x * 2) * 100003 + Math.round(z * 2); let v = gyM.get(k); if (v === undefined) { const g = W.groundY(x, z); v = g < 0.05 ? (W.onRoad(x, z) ? 0.088 : 0.072) : g; if (gyM.size > 6000) gyM.clear(); gyM.set(k, v); } return v; };
+const surf = (x, z) => { const dk = G.docks && G.docks.at(x, z); if (dk) return dk.y; /* 碼頭的棧橋、浮台：照實際高度 */ const k = Math.round(x * 2) * 100003 + Math.round(z * 2); let v = gyM.get(k); if (v === undefined) { const g = W.groundY(x, z); v = g < 0.05 && g > -0.05 ? (W.onRoad(x, z) ? 0.088 : 0.072) : g; /* 親水階梯比路面低：照實際高度 */ if (gyM.size > 6000) gyM.clear(); gyM.set(k, v); } return v < -0.05 ? W.groundY(x, z) : v; /* 階梯上不用快取 */ };
 
 /* ---------- 四位真人 NPC 附近：不生怪、走不進去、不會挨打 ---------- */
 const RNK = () => G.realnpc, isReal = n => !!(n && n.h && typeof n.h.avFix === 'string' && n.h.avFix.slice(0, 3) === 'RN:') || !!(n && RNK() && RNK().npc && Object.keys(RNK().npc).some(k => RNK().npc[k] === n));
