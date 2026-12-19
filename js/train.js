@@ -14,17 +14,20 @@ const hyp = Math.hypot;
 function buildPaths() {
   const main = M.rails.filter(r => r.k === 0 && !r.tu && W.name(r.n) === '縱貫線');
   const A = r => [r.p[0], r.p[1]], B = r => [r.p[r.p.length - 2], r.p[r.p.length - 1]], close = (a, b) => hyp(a[0] - b[0], a[1] - b[1]) < 1.5;
+  // OSM 有幾座小橋的軌道方向畫反了：接到一半找不到下一段時，短的（120 公尺內）可以倒過來接，不然路線會斷在橋頭
+  const short = q => hyp(q.p[0] - q.p[q.p.length - 2], q.p[1] - q.p[q.p.length - 1]) < 120, rev = r => { const p = []; for (let k = r.p.length - 2; k >= 0; k -= 2) p.push(r.p[k], r.p[k + 1]); return Object.assign({}, r, { p, of: r }); };
   const out = [];
   for (const r of main) {
-    if (main.some(q => q !== r && close(B(q), A(r)))) continue; // 不是起點
+    if (main.some(q => q !== r && (close(B(q), A(r)) || (short(q) && close(A(q), A(r)))))) continue; // 不是起點
     const ch = [r]; let c = r;
-    for (;;) { const nx = main.find(q => !ch.includes(q) && close(A(q), B(c))); if (!nx) break; ch.push(nx); c = nx; }
+    for (;;) { const used = q => ch.some(o => (o.of || o) === q); let nx = main.find(q => !used(q) && close(A(q), B(c))); if (!nx) { nx = main.find(q => !used(q) && short(q) && close(B(q), B(c))); if (nx) nx = rev(nx); } if (!nx) break; ch.push(nx); c = nx; }
     const p = []; for (const q of ch) for (let k = 0; k < q.p.length; k += 2) { if (p.length && hyp(q.p[k] - p[p.length - 2], q.p[k + 1] - p[p.length - 1]) < 0.3) continue; p.push(q.p[k], q.p[k + 1]); }
     let L = 0; for (let k = 2; k < p.length; k += 2) L += hyp(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
     if (L > 2000) out.push(mkPath(p));
   }
-  // 往東（x 越走越大）的放第 0 條
-  out.sort((a, b) => (b.x[b.n - 1] - b.x[0]) - (a.x[a.n - 1] - a.x[0]));
+  // 只用經過中壢車站的那兩條（往東、往西各一條最長的），往東（x 越走越大）的放第 0 條
+  const thru = out.filter(P => proj(P, 0, 0).dist < 80), dir = P => P.x[P.n - 1] - P.x[0], lng = a => a.sort((p, q) => q.L - p.L)[0], E1 = lng(thru.filter(P => dir(P) > 0)), W1 = lng(thru.filter(P => dir(P) <= 0));
+  if (E1 && W1) { out.length = 0; out.push(E1, W1); } else { out.sort((a, b) => dir(b) - dir(a)); out.length = Math.min(2, out.length); }
   out.forEach((P, i) => { P.id = i; P.name = i === 0 ? '往東' : '往西'; });
   return out;
 }
@@ -63,6 +66,7 @@ TR.init0 = function () {
   const nl = poi(/^內壢火車站$/) || poi(/內壢火車站/) || poi(/內壢/);
   const defs = [{ id: 'zhongli', name: '中壢', en: 'Zhongli', x: 0, z: 0 }];
   if (nl) defs.push({ id: 'neili', name: '內壢', en: 'Neili', x: nl.x, z: nl.z });
+  { let ty = null; for (let k = M.first.pois; k < M.pois.length; k++) { const q = M.pois[k]; if (q.c === 'station' && /^(臺鐵|台鐵)?桃園(火車站|車站)?$/.test(W.name(q.n)) && P.some(p => proj(p, q.x, q.z).dist < 120) && (!ty || (q.area || 0) > (ty.area || 0))) ty = q; } if (ty) defs.push({ id: 'taoyuan', name: '桃園', en: 'Taoyuan', x: ty.x, z: ty.z }); }
   for (const d of defs) {
     const st = Object.assign({ tracks: [] }, d);
     for (const p of P) { const q = proj(p, d.x, d.z); st.tracks.push({ P: p, s: q.s }); }
@@ -571,7 +575,7 @@ TR.initGfx = function () {
   { const b = new Batch(); for (const s of [-1, 1]) for (const lx of [0.77, 0.97]) b.disc(s * lx, 1.56, zAt(s * 0.95, 1.55) + 0.064, 0.066, 14, { axis: 'z', color: 0xffffff }); GF.headGeo = b.geo(); }
   { const b = new Batch(); for (const s of [-1, 1]) b.box(s * 1.17, 1.56, zAt(s * 1.17, 1.56) + 0.047, 0.14, 0.09, 0.005, { color: 0xffffff }); GF.tailGeo = b.geo(); }
   GF.glow = new THREE.SpriteMaterial({ map: glowTex(), color: 0xfff4dc, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, opacity: 0 });
-  const N = 2, WC = new THREE.Color(1, 1, 1), mk = (geo, n) => { const m = new THREE.InstancedMesh(geo, G.mat.pbr, n); for (let i = 0; i < n; i++) m.setColorAt(i, WC); m.count = 0; m.frustumCulled = false; m.castShadow = false; scene.add(m); return m; };
+  const N = TR.trains.length, WC = new THREE.Color(1, 1, 1), mk = (geo, n) => { const m = new THREE.InstancedMesh(geo, G.mat.pbr, n); for (let i = 0; i < n; i++) m.setColorAt(i, WC); m.count = 0; m.frustumCulled = false; m.castShadow = false; scene.add(m); return m; };
   GF.bogie = mk(bogieGeo(), N * NCAR * 2); GF.wheel = mk(wheelsetGeo(), N * NCAR * 4); GF.door = mk(doorGeo(), N * NCAR * 6 * 2); GF.gang = mk(gangGeo(), N * (NCAR - 1));
   GF.redLit = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false }); GF.redGlow = new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xff3018, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }); GF.arrowLit = new THREE.MeshBasicMaterial({ color: 0xffe8a0, toneMapped: false }); GF.signMat = signMat(); GF.boomGeo = new Map(); GF.postGate = postProto(true); GF.postFoot = postProto(false); GF.cat = catProto();
   { const WC2 = new THREE.Color(1, 1, 1), im = (geo, mat, n, sh) => { const m = new THREE.InstancedMesh(geo, mat, n); for (let i = 0; i < n; i++) m.setColorAt(i, WC2); m.count = 0; m.frustumCulled = false; m.castShadow = !!sh; scene.add(m); return m; };
@@ -829,9 +833,13 @@ TR.laneStop = function (v, ai, rem, tgt) {
 /* ================= 月台：高月台（1.15 m）、黃色警示帶、乘車位置標記、雨棚、站名牌、長椅、出口樓梯間、售票機 ================= */
 const PH = 1.15, PL = 56, EDGE = 1.62;
 function stationName(st) { return st.name; }
+/* 這張票可以坐到的站：同方向、還沒過站就坐到票上那一站，不然就是下一站 */
+function rideTo(st, P) { const i = P.stops.findIndex(q => q.st === st), k = P_().ticket; if (i < 0) return null; const n = P.stops.findIndex((q, j) => j > i && k && k.pid === P.id && q.st === k.to); return (P.stops[n > 0 ? n : i + 1] || {}).st || null; }
 function nextName(st, P) { const i = P.stops.findIndex(q => q.st === st), n = P.stops[i + 1]; return n ? n.st.name : null; }
+/* 地圖外的下一站：往東是鶯歌（地圖還沒包含桃園車站時是桃園），往西是埔心 */
+const beyond = pid => pid !== 0 ? '埔心' : TR.stations.some(s => s.id === 'taoyuan') ? '鶯歌' : '桃園';
 function nameMat(st) {
-  const P0 = TR.paths[0], P1 = TR.paths[1], east = nextName(st, P0) || (st.id === 'neili' ? '桃園' : '內壢'), west = nextName(st, P1) || (st.id === 'zhongli' ? '埔心' : '中壢');
+  const P0 = TR.paths[0], P1 = TR.paths[1], east = nextName(st, P0) || beyond(0), west = nextName(st, P1) || beyond(1);
   const t = G.texLib.canvasTex(512, 160, (x, w, h) => {
     x.fillStyle = '#0d4f4b'; x.fillRect(0, 0, w, h); x.fillStyle = '#f2f2ee'; x.fillRect(0, h - 44, w, 44);
     x.fillStyle = '#ffffff'; G.texLib.fitText(x, st.name, w / 2, 44, w - 120, 62); x.font = '600 20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillText(st.en, w / 2, 104);
@@ -967,8 +975,8 @@ function etaTo(st, pid) {
 }
 TR.eta = etaTo;
 const fmt = sec => sec < 60 ? Math.max(5, Math.round(sec / 5) * 5) + ' 秒' : Math.floor(sec / 60) + ' 分 ' + (Math.round(sec % 60 / 10) * 10) + ' 秒';
-function destOf(st) { // 在地圖範圍內，從這站搭得到的下一站（中壢 → 內壢、內壢 → 中壢）
-  const out = []; for (const P of TR.paths) { const i = P.stops.findIndex(q => q.st === st), n = P.stops[i + 1]; if (i >= 0 && n) out.push({ pid: P.id, st: n.st }); } return out;
+function destOf(st) { // 在地圖範圍內，從這站搭得到的每一站（中壢 → 內壢、桃園）
+  const out = []; for (const P of TR.paths) { const i = P.stops.findIndex(q => q.st === st), L = i >= 0 ? P.stops.slice(i + 1) : []; for (const n of L) out.push({ pid: P.id, st: n.st }); } return out;
 }
 function goPlatform(st, pid) { // 進站：走到往 pid 方向的月台、站在乘車位置上
   const tk = st.tracks.find(q => q.P.id === pid), pl = tk.pl, s = tk.stop - PITCH / 2 - PITCH + DOORS[1], q = PO(tk.P, s, tk.plat.sgn * (EDGE + 1.6)), a = at(tk.P, s);
@@ -987,15 +995,15 @@ function frontMenu(st) {
 TR.interact = function () {
   if (!TR.ready || TR.riding) return null;
   const p = P_();
-  for (const st of TR.stations) if (st.front && U.dist(st.front.x, st.front.z, p.x, p.z) < 3.2 && p.y < 0.6) return { label: '買車票進站（' + st.name + '車站）', act: () => frontMenu(st) };
+  for (const st of TR.stations) if (st.front && U.dist(st.front.x, st.front.z, p.x, p.z) < 3.2 && p.y < 0.6) return { label: '買車票（' + st.name + '站）', act: () => frontMenu(st) };
   const pl = p.y > PH - 0.3 ? platAt(p.x, p.z) : null; if (!pl) return null;
   if (U.dist(pl.exit[0], pl.exit[1], p.x, p.z) < 3) return { label: '出站（到' + pl.st.name + '車站前）', act: () => { UI.fadeA = 1; UI.fade(0, 0.9); const f = pl.st.front; G.placeAt(f.x, f.z, P_().yaw); P_().ticket = null; UI.sub('出站了：' + pl.st.name + '車站前。', 2.5); } };
   // 車門開著：上車
   for (const tk of pl.tks) {
     const t = TR.trains.find(o => o.mode === 'dwell' && o.st === tk.P.stops.find(q => q.tk === tk) && o.door > 0.5);
     if (!t) continue;
-    const d = nearestDoor(t, p.x, p.z), nx = nextName(pl.st, tk.P), ok = !!nx; if (!d || d.dist > (ok ? 4.5 : 2.5)) continue;
-    return { label: ok ? '上車（往' + nx + '）' + (p.ticket && p.ticket.pid === tk.P.id ? '' : '　補票 $' + FARE) : '這班車開往地圖外（' + (tk.P.id === 0 ? '桃園' : '埔心') + '方向）', act: () => board(t, tk, d) };
+    const d = nearestDoor(t, p.x, p.z), nx = (rideTo(pl.st, tk.P) || {}).name, ok = !!nx; if (!d || d.dist > (ok ? 4.5 : 2.5)) continue;
+    return { label: ok ? '上車（往' + nx + '）' + (p.ticket && p.ticket.pid === tk.P.id ? '' : '　補票 $' + FARE) : '這班車開往地圖外（' + beyond(tk.P.id) + '方向）', act: () => board(t, tk, d) };
   }
   if (p.ticket && p.ticket.from === pl.st && pl.tks.some(tk => tk.P.id === p.ticket.pid)) {
     const e = etaTo(pl.st, p.ticket.pid); return { label: '坐著等車（往' + p.ticket.to.name + '，約 ' + fmt(e.sec) + ' 後進站）', act: () => waitTrain(pl, p.ticket.pid) };
@@ -1011,11 +1019,11 @@ function nearestDoor(t, x, z) {
   return best;
 }
 function board(t, tk, d) {
-  const p = P_(), nx = nextName(tk.st || tk.pl.st, tk.P);
-  if (!nx) { UI.sub('這班車開往中壢區外面，請搭往' + (tk.P.id === 0 ? '中壢' : '內壢') + '的車。', 3); return; }
+  const p = P_(), dest = rideTo(tk.st || tk.pl.st, tk.P), nx = dest && dest.name;
+  if (!nx) { const bk = tk.P.stops[tk.P.stops.length - 2]; UI.sub('這班車開往地圖外面，請搭往' + (bk ? bk.st.name : '中壢') + '的車。', 3); return; }
   if (p.wanted > 0) { UI.sub('列車長：被通緝的人不能上車！', 2.5); return; }
   if (!(p.ticket && p.ticket.pid === tk.P.id)) { if (p.money < FARE) { UI.sub('錢不夠補票（$' + FARE + '）。', 2.5); return; } p.money -= FARE; Sfx.cash(); }
-  const dest = TR.stations.find(s => s.name === nx), R = Math.random;
+  const R = Math.random;
   // 找一個空位：門旁邊的長椅
   const c = d.car, ls = c.rev ? -1 : 1, seatZ = (d.dc >= 0 ? d.dc - 1.2 - R() * 2 : d.dc + 1.2 + R() * 2) * 1, side = (R() < 0.5 ? -1 : 1);
   TR.riding = { t, car: c, lz: U.clamp(seatZ, -9.2, c.cab ? 7.0 : 9.2), lx: side * 1.17, side, dest, pid: tk.P.id, t0: G.t };
@@ -1033,7 +1041,7 @@ TR.rideTick = function (dt) {
   if (t.mode === 'dwell' && t.st && t.st.st === R.dest && t.door > 0.6) { alight(); return false; }
   const busy = G.busy;
   if (!busy && Input.hit('Space') && !R.ff) { R.ff = true; const stp = TR.paths[t.pid].stops.find(q => q.st === R.dest), est = stp ? Math.max(20, (stp.s - t.s) / 15) : 120;
-    G.life.skip({ hours: 0, kind: 'train', title: R.dest.name + '站到了', apply: () => { const sec = TR.simUntil(() => t.mode === 'dwell' && t.st && t.st.st === R.dest && t.t < DWELL - 3, 900); G.life.advance(sec / 3600 + 0.01); t.door = 1; poseTrains(); alight(); W.ensure(p.x, p.z); }, msg: '列車到站，下車請小心月台間隙。' }); }
+    G.life.skip({ hours: 0, kind: 'train', title: R.dest.name + '站到了', apply: () => { const sec = TR.simUntil(() => t.mode === 'dwell' && t.st && t.st.st === R.dest && t.t < DWELL - 3, 1800); G.life.advance(sec / 3600 + 0.01); t.door = 1; poseTrains(); alight(); W.ensure(p.x, p.z); }, msg: '列車到站，下車請小心月台間隙。' }); }
   UI.prompt(busy ? '' : '搭乘區間車往' + R.dest.name + '　[空白鍵] 快轉到站');
   return true;
 };
@@ -1145,7 +1153,7 @@ function sounds(dt) {
 function announce() {
   const p = G.player, pl = p.y > PH - 0.3 ? platAt(p.x, p.z) : null; if (!pl) return;
   for (const tk of pl.tks) { const e = etaTo(pl.st, tk.P.id); if (!e || !isFinite(e.sec)) continue; const key = pl.st.id + tk.P.id;
-    if (e.sec < 30 && e.sec > 3 && !(TR.ann && TR.ann[key] > G.t)) { (TR.ann = TR.ann || {})[key] = G.t + 60; const nx = nextName(pl.st, tk.P); UI.sub('（廣播）往' + (nx || (tk.P.id === 0 ? '桃園' : '埔心')) + '方向的區間車即將進站，請站在黃色警戒線後方候車。', 4); } }
+    if (e.sec < 30 && e.sec > 3 && !(TR.ann && TR.ann[key] > G.t)) { (TR.ann = TR.ann || {})[key] = G.t + 60; const nx = nextName(pl.st, tk.P); UI.sub('（廣播）往' + (nx || beyond(tk.P.id)) + '方向的區間車即將進站，請站在黃色警戒線後方候車。', 4); } }
 }
 
 /* ================= 架空電車線（電桿、懸臂、吊線、接觸線）：分段在玩家附近才建 ================= */
@@ -1219,11 +1227,19 @@ TR.update = function (dt) {
 { const MS0 = G.missions; if (MS0 && MS0.blips) { const b0 = MS0.blips; MS0.blips = function () { const a = b0.apply(this, arguments); if (TR.ready) for (const t of TR.trains) if (t.mode !== 'off' && t.cars[1]) a.push({ x: t.cars[1].x, z: t.cars[1].z, color: '#33d6c8', r: 3.4, ch: '車' }); return a; }; } }
 TR._dbg = { buildXingGear, dropXingGear, buildCatChunk, stamp }; // 測試、量效能用
 TR.pct = (a, q) => { if (!a || !a.length) return 0; const b = a.slice().sort((u, v) => u - v); return b[Math.min(b.length - 1, Math.floor(b.length * q))]; };
+/* 路線變長（到桃園）之後，列車數跟著加，等車的時間才不會變久：大約每 7.3 公里一列，補在最空的地方 */
+function moreTrains() {
+  const [E, W1] = TR.paths, loop = E.L + W1.L, pos = t => t.pid === 0 ? t.s : E.L + t.s;
+  for (let n = Math.round(loop / 7300); TR.trains.length < n;) {
+    const a = TR.trains.map(pos).sort((p, q) => p - q); let gap = 0, g0 = 0; a.forEach((p, i) => { const d = (i + 1 < a.length ? a[i + 1] : a[0] + loop) - p; if (d > gap) { gap = d; g0 = p; } });
+    let s = (g0 + gap / 2) % loop; const pid = s < E.L ? 0 : 1, P = TR.paths[pid]; if (pid) s -= E.L; mkTrain(pid, U.clamp(s, P.s0 + 200, P.s1 - 200));
+  }
+}
 TR.start = function () {
   if (TR.ready) return true; if (!G.scene || !G.texLib) return false;
   if (!TR.paths.length && !TR.init0()) return false;
   const E0 = TR.paths[0].stops, W0 = TR.paths[1].stops;
-  if (!TR.trains.length) { mkTrain(0, E0[0] ? E0[0].s - 700 : 1500); mkTrain(1, W0[1] ? W0[1].s - 2400 : 2000); }
+  if (!TR.trains.length) { mkTrain(0, E0[0] ? E0[0].s - 700 : 1500); const wz = W0.find(q => q.st.id === 'zhongli') || W0[1]; mkTrain(1, wz ? wz.s - 2400 : 2000); moreTrains(); }
   TR.initGfx(); TR.ready = true; return true;
 };
 TR.init0();

@@ -52,11 +52,11 @@ function addFaucet(x, z, yaw, where) {
 }
 function init() {
   A.ready = true;
-  const M = window.ZHONGLI_MAP, w = W(), nm = l => (l.n >= 0 && w.name ? w.name(l.n) : '');
+  const M = window.ZHONGLI_MAP, RG = window.MAPRG, w = W(), nm = l => (l.n >= 0 && w.name ? w.name(l.n) : '');
   // 公園：夠大的放一間公廁，前面一支水龍頭
   let nT = 0, nF = 0;
-  for (const l of M.land) {
-    if (l.t !== 11) continue; const p = l.p, ar = area(p); if (ar < 1500) continue;
+  const park = l => {
+    const p = l.p, ar = area(p); if (ar < 1500) return;
     const edges = []; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) { const ex = p[i] - p[j], ez = p[i + 1] - p[j + 1], len = Math.hypot(ex, ez); if (len >= 8) edges.push([p[j], p[j + 1], ex / len, ez / len, len]); }
     edges.sort((a, b) => hash(Math.round(a[0]), Math.round(a[1])) - hash(Math.round(b[0]), Math.round(b[1])));
     let done = null;
@@ -76,13 +76,29 @@ function init() {
       const mx = e[0] + e[2] * e[4] / 2, mz = e[1] + e[3] * e[4] / 2; let nx = -e[3], nz = e[2]; if (!pip(p, mx + nx * 1.5, mz + nz * 1.5)) { nx = -nx; nz = -nz; }
       const x = mx + nx * 4, z = mz + nz * 4; if (pip(p, x, z) && clear(x, z, 0.8) && addFaucet(x, z, Math.atan2(-nx, -nz), '公園')) { nF++; break; }
     }
-  }
+  };
   // 路邊：每三個公車站牌旁邊一支（離公車亭 5 公尺以上，不要擠在長椅旁邊）
-  w.busStops.forEach((b, i) => { if (i % 3) return; const q = roadside(b.x, b.z, i, 5, 6.5); if (q && addFaucet(q[0], q[1], q[2], '路邊')) nF++; });
+  const stop = i => { const b = w.busStops[i], q = roadside(b.x, b.z, i, 5, 6.5); if (q && addFaucet(q[0], q[1], q[2], '路邊')) nF++; };
   // 廟口
-  let k = 0; for (const q of w.pois) { if (q.c !== 'temple' || (k++ % 2)) continue; const r = roadside(q.x, q.z, k + 9999, 4, 8); if (r && addFaucet(r[0], r[1], r[2], '廟口')) nF++; }
+  const temple = (i, k) => { const q = w.pois[i], r = roadside(q.x, q.z, k + 9999, 4, 8); if (r && addFaucet(r[0], r[1], r[2], '廟口')) nF++; };
+  /* 位置事先算好放在地圖骨幹裡（tools/packmap.js 呼叫 A.bake），開場不用把整張地圖的建築都拆開來查。
+     已經蓋好的區塊（起點附近）照舊當場找：那裡有路樹、電線桿、騎樓，要避開 */
+  const B = M.amen, T = w.TILE, built = (x, z) => w.tiles && w.tiles.has(w.key(Math.floor(x / T), Math.floor(z / T)));
+  if (!B) {
+    const bk = A.baked = [], rec = (t, ref, k, fn) => { const n0 = A.list.length; fn(); bk.push([t, ref, k].concat(...A.list.slice(n0).map(o => [o.kind === 'toilet' ? 1 : 2, Math.round(o.x * 100) / 100, Math.round(o.z * 100) / 100, Math.round(o.yaw * 1e4) / 1e4]))); };
+    for (const l of M.land) if (l.t === 11 && area(l.p) >= 1500) rec(0, l.id, l.n, () => park(l));
+    for (let i = 0; i < w.busStops.length; i += 3) rec(1, i, 0, () => stop(i));
+    let k = 0; w.pois.forEach((q, i) => { if (q.c !== 'temple' || (k++ % 2)) return; const k1 = k; rec(2, i, k1, () => temple(i, k1)); });
+  } else for (const r of B) {
+    const t = r[0], l = t === 0 ? RG.land(r[1]) : null, q = t === 1 ? w.busStops[r[1]] : t === 2 ? w.pois[r[1]] : null;
+    if (q && built(q.x, q.z)) { if (t === 1) stop(r[1]); else temple(r[1], r[2]); continue; }
+    if (l) { const bb = l.bb; let on = false; for (let x = Math.floor(bb[0] / T) * T; x <= bb[2] && !on; x += T) for (let z = Math.floor(bb[1] / T) * T; z <= bb[3] && !on; z += T) on = built(x + 1, z + 1); if (on) { park(l); continue; } }
+    for (let i = 3; i < r.length; i += 4) { if (r[i] === 1) { addToilet(r[i + 1], r[i + 2], r[i + 3], (t === 0 && r[2] >= 0 ? w.name(r[2]) + ' ' : '') + '公廁'); nT++; } else if (addFaucet(r[i + 1], r[i + 2], r[i + 3], ['公園', '路邊', '廟口'][t])) nF++; }
+  }
   A.stats = { toilets: nT, faucets: nF };
 }
+
+A.bake = () => { init(); return A.baked; }; // tools/packmap.js 用：算出整張地圖的位置
 
 /* ---------- 模型 ---------- */
 let toiletGeo = null, faucetGeo = null, signMat = null;

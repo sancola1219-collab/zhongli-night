@@ -310,9 +310,9 @@ function tickCrushed(dt) {
 
 /* ---------- 營區：戰車停放區的位置（陸軍專科學校裡，靠近營區道路的空地） ---------- */
 function findSpot() {
-  const MP = window.ZHONGLI_MAP, L = MP && MP.land && MP.land.find(l => l.t === 3 && l.n >= 0 && /陸軍/.test(W.name(l.n)));
+  const MP = window.ZHONGLI_MAP, L = MP && MP.landB.find(l => l.t === 3 && l.n >= 0 && /陸軍/.test(W.name(l.n)));
   let c = L ? W.geo.centroid(L.p) : null; if (!c) { const a = W.anchors.ncu || { x: 1500, z: 800 }; c = [a.x + 200, a.z]; }
-  const nb = W.blds.filter(b => b.bb[2] > c[0] - 450 && b.bb[0] < c[0] + 450 && b.bb[3] > c[1] - 450 && b.bb[1] < c[1] + 450); // 只看附近的房子
+  const nb = W.bldsNear(c[0], c[1], 450); // 只看附近的房子
   const ok = (x, z, poly) => { if (poly && !W.geo.pip(poly, x, z)) return false; for (let dx = -8; dx <= 8; dx += 4) for (let dz = -8; dz <= 8; dz += 4) if (W.onRoad(x + dx, z + dz)) return false; for (const b of nb) { if (x < b.bb[0] - 12 || x > b.bb[2] + 12 || z < b.bb[1] - 12 || z > b.bb[3] + 12) continue; return false; } return true; };
   for (let r = 0; r < 400; r += 4) for (let a = 0; a < Math.PI * 2; a += 4 / Math.max(4, r)) {
     const x = c[0] + Math.cos(a) * r, z = c[1] + Math.sin(a) * r; if (!ok(x, z, L && L.p)) continue;

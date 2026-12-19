@@ -2,7 +2,7 @@
 // 用法：node osm_fetch.js <輸出檔> <查詢檔>
 const fs = require('fs'), https = require('https');
 const out = process.argv[2], query = fs.readFileSync(process.argv[3], 'utf8');
-const HOSTS = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const HOSTS = (process.env.OSM_HOSTS || 'https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://overpass.private.coffee/api/interpreter').split(','), TRY = +process.env.OSM_TRY || 4; // 其他站壞掉的時候可以只留一個（環境變數 OSM_HOSTS）
 function post(url) {
   return new Promise((ok, no) => {
     const body = 'data=' + encodeURIComponent(query), u = new URL(url);
@@ -13,14 +13,14 @@ function post(url) {
   });
 }
 (async () => {
-  let wait = 5;
-  for (let round = 0; round < 6; round++) for (const h of HOSTS) {
+  let wait = +process.env.OSM_WAIT || 20; // 公開的查詢站：失敗就多等一會，不要連續一直問
+  for (let round = 0; round < TRY; round++) for (const h of HOSTS) {
     try {
       const t0 = Date.now(); const b = await post(h);
-      if (b.slice(0, 1).toString() !== '{') throw new Error('not json: ' + b.slice(0, 80));
+      if (b.slice(0, 1).toString() !== '{') throw new Error('not json: ' + b.toString().replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 400));
       const js = JSON.parse(b); if (!js.elements || js.elements.length < 5) throw new Error('empty result'); fs.writeFileSync(out, b);
       console.log('OK', h, (b.length / 1048576).toFixed(2) + ' MB', ((Date.now() - t0) / 1000).toFixed(0) + ' s'); return;
-    } catch (e) { console.log('fail', h, String(e.message).slice(0, 100)); await new Promise(r => setTimeout(r, wait * 1000)); wait = Math.min(60, wait * 1.5); }
+    } catch (e) { console.log('fail', h, String(e.message).replace(/\s+/g, ' ').slice(0, 400)); await new Promise(r => setTimeout(r, wait * 1000)); wait = Math.min(180, wait * 1.5); }
   }
   console.log('GAVE UP'); process.exit(1);
 })();

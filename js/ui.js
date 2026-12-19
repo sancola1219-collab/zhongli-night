@@ -255,7 +255,7 @@ const UI = {
     const l = HM && this.bv.s >= 0.12 && HM.onLine(w.x, w.z); if (l) { HM.go(l); UI.sub('國道要從匝道口開上去：先導航到最近的入口【' + l.ic + ' ' + l.dir + '】', 5); return G.waypoint; }
     return (G.waypoint = { x: w.x, z: w.z, name: G.world.areaName(w.x, w.z) });
   },
-  /* 大地圖：整個中壢區。滾輪縮放、拖曳移動、左鍵點一下設導航點、右鍵清除 */
+  /* 大地圖：中壢、桃園、八德、龍潭、平鎮。滾輪縮放、拖曳移動、左鍵點一下設導航點、右鍵清除 */
   toggleMap(force) {
     this.mapOpen = force === undefined ? !this.mapOpen : force;
     this.el.bigmap.style.display = this.mapOpen ? 'block' : 'none';
@@ -264,12 +264,12 @@ const UI = {
       this.bv = { cx: p.x, cz: p.z, s: 0.3 };
       if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
       if (!this._bigInit) this.initBig();
-    } else if (G.lock && G.started && !G.paused) G.lock();
+    } else { G.world.dropMapCache(); if (G.lock && G.started && !G.paused) G.lock(); }
   },
   initBig() {
     this._bigInit = true; const cv = this.el.bigc, V = () => this.bv;
     const toW = (ev) => { const r = cv.getBoundingClientRect(), k = cv.width / r.width, X = (ev.clientX - r.left) * k, Y = (ev.clientY - r.top) * k, v = V(); return { x: v.cx + (X - cv.width / 2) / v.s, z: v.cz + (Y - cv.height / 2) / v.s }; };
-    const zoomAt = (cxp, cyp, f) => { const v = V(), a = toW({ clientX: cxp, clientY: cyp }); v.s = U.clamp(v.s * f, 0.05, 3); const b = toW({ clientX: cxp, clientY: cyp }); v.cx += a.x - b.x; v.cz += a.z - b.z; };
+    const zoomAt = (cxp, cyp, f) => { const v = V(), a = toW({ clientX: cxp, clientY: cyp }); v.s = U.clamp(v.s * f, Math.min(0.05, cv.width * 0.96 / Math.max(G.world.bounds[2] - G.world.bounds[0], G.world.bounds[3] - G.world.bounds[1])), 3); const b = toW({ clientX: cxp, clientY: cyp }); v.cx += a.x - b.x; v.cz += a.z - b.z; };
     cv.addEventListener('wheel', ev => { ev.preventDefault(); zoomAt(ev.clientX, ev.clientY, ev.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
     const pts = new Map(); let drag = null, pinch = 0;
     cv.addEventListener('pointerdown', ev => { ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (er) { /* ignore */ } pts.set(ev.pointerId, [ev.clientX, ev.clientY]); if (pts.size === 1) drag = { x: ev.clientX, y: ev.clientY, moved: 0, btn: ev.button }; else { drag = null; const q = [...pts.values()]; pinch = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); } });
@@ -292,12 +292,11 @@ const UI = {
   },
   drawBig() {
     const W = G.world, p = G.player, MS = G.missions, b = this.bm, cv = this.el.bigc, S = cv.width, v = this.bv, pulse = 1 + Math.sin(performance.now() / 180) * 0.25;
-    const bb = W.bounds; v.cx = U.clamp(v.cx, bb[0], bb[2]); v.cz = U.clamp(v.cz, bb[1], bb[3]);
+    const bb = W.bounds, mg = Math.max(0, S / 2 / v.s - 600), mx = Math.min(mg, (bb[2] - bb[0]) / 2), mz = Math.min(mg, (bb[3] - bb[1]) / 2); v.cx = U.clamp(v.cx, bb[0] + mx, bb[2] - mx); v.cz = U.clamp(v.cz, bb[1] + mz, bb[3] - mz); // 縮到最小時整張地圖在正中間
     const toPx = (x, z) => [S / 2 + (x - v.cx) * v.s, S / 2 + (z - v.cz) * v.s];
     b.fillStyle = '#1d2024'; b.fillRect(0, 0, S, S);
     if (v.s < 0.55) { // 遠看：整區縮圖
-      const big = W.bigMap(), ks = W.bigS, x0 = (v.cx - S / 2 / v.s - bb[0]) * ks, z0 = (v.cz - S / 2 / v.s - bb[1]) * ks, w = S / v.s * ks;
-      b.imageSmoothingEnabled = true; b.drawImage(big, x0, z0, w, w, 0, 0, S, S);
+      W.drawFar(b, v.cx, v.cz, v.s, S);
     } else { // 近看：每 256 公尺一塊的細圖
       b.save(); b.translate(S / 2, S / 2); b.scale(v.s, v.s); b.translate(-v.cx, -v.cz);
       const T = W.TILE, r = S / 2 / v.s;
@@ -309,13 +308,14 @@ const UI = {
     if (G.nav && G.nav.route) G.nav.drawRoute(b, toPx, 4 * Math.sqrt(fs));
     b.font = 'bold 13px ' + W.FONT; b.textAlign = 'center'; b.textBaseline = 'middle';
     // 地名：地標
+    mo.occ.push(...W.placeBoxes(toPx, v.s)); // 大大的區名
     // 重要的（車站、醫院、分局、加油站）有圖示、名字寫在圖示下面，先排；其他地標跟別人擠在一起時就先不寫，放大才出現
     const gv = MS.active ? [] : MS.givers.map(g => toPx(g.x, g.z)).map(q => [q[0] - 13, q[1] - 13, 26, 26]), ov = R => mo.occ.concat(gv).some(o => o[0] < R[0] + R[2] && o[0] + o[2] > R[0] && o[1] < R[1] + R[3] && o[1] + o[3] > R[1]); // 接任務的人的圖示等一下才畫，名字先避開
-    const AI = { station: ['站', '#9fdcff'], hospital: null, police: ['警', '#7fb0ff'], gas: null }, AK = Object.keys(AI).filter(k => W.anchors[k]), icons = [];
+    const ST = ['站', '#9fdcff'], PO = ['警', '#7fb0ff'], AI = { station: ST, nlStation: ST, tyStation: ST, hospital: null, tyHosp: null, ltHosp: null, pzHosp: null, police: PO, pzPolice: PO, gas: null }, AK = Object.keys(AI).filter(k => W.anchors[k]), icons = [];
     for (const k of AK.concat(Object.keys(W.anchors).filter(k => !(k in AI)))) {
       const a = W.anchors[k], im = k in AI; if (!a || (!a.label && !im)) continue; const q = toPx(im && a.cx !== undefined ? a.cx : a.x, im && a.cz !== undefined ? a.cz : a.z); if (q[0] < -40 || q[1] < -20 || q[0] > S + 40 || q[1] > S + 20) continue;
       if (im) { mo.occ.push([q[0] - 9, q[1] - 9, 18, 18]); if (AI[k]) icons.push([q, AI[k]]); }
-      if (!a.label) continue; const w = b.measureText(a.label).width + 8, at = im ? [[0, 19], [0, -19], [w / 2 + 14, 0], [-w / 2 - 14, 0], [0, 34], [0, -34], [w / 2 + 28, 16], [0, 50]] : [[0, 0]]; let R = null; // 重要的：圖示下面放不下就換上面、旁邊
+      if (!a.label || !W.labelOk(k, a, v.s)) continue; /* 縮到很小只留區名和車站 */ const w = b.measureText(a.label).width + 8, at = im || (a.icon && v.s >= 0.2) ? [[0, 19], [0, -19], [w / 2 + 14, 0], [-w / 2 - 14, 0], [0, 34], [0, -34], [w / 2 + 28, 16], [0, 50]] : [[0, 0]]; let R = null; // 重要的：圖示下面放不下就換上面、旁邊
       for (const [dx, dy] of at) { const T = [q[0] + dx - w / 2, q[1] + dy - 9, w, 18]; if (!ov(T)) { R = T; break; } } if (!R) continue;
       mo.occ.push(R); b.fillStyle = 'rgba(0,0,0,.65)'; b.fillRect(...R); b.fillStyle = '#fff'; b.fillText(a.label, R[0] + w / 2, R[1] + 10);
     }

@@ -19,11 +19,11 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   const need = ['station', 'police', 'hospital', 'sogo', 'market', 'temple', 'cycu', 'ncu', 'park', 'river'];
   ok('地標都找到了（車站、分局、醫院、SOGO、夜市、仁海宮、中原、中央…）', need.every(k => A[k]), need.filter(k => !A[k]).join(',') || need.map(k => A[k].name).slice(0, 5).join('、'));
   fresh(); T.tp(ST.x, ST.z, ST.yaw); ok('車站前的地名', W.areaName(p.x, p.z) === '中壢車站', W.areaName(p.x, p.z));
-  T.tp(A.ncu.cx, A.ncu.cz); const nearB = W.blds.filter(b => Math.abs(b.cx - p.x) < 300 && Math.abs(b.cz - p.z) < 300).length;
+  T.tp(A.ncu.cx, A.ncu.cz); const nearB = W.bldsNear(p.x, p.z, 300).filter(b => Math.abs(b.cx - p.x) < 300 && Math.abs(b.cz - p.z) < 300).length;
   ok('走到 3 公里外（中央大學）區塊會自動產生', W.tileCount() >= 9 && nearB > 20, W.tileCount() + ' 區塊、附近 ' + nearB + ' 棟建築');
   ok('路名查得到', /路|街|大學/.test(W.areaName(p.x, p.z)), W.areaName(p.x, p.z));
   { // OpenStreetMap 沒畫到的街區有補上房子，而且沒有蓋在車道上
-    const gen = W.blds.filter(b => b.g); let bad = 0; for (let i = 0; i < gen.length; i += 7) { const b = gen[i]; if (W.onRoad(b.cx, b.cz) || W.onRoad((b.p[0] + b.cx) / 2, (b.p[1] + b.cz) / 2)) bad++; }
+    const gen = [], gs = new Set(); MAPRG.scan(C => { for (const b of C.blds) if (b.g && !gs.has(b.i)) { gs.add(b.i); gen.push({ i: b.i, cx: b.cx, cz: b.cz, p: b.p }); } }); gen.sort((x, y) => x.i - y.i); let bad = 0; /* 建築是分區載入的：一塊一塊看過整張地圖 */ for (let i = 0; i < gen.length; i += 7) { const b = gen[i]; if (W.onRoad(b.cx, b.cz) || W.onRoad((b.p[0] + b.cx) / 2, (b.p[1] + b.cz) / 2)) bad++; }
     ok('空街區補上建築、沒有壓到車道', gen.length > 30000 && bad === 0, gen.length + ' 棟，抽查 ' + Math.ceil(gen.length / 7) + ' 棟、壓到路 ' + bad);
   }
 
@@ -33,7 +33,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   { a = { x: p.x, z: p.z }; G.sim(0.1); const sp2 = p.speed; G.sim(0.5); const slide = U.dist(a.x, a.z, p.x, p.z); ok('起步、停下有加減速（不是一按全速、一放就定住）', sp1 > 0.4 && sp1 < 2.5 && sp2 > 0.3 && sp2 < 3.5 && p.speed < 0.01 && slide > 0.2 && slide < 1.2, '起步 0.1 秒 ' + sp1.toFixed(2) + ' m/s、放開 0.1 秒 ' + sp2.toFixed(2) + ' m/s、滑行 ' + slide.toFixed(2) + ' m'); }
   T.tp(ST.x, ST.z, ST.yaw); T.hold(['KeyW', 'ShiftLeft'], 0.6); a = { x: p.x, z: p.z }; T.hold(['KeyW', 'ShiftLeft'], 1); ok('奔跑 7.6 m/s', Math.abs(U.dist(a.x, a.z, p.x, p.z) - 7.6) < 0.35, U.dist(a.x, a.z, p.x, p.z).toFixed(2));
   { // 往一棟真實建築的牆跑過去
-    let b = null, bd = 1e9; for (const q of W.blds) { if (q.t === 6 || q.m || q.a < 150) continue; const d = U.dist(q.cx, q.cz, ST.x, ST.z); if (d < bd) { bd = d; b = q; } }
+    let b = null, bd = 1e9; for (const q of W.bldsNear(ST.x, ST.z, 400)) { if (q.t === 6 || q.m || q.a < 150) continue; const d = U.dist(q.cx, q.cz, ST.x, ST.z); if (d < bd) { bd = d; b = q; } }
     const c = b.cp; let best = null;
     for (let i = 0; i < c.length; i += 2) { const j = (i + 2) % c.length, ex = c[j] - c[i], ez = c[j + 1] - c[i + 1], L = Math.hypot(ex, ez); if (L < 6) continue; let nx = ez / L, nz = -ex / L; const mx = (c[i] + c[j]) / 2, mz = (c[i + 1] + c[j + 1]) / 2; if (W.geo.pip(c, mx + nx * 0.5, mz + nz * 0.5)) { nx = -nx; nz = -nz; } if (!W.hitsSolid(mx + nx * 3, mz + nz * 3, 0.5)) { best = { mx, mz, nx, nz }; break; } }
     if (best) { T.tp(best.mx + best.nx * 3, best.mz + best.nz * 3, Math.atan2(-best.nx, -best.nz)); clearAround(p.x, p.z, 8); T.hold(['KeyW', 'ShiftLeft'], 2); let dmin = 1e9; for (let i = 0; i < c.length; i += 2) { const j = (i + 2) % c.length; dmin = Math.min(dmin, Math.sqrt(W.geo.near(p.x, p.z, c[i], c[i + 1], c[j], c[j + 1])[3])); }
@@ -211,7 +211,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
     const up = !!p.roof && Math.abs(p.y - lb.b.h) < 0.2; T.hold(['KeyW', 'ShiftLeft'], 4); const stay = !!p.roof && W.geo.pip(lb.b.p, p.x, p.z) && Math.abs(p.y - lb.b.h) < 0.2;
     p.x = p.roof.dx + 1.8; p.z = p.roof.dz; G.sim(0.1); T.tap('KeyE'); G.sim(0.2);
     ok('大樓搭電梯上頂樓、在頂樓走不會掉下去、再搭下來', /頂樓/.test(lab) && up && stay && !p.roof && p.room && p.room.type === 'lobby', lab.replace('[E] ', '') + '　頂樓 ' + lb.b.h.toFixed(1) + ' m'); }
-  { const tb = W.blds.find(b => b.n >= 0 && W.name(b.n) === '仁海宮'); T.tp(A.temple.cx, A.temple.cz); ok('仁海宮蓋成廟（紅牆、燕尾脊、匾額）', !!tb.tf && tb.tH > 4 && W.signDebug().keys.includes('h仁海宮')); }
+  { const tb = W.bldsNear(A.temple.x, A.temple.z, 300).find(b => b.n >= 0 && W.name(b.n) === '仁海宮'); T.tp(A.temple.cx, A.temple.cz); ok('仁海宮蓋成廟（紅牆、燕尾脊、匾額）', !!tb.tf && tb.tH > 4 && W.signDebug().keys.includes('h仁海宮')); }
   fresh(); T.tp(ST.x, ST.z, ST.yaw); clearAround(p.x, p.z, 30); p.weapons.pistol = true; p.ammo.pistol = 30; G.setWeapon('pistol'); T.tap('KeyV');
   { const fpOn = G.fpv.active() && !p.h.g.visible && Math.abs(G.camera.position.y - p.y - 1.6) < 0.2;
     const fx = Math.sin(ST.yaw), fz = Math.cos(ST.yaw), tgt = E.spawnNPC({ type: 'civ', state: 'idle', name: '靶', x: p.x + fx * 10, z: p.z + fz * 10, temp: true }); tgt.y = W.groundY(tgt.x, tgt.z);
@@ -261,6 +261,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
     const P0 = TR.paths[0], P1 = TR.paths[1], zl = TR.stations.find(s => s.id === 'zhongli'), nl = TR.stations.find(s => s.id === 'neili'), gx = TR.xings.filter(x => x.gear && !x.foot);
     ok('火車：縱貫線接成往東、往西兩條軌道，中壢、內壢站有月台，路口有平交道', TR.ready && P0.s1 - P0.s0 > 6000 && P1.s1 - P1.s0 > 6000 && !!zl && !!nl && TR.plats.length >= 3 && gx.length >= 12, '往東 ' + ((P0.s1 - P0.s0) / 1000).toFixed(2) + ' km、往西 ' + ((P1.s1 - P1.s0) / 1000).toFixed(2) + ' km、月台 ' + TR.plats.length + ' 座、有柵欄的平交道 ' + gx.length + ' 處');
     // 沿著鐵軌開、車廂各自轉彎、進站減速停在月台、開月台那邊的門、停幾十秒再出站
+    for (const q of TR.trains.slice(2)) { q.mode = 'off'; q.t = 1e9; } // 其他列車先停駛，免得剛好開過來
     const t = TR.trains[0], t1 = TR.trains[1], stp = zl.tracks.find(q => q.P === P0); T.tp(zl.front.x, zl.front.z); clearAround(p.x, p.z, 30); t1.pid = 1; t1.mode = 'run'; t1.s = P1.s0 - 20; t1.v = 0; t1.ns = 0;
     t.pid = 0; t.mode = 'run'; t.v = 0; t.s = stp.stop - 1100; t.ns = P0.stops.findIndex(q => q.s > t.s - 1); t.brake = 0; t.door = 0;
     const s0 = t.s; G.sim(25); const moved = t.s - s0; let off = 0; for (const c of t.cars) off = Math.max(off, TR.proj(P0, c.x, c.z, c.sc - 60, c.sc + 60).dist);
@@ -311,7 +312,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
     T.tp(X.x + 20, X.z + 20); t.pid = 0; t.mode = 'run'; t.s = h.ps - 100; t.v = 18; G.sim(1); const u0 = performance.now(); for (let i = 0; i < 60; i++) TR.update(1 / 60); const upd = (performance.now() - u0) / 60;
     const gm = TR.pct(TR.prof.gearL, 0.5), g9 = TR.pct(TR.prof.gearL, 0.9), cm = TR.pct(TR.prof.catL, 0.5), c9 = TR.pct(TR.prof.catL, 0.9);
     ok('效能：平交道設備、電車線每次建造都很快（一般不到 3 ms），火車每格更新不到 1.5 ms', gm < 3 && g9 < 8 && cm < 3 && c9 < 8 && upd < 1.5, '平交道 ' + gm.toFixed(1) + '／' + g9.toFixed(1) + ' ms、電車線 ' + cm.toFixed(1) + '／' + c9.toFixed(1) + ' ms（中位數／九成）、建了 ' + (TR.prof.gearL || []).length + '＋' + (TR.prof.catL || []).length + ' 次、每格 ' + upd.toFixed(2) + ' ms');
-    } finally { TR.riding = null; p.ticket = null; for (const t of TR.trains) if (t.mode === 'hold') { t.mode = 'run'; t.holdT = 0; } }
+    } finally { TR.riding = null; p.ticket = null; for (const q of TR.trains.slice(2)) q.t = 5; for (const t of TR.trains) if (t.mode === 'hold') { t.mode = 'run'; t.holdT = 0; } }
   }
 
   // 16. 大型車：公車、砂石車、油罐車、聯結車
@@ -355,7 +356,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
       E.removeVeh(bus);
     } else ok('公車沿路開到站牌：靠右停、前門對準站牌、開門再關門開走', false, '找不到測試站牌');
     // 玩家開大車：起步慢、煞車距離長、轉彎半徑大、鏡頭拉遠
-    let road = null; for (const e of W.edges) { if (e.c > 4 || e.len < 260 || e.o) continue; const a0 = W.edgePt(e, 0, 0), a1 = W.edgePt(e, e.len, 0); if (U.dist(a0.x, a0.z, a1.x, a1.z) > e.len * 0.985 && U.dist(a0.x, a0.z, ST.x, ST.z) < 2500) { road = e; break; } }
+    let road = null; for (const e of W.edges) { if (e.c > 4 || e.len < 260 || e.o) continue; const a0 = W.edgePt(e, 0, 0), a1 = W.edgePt(e, e.len, 0); if (U.dist(a0.x, a0.z, a1.x, a1.z) > e.len * 0.985 && U.dist(a0.x, a0.z, ST.x, ST.z) < 2500 && !W.roads[e.ri].elev && (() => { const h = s => { const q = W.edgePt(e, s, 0); return Math.atan2(q.dx, q.dz); }; return Math.abs(U.angDiff(h(90), h(165))) < 0.03; })()) { road = e; break; } } /* 下面用到的 90～165 公尺那段要直：地圖擴大後金陵路接上平鎮的巷子、被切短，挑到的那段有點彎，砂石車只擦到轎車側面 */
     const feel = type => {
       fresh(); E.N_TRAFFIC = 0; E.N_CIV = 0; const q = W.edgePt(road, 30, 0), yaw = Math.atan2(q.dx, q.dz); T.tp(q.x, q.z); clearAround(q.x, q.z, 300); // 從路中間出發、往左轉，量迴轉半徑時才不會撞到路邊
       const v = E.spawnVehicle(type, q.x, q.z, yaw, { fuel: 1 }); T.place(v, q.x, q.z, yaw); if (v.spec.big) E.bigPlace(v); p.x = v.x + Math.cos(yaw) * 2.4; p.z = v.z - Math.sin(yaw) * 2.4; T.tap('KeyF'); const inV = p.veh === v; G.god = true;
@@ -967,7 +968,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
     const zone = () => { fresh(); E.clearWanted(); E.clearPolice(); const S = W.spot('park'); T.tp(S.x, S.z, S.yaw); clearAround(p.x, p.z, 70); for (const v of G.vehicles.slice()) if (v !== p.veh && !v.keep && U.dist(v.x, v.z, p.x, p.z) < 70) E.removeVeh(v); G.sim(0.1); return { fx: Math.sin(S.yaw), fz: Math.cos(S.yaw), yaw: S.yaw }; };
     const arm = id => { p.weapons[id] = true; p.ammo[id] = 100; if (AR) { delete AR.mag[id]; AR.rl = null; AR.kickP = 0; AR.bloomN = 0; } G.setWeapon(id); p.atkCd = 0; };
     fresh(); E.clearWanted(); E.clearPolice(); G.clock = 12;
-    let wl = null; for (const b of W.blds) { if (b.t === 6 || b.a < 200 || U.dist(b.cx, b.cz, ST.x, ST.z) > 260) continue; const c = b.cp || b.p; for (let i = 0; i < c.length && !wl; i += 2) { const j = (i + 2) % c.length, ex = c[j] - c[i], ez = c[j + 1] - c[i + 1], L = Math.hypot(ex, ez); if (L < 8) continue; const nx = ez / L, nz = -ex / L, mx = (c[i] + c[j]) / 2, mz = (c[i + 1] + c[j + 1]) / 2; if (W.geo.pip(b.p, mx + nx * 0.5, mz + nz * 0.5)) continue; let free = true; for (let k = 1; k <= 10; k++) if (W.hitsSolid(mx + nx * k, mz + nz * k, 0.4)) free = false; if (free) wl = { mx, mz, nx, nz }; } if (wl) break; }
+    let wl = null; for (const b of W.bldsNear(ST.x, ST.z, 300)) { if (b.t === 6 || b.a < 200 || U.dist(b.cx, b.cz, ST.x, ST.z) > 260) continue; const c = b.cp || b.p; for (let i = 0; i < c.length && !wl; i += 2) { const j = (i + 2) % c.length, ex = c[j] - c[i], ez = c[j + 1] - c[i + 1], L = Math.hypot(ex, ez); if (L < 8) continue; const nx = ez / L, nz = -ex / L, mx = (c[i] + c[j]) / 2, mz = (c[i + 1] + c[j + 1]) / 2; if (W.geo.pip(b.p, mx + nx * 0.5, mz + nz * 0.5)) continue; let free = true; for (let k = 1; k <= 10; k++) if (W.hitsSolid(mx + nx * k, mz + nz * k, 0.4)) free = false; if (free) wl = { mx, mz, nx, nz }; } if (wl) break; }
     if (wl) { /* 靶子站在牆前 1.4 m，玩家在 9 m 外朝牆開槍 */
       const X = wl.mx + wl.nx * 1.4, Z = wl.mz + wl.nz * 1.4; T.tp(X + wl.nx * 8, Z + wl.nz * 8, Math.atan2(-wl.nx, -wl.nz)); clearAround(X, Z, 30);
       const n = E.spawnNPC({ type: 'civ', name: '靶', x: X, z: Z, state: 'idle', hp: 400 }); n.noDrop = true; n.h.avFix = 'Male_Adult_01';
@@ -1263,7 +1264,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
       ok('常駐直升機：按 - 叫到附近空地（只有一台），上機起飛、上升、前進、平移、機頭跟著鏡頭轉、放開會停在空中，天上不能下機，降落後可以下機', d1 > 5 && d1 < 85 && free && one === 1 && air && y1 > y0 + 5 && noExit && fwd > 20 && rt > 8 && turn > 1.1 && hover < 0.5 && landed && out1 && onG && vt > 8000,
         '叫到 ' + d1.toFixed(0) + ' m 外、' + one + ' 台、模型 ' + vt + ' 頂點／' + ms + ' 個物件、上升 ' + (y1 - y0).toFixed(1) + ' m、前進 ' + fwd.toFixed(0) + ' m、右移 ' + rt.toFixed(0) + ' m、轉 ' + turn.toFixed(2) + '、懸停晃動 ' + hover.toFixed(2) + '、降落 ' + landed + '、下機 ' + out1);
       // 28-2 撞房子：對著大樓全速飛 → 機身、旋翼都不會穿進去；從上面下來停在屋頂上，下機站在屋頂、可以再上機
-      if (p.roof) { p.roof = null; } let b = null; const bl = []; for (const q of W.blds) { if (q.t === 6 || q.m || q.h < 12 || q.h > 60) continue; const d = U.dist(q.cx, q.cz, ST.x, ST.z), w = Math.min(q.bb[2] - q.bb[0], q.bb[3] - q.bb[1]); if (d > 500 || w < 22 || q.a < 600 || !W.geo.pip(q.p, q.cx, q.cz)) continue; let mn = 1e9; for (let i = 0, n = q.p.length, j = n - 2; i < n; j = i, i += 2) mn = Math.min(mn, W.geo.near(q.cx, q.cz, q.p[j], q.p[j + 1], q.p[i], q.p[i + 1])[3]); if (mn < 64) continue; bl.push([mn - d, q]); }
+      if (p.roof) { p.roof = null; } let b = null; const bl = []; for (const q of W.bldsNear(ST.x, ST.z, 520)) { if (q.t === 6 || q.m || q.h < 12 || q.h > 60) continue; const d = U.dist(q.cx, q.cz, ST.x, ST.z), w = Math.min(q.bb[2] - q.bb[0], q.bb[3] - q.bb[1]); if (d > 500 || w < 22 || q.a < 600 || !W.geo.pip(q.p, q.cx, q.cz)) continue; let mn = 1e9; for (let i = 0, n = q.p.length, j = n - 2; i < n; j = i, i += 2) mn = Math.min(mn, W.geo.near(q.cx, q.cz, q.p[j], q.p[j + 1], q.p[i], q.p[i + 1])[3]); if (mn < 64) continue; bl.push([mn - d, q]); }
       bl.sort((x, y) => y[0] - x[0]); for (let i = 0; i < Math.min(12, bl.length) && !b; i++) if (HL.spotOn(bl[i][1], bl[i][1].cx, bl[i][1].cz, 0)) b = bl[i][1];
       if (!b) throw new Error('找不到測試用的大樓'); T.tp(b.cx, b.bb[3] + 30, 0); if (v.removed || v.dead) throw new Error('直升機不見了'); Object.assign(v, { x: b.cx, z: b.cz - 70 - (b.bb[3] - b.bb[1]) / 2, yaw: 0, y: b.h * 0.6 }); let k = 0; while (HL.blocked(v, v.x, v.z, v.y, 0) && k++ < 30) v.z -= 4; Object.assign(v.hl, { vx: 0, vy: 0, vz: 0, rpm: 1, air: true }); p.x = v.x; p.z = v.z; W.ensure(v.x, v.z); v.y = b.h * 0.6; G.enterVehicle(v); G.cam.yaw = 0; let pen = 0, far = -1e9; const hp0 = v.hp;
       KS.KeyW = true; for (let i = 0; i < 360; i++) { G.cam.yaw = 0; G.tick(1 / 60); Input.endFrame(); if (W.geo.pip(b.cp || b.p, v.x, v.z) || HL.blocked(v, v.x, v.z, v.y - 0.02)) pen++; far = Math.max(far, v.z); } clr();

@@ -1,14 +1,15 @@
-// 把 Overpass 下載的中壢區 OpenStreetMap 資料，轉成遊戲用的精簡地圖（公尺座標，原點＝中壢火車站，x 往東、z 往南）
-// 用法：node osm2game.js <osm資料夾> <輸出 .js>
+// 把 Overpass 下載的 OpenStreetMap 資料，轉成遊戲用的精簡地圖（公尺座標，原點＝中壢火車站，x 往東、z 往南）
+// 用法：node osm2game.js <osm資料夾> <輸出 .js> [--name 行政區名稱] [--origin 緯度,經度]
+//   沒給 --name 就是中壢區。其他區一定要給 --origin（跟中壢同一個原點，數字在中壢地圖的 origin 欄位），再用 mergemap.js 接到中壢旁邊。
 const fs = require('fs'), path = require('path');
-const dir = process.argv[2], outFile = process.argv[3];
+const dir = process.argv[2], outFile = process.argv[3], opt = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : null; }, DNAME = opt('name'), ORG = (opt('origin') || '').split(',').map(Number);
 const rd = k => { const f = path.join(dir, k + '.json'); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).elements : []; };
 const roadsE = rd('roads'), landE = rd('land'), bldE = rd('bld'), poiE = rd('poi');
 
 /* ---------- 座標 ---------- */
 let LAT0 = 24.9537, LON0 = 121.2257;
 const st = poiE.find(e => e.tags && e.tags.railway === 'station' && /中壢/.test(e.tags.name || '') && !/環北|捷運/.test(e.tags.name || ''));
-if (st) { LAT0 = st.lat; LON0 = st.lon; }
+if (ORG.length === 2) { LAT0 = ORG[0]; LON0 = ORG[1]; } else if (st) { LAT0 = st.lat; LON0 = st.lon; }
 const KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KZ = 110574;
 const X = lon => Math.round((lon - LON0) * KX * 10) / 10, Z = lat => Math.round(-(lat - LAT0) * KZ * 10) / 10;
 const ring = g => { const r = []; for (const q of g) { const x = X(q.lon), z = Z(q.lat); if (r.length >= 2 && r[r.length - 2] === x && r[r.length - 1] === z) continue; r.push(x, z); } return r; };
@@ -23,7 +24,7 @@ const roads = [], rails = [], waterL = [], waterP = [], boundary = [];
 const nodeUse = new Map();
 for (const e of roadsE) {
   const t = e.tags || {};
-  if (e.type === 'relation' && e.id === 1526714) { for (const m of e.members || []) if (m.type === 'way' && m.geometry && (m.role === 'outer' || !m.role)) boundary.push(ring(m.geometry)); continue; }
+  if (e.type === 'relation' && t.boundary === 'administrative' && (DNAME ? t.name === DNAME : e.id === 1526714)) { for (const m of e.members || []) if (m.type === 'way' && m.geometry && (m.role === 'outer' || !m.role)) boundary.push(ring(m.geometry)); continue; }
   if (e.type !== 'way' || !e.geometry) continue;
   if (t.highway) {
     const base = t.highway.replace(/_link$/, ''), c = RC[base]; if (!c) continue;
@@ -53,9 +54,24 @@ for (const e of roadsE) {
     const g = e.geometry; if (g.length > 3) waterP.push({ p: ring(g), n: N(t.name || '') });
   }
 }
-// 區界是好幾段 way 組成的，要接成封閉的環
-{
-  const segs = boundary.splice(0), rings = [], same = (a, i, b, j) => Math.abs(a[i] - b[j]) < 0.2 && Math.abs(a[i + 1] - b[j + 1]) < 0.2;
+// 區界、大水面、大片土地是好幾段 way 組成的，要接成封閉的環
+/* 水面裡的島：把內圈接進外圈，變成一個「有縫」的多邊形（外圈走一圈 → 沿著縫到島上 → 繞島一圈 → 沿著同一條縫回來）。
+   縫會來回各走一次，遊戲（js/city.js 的 u.seam）看到一來一回的邊就知道那裡不是岸。每次接最近的一座島，縫才不會穿過別的島 */
+const areaP = p => { let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return a / 2; };
+const pipP = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c; };
+const openRing = (p, s) => { p = p.slice(); if (closed(p)) p.length -= 2; if (areaP(p) * s < 0) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); p = q; } return p; };
+function withIslands(outer, inners) {
+  const L = inners.filter(q => closed(q) && Math.abs(areaP(q)) >= 12 && pipP(outer, q[0], q[1])).map(q => openRing(q, -1)); if (!L.length) return outer; let o = openRing(outer, 1);
+  while (L.length) {
+    let bd = 1e18, bi = 0, bk = 0, bo = 0; L.forEach((q, k) => { for (let i = 0; i < q.length; i += 2) for (let j = 0; j < o.length; j += 2) { const d = (q[i] - o[j]) ** 2 + (q[i + 1] - o[j + 1]) ** 2; if (d > 0.01 && d < bd) { bd = d; bi = i; bk = k; bo = j; } } });
+    const q = L.splice(bk, 1)[0]; o = [].concat(o.slice(0, bo + 2), q.slice(bi), q.slice(0, bi + 2), o.slice(bo)); islands++;
+  }
+  return o;
+}
+let islands = 0;
+const closed = r => r.length >= 8 && Math.abs(r[0] - r[r.length - 2]) < 0.2 && Math.abs(r[1] - r[r.length - 1]) < 0.2;
+function joinRings(segs) {
+  const rings = [], same = (a, i, b, j) => Math.abs(a[i] - b[j]) < 0.2 && Math.abs(a[i + 1] - b[j + 1]) < 0.2;
   while (segs.length) {
     let cur = segs.shift().slice(), grown = true;
     while (grown && !(cur.length > 6 && same(cur, 0, cur, cur.length - 2))) {
@@ -71,6 +87,10 @@ for (const e of roadsE) {
     }
     rings.push(cur);
   }
+  return rings;
+}
+{
+  const rings = joinRings(boundary.splice(0));
   for (const r of rings) boundary.push(r);
   console.error('boundary rings:', rings.length, rings.map(r => r.length / 2));
 }
@@ -85,14 +105,16 @@ for (const r of roads) {
 }
 
 /* ---------- 土地使用 ---------- */
-const LT = { residential: 1, commercial: 2, retail: 2, industrial: 3, farmland: 4, farmyard: 4, orchard: 4, greenhouse_horticulture: 4, grass: 5, meadow: 5, village_green: 5, recreation_ground: 5, forest: 6, wood: 6, scrub: 6, cemetery: 7, military: 3, construction: 8, brownfield: 8, railway: 8, religious: 9, education: 10, park: 11, garden: 11, playground: 11, pitch: 12, sports_centre: 12, stadium: 12, track: 12, golf_course: 5, school: 10, university: 10, college: 10, kindergarten: 10, parking: 13, hospital: 14, place_of_worship: 9, marketplace: 2, water: 15, wetland: 5, grassland: 5, basin: 15, reservoir: 15, plaza: 16 };
+const LT = { residential: 1, commercial: 2, retail: 2, industrial: 3, farmland: 4, farmyard: 4, orchard: 4, greenhouse_horticulture: 4, grass: 5, meadow: 5, village_green: 5, recreation_ground: 5, forest: 6, wood: 6, scrub: 6, cemetery: 7, military: 17, construction: 8, brownfield: 8, railway: 8, religious: 9, education: 10, park: 11, garden: 11, playground: 11, pitch: 12, sports_centre: 12, stadium: 12, track: 12, golf_course: 5, school: 10, university: 10, college: 10, kindergarten: 10, parking: 13, hospital: 14, place_of_worship: 9, marketplace: 2, water: 15, wetland: 5, flowerbed: 5, greenfield: 5, garages: 1, landfill: 8, grassland: 5, basin: 15, reservoir: 15, plaza: 16 };
 const land = [];
 const pushLand = (t, g, nm, id) => { if (!g || g.length < 4) return; const code = LT[t]; if (!code) return; const p = ring(g); if (p.length < 6) return; land.push({ t: code, p, n: N(nm || '') }); };
 for (const e of landE) {
   const t = e.tags || {}; const kind = t.landuse || t.leisure || t.amenity || t.natural;
   if (!kind) continue;
   if (e.type === 'way' && e.geometry) { if (kind === 'water' || t.natural === 'water') { waterP.push({ p: ring(e.geometry), n: N(t.name || '') }); continue; } pushLand(kind, e.geometry, t.name, e.id); }
-  else if (e.type === 'relation') for (const m of e.members || []) if (m.role === 'outer' && m.geometry) pushLand(kind, m.geometry, t.name, e.id);
+  else if (e.type === 'relation') for (let p of joinRings((e.members || []).filter(m => m.role === 'outer' && m.geometry).map(m => ring(m.geometry)))) { // 大水面、大片農地：岸線分成好幾段，接成一圈才用；接不起來的（超出下載範圍）不要硬畫
+    if (!closed(p)) continue; if (kind === 'water' || t.natural === 'water') { p = withIslands(p, joinRings(e.members.filter(m => m.role === 'inner' && m.geometry).map(m => ring(m.geometry)))); waterP.push({ p, n: N(t.name || '') }); } else if (LT[kind]) land.push({ t: LT[kind], p, n: N(t.name || '') });
+  }
 }
 for (const e of roadsE) { const t = e.tags || {}; if (e.type === 'way' && t.highway === 'pedestrian' && t.area === 'yes' && e.geometry) pushLand('plaza', e.geometry, t.name, e.id); }
 
@@ -102,9 +124,9 @@ const bld = [];
 let withH = 0, outside = 0;
 const pipR = (p, x, z) => { let c = false; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) { const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
 const inDistrict = (x, z) => boundary.some(b => pipR(b, x, z)) || boundary.some(b => { for (let i = 0; i < b.length; i += 2) if (Math.abs(b[i] - x) < 150 && Math.abs(b[i + 1] - z) < 150) return true; return false; });
-const addB = (t, g, id) => {
-  if (!g || g.length < 4) return;
-  const p = ring(g); if (p.length < 8) return;
+const addB = (t, g, id, p0) => {
+  if (!p0 && (!g || g.length < 4)) return;
+  const p = p0 || ring(g); if (p.length < 8) return;
   if (p[0] === p[p.length - 2] && p[1] === p[p.length - 1]) p.splice(p.length - 2, 2);
   if (p.length < 6) return;
   let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; }
@@ -119,13 +141,12 @@ const addB = (t, g, id) => {
   if (h) o.h = Math.round(h * 10) / 10;
   if (t['building:min_level'] || t.min_height) o.m = 1;
   if (t.name) o.n = N(t.name);
-  if (t['roof:shape']) o.r = t['roof:shape'] === 'flat' ? 0 : 1;
   bld.push(o);
 };
 for (const e of bldE) {
   const t = e.tags || {};
   if (e.type === 'way' && e.geometry) addB(t, e.geometry, e.id);
-  else if (e.type === 'relation') for (const m of e.members || []) if (m.role === 'outer' && m.geometry) addB(Object.assign({}, t), m.geometry, e.id);
+  else if (e.type === 'relation') for (const p of joinRings((e.members || []).filter(m => m.role === 'outer' && m.geometry).map(m => ring(m.geometry)))) if (closed(p)) addB(Object.assign({}, t), null, e.id, p);
 }
 
 /* ---------- 店家與地標 ---------- */
@@ -177,6 +198,6 @@ let minx = 1e9, minz = 1e9, maxx = -1e9, maxz = -1e9;
 for (const b of boundary) for (let i = 0; i < b.length; i += 2) { minx = Math.min(minx, b[i]); maxx = Math.max(maxx, b[i]); minz = Math.min(minz, b[i + 1]); maxz = Math.max(maxz, b[i + 1]); }
 const data = { v: 1, origin: { lat: LAT0, lon: LON0 }, bounds: [minx, minz, maxx, maxz], boundary, names, roads, rails, waterL, waterP, land, bld, pois, buses, signals, junctions: jn,
   credit: '地圖資料 © OpenStreetMap contributors（ODbL）' };
-const js = '/* 中壢區地圖資料：© OpenStreetMap contributors，依 ODbL 授權使用。由 osm2game.js 轉換。 */\nwindow.ZHONGLI_MAP = ' + JSON.stringify(data) + ';\n';
+const js = '/* 地圖資料：© OpenStreetMap contributors，依 ODbL 授權使用。由 osm2game.js 轉換。 */\nwindow.ZHONGLI_MAP = ' + JSON.stringify(data) + ';\n';
 fs.writeFileSync(outFile, js);
 console.log(JSON.stringify({ station: st ? st.tags.name : 'default', origin: [LAT0, LON0], bounds: data.bounds.map(Math.round), roads: roads.length, byClass: roads.reduce((a, r) => { a[r.c] = (a[r.c] || 0) + 1; return a; }, {}), rails: rails.length, waterL: waterL.length, waterP: waterP.length, land: land.length, bld: bld.length, bldWithHeight: withH, bldOutside: outside, pois: pois.length, poiCats: PC, buses: buses.length, signals: signals.length / 2, junctions: jn, names: names.length, MB: (js.length / 1048576).toFixed(1) }));

@@ -64,7 +64,8 @@ HM.build = function () {
       if (e.mw === 1 && J[q].e.some(k => { const o = ED[k]; return o !== e && o.mw === 1 && okDir(o, o.b === q); })) continue; // 平面的快速道路中間的路口，不是入口
       const got = reach(e, f); if (!got.length) continue;
       const dirs = []; for (const g of got) { const d = dirOf(g.e, g.fwd); if (!dirs.some(o => o.rt.key === d.rt.key && o.dir === d.dir)) dirs.push(Object.assign(d, { len: g.len, ri: g.e.ri, e: g.e, fwd: g.fwd, via: g.via })); }
-      const in0 = Math.min(14, e.len * 0.4), a = W.edgePt(e, f ? in0 : e.len - in0, 0), L = got.reduce((m, g) => Math.min(m, g.len), 1e9);
+      let in0 = Math.min(14, e.len * 0.4); for (let k = 0; k < 12; k++) { const s = in0 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 2; if (s < 3 || s > e.len * 0.7) continue; const t = W.edgePt(e, f ? s : e.len - s, 0), ne = W.nearestEdge(t.x, t.z, 20); if (ne && ne.e === e) { in0 = s; break; } } /* 匝道貼著平面道路分出去時，前後挪一點，導航的終點才會落在匝道上 */
+      const a = W.edgePt(e, f ? in0 : e.len - in0, 0), L = got.reduce((m, g) => Math.min(m, g.len), 1e9);
       raw.push({ j: q, e, fwd: f, ri: e.ri, x: a.x, z: a.z, y: W.edgeY(e, f ? in0 : e.len - in0), jx: J[q].x, jz: J[q].z, yaw: Math.atan2(f ? a.dx : -a.dx, f ? a.dz : -a.dz), ic: rampName.get(e.ri) || dirs[0].rt.name, dirs, len: L, sig: dirs.map(d => d.rt.key + d.dir).sort().join('|') });
     }
   }

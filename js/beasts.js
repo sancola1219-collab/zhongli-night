@@ -373,31 +373,32 @@ function siteOk(x, z, yaw) { // 這個位置放得下一座樓梯：平的人行
   for (const lz of [-2.3, -3.6]) for (const lx of [-1.6, 0, 1.6]) { const [px, pz] = at(lx, lz); if (UD.roomAt(px, pz)) return false; } // 牆後面是店面（玻璃門、櫥窗）就不放：樓梯不會擋在店門口
   if (UD.nearReal(x, z, 50)) return false; if (W.inMarket && W.inMarket(x, z)) return false; return true;
 }
-let genI = 0, genJ = 0; const SG = new Map(), SG2 = new Map();
-/* 先只用幾何挑「候選位置」（很便宜，一格看 1500 棟）：每棟抽籤、取最長那面牆、彼此隔 105 公尺。真的能不能放（人行道、不擋東西）等玩家走近才檢查 */
+const genQ = [], genSeen = new Set(); let genNow = null, genI = 0; const SG = new Map(), sgk = (x, z) => Math.floor(x / SITE.gap) + ',' + Math.floor(z / SITE.gap);
+/* 先只用幾何挑「候選位置」（很便宜，一格看 1500 棟）：每棟抽籤、取最長那面牆、彼此隔 105 公尺。真的能不能放（人行道、不擋東西）等玩家走近才檢查。
+   地圖是分區載入的（region.js）：開始時看已經載入的房子，之後每載入一塊就排進 genQ；看過的不再看，選好的位置走遠再回來還在原地 */
+W.onRegion.push(C => { if (!BS.sites) return; genQ.push(C.blds.slice().sort((a, b) => a.i - b.i)); BS.sitesDone = false; });
 function genSites(budget) {
-  const B = W.blds || [], S = BS.sites || (BS.sites = []); let k = 0;
-  while (genI < B.length && k < budget) { const b = B[genI++]; k++; const h = ((b.i + 1) * 2654435761 >>> 0) / 4294967296; if (h > 0.22 || !b.p || b.p.length < 6) continue;
+  if (!BS.sites) { BS.sites = []; genQ.push(W.blds.slice().sort((a, b) => a.i - b.i)); } const S = BS.sites; let k = 0;
+  while (k < budget) { if (!genNow) { genNow = genQ.shift() || null; genI = 0; if (!genNow) break; } if (genI >= genNow.length) { genNow = null; continue; } const b = genNow[genI++]; k++; if (genSeen.has(b.i)) continue; genSeen.add(b.i); const h = ((b.i + 1) * 2654435761 >>> 0) / 4294967296; if (h > 0.22 || !b.p || b.p.length < 6) continue;
     const p = b.p, E2 = []; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length, l = hyp(p[j] - p[i], p[j + 1] - p[i + 1]); if (l >= 3.6) E2.push({ i, l }); } if (!E2.length) continue; E2.sort((a, b) => b.l - a.l);
     const c = E2[0], j = (c.i + 2) % p.length, mx = (p[c.i] + p[j]) / 2, mz = (p[c.i + 1] + p[j + 1]) / 2, gx = Math.floor(mx / SITE.gap), gz = Math.floor(mz / SITE.gap); let near = false;
     for (let ox = -1; ox <= 1 && !near; ox++) for (let oz = -1; oz <= 1 && !near; oz++) { const L = SG.get((gx + ox) + ',' + (gz + oz)); if (L) for (const q of L) if (hyp(q.x - mx, q.z - mz) < SITE.gap) { near = true; break; } }
-    if (near) continue; const q = { x: mx, z: mz, yaw: 0, i: S.length, b: b.i, E: E2.slice(0, 3), ok: undefined, dead: -1e9, n: null }; S.push(q); const key = gx + ',' + gz; if (!SG.has(key)) SG.set(key, []); SG.get(key).push(q); }
-  if (genI >= B.length) while (genJ < B.length && k < budget) { const b = B[genJ++]; k++; if (!b.p || b.p.length < 6) continue; const key = Math.floor(b.p[0] / SITE.gapN) + ',' + Math.floor(b.p[1] / SITE.gapN); if (!SG2.has(key)) SG2.set(key, []); SG2.get(key).push(b); } // 第二輪：把房子照位置排好，晚上在玩家附近現找（nightSites）
-  BS.sitesDone = genI >= B.length && genJ >= B.length; return BS.sitesDone;
+    if (near) continue; const q = { x: mx, z: mz, yaw: 0, i: S.length, b: b.i, p, E: E2.slice(0, 3), ok: undefined, dead: -1e9, n: null }; S.push(q); const key = gx + ',' + gz; if (!SG.has(key)) SG.set(key, []); SG.get(key).push(q); }
+  BS.sitesDone = !genNow && !genQ.length; return BS.sitesDone;
 }
 /* 走近才檢查：最長的三面牆、每面試三個位置，第一個合格的就是樓梯的位置（之後都固定在那裡） */
 function validate(q) {
-  const b = W.blds[q.b], p = b.p; for (const e of q.E) { const j = (e.i + 2) % p.length, dx = (p[j] - p[e.i]) / e.l, dz = (p[j + 1] - p[e.i + 1]) / e.l, nx = dz, nz = -dx, yaw = atan2(nx, nz);
+  const p = q.p; for (const e of q.E) { const j = (e.i + 2) % p.length, dx = (p[j] - p[e.i]) / e.l, dz = (p[j + 1] - p[e.i + 1]) / e.l, nx = dz, nz = -dx, yaw = atan2(nx, nz);
     for (const f of q.night ? [0.5, 0.3, 0.7, 0.15, 0.85] : [0.5, 0.3, 0.7]) { if (e.l * min(f, 1 - f) < 0.9) continue; const x = p[e.i] + dx * e.l * f + nx * SITE.back, z = p[e.i + 1] + dz * e.l * f + nz * SITE.back; if (siteOk(x, z, yaw)) { q.x = x; q.z = z; q.yaw = yaw; return q.ok = true; } } }
   return q.ok = false;
 }
 BS.validate = validate;
-/* 晚上才有的樓梯怪：玩家附近的房子一棟一棟試，放得下、離其他的 24 公尺以上就收。一次最多試 n 棟（每半秒一次） */
+/* 晚上才有的樓梯怪：玩家附近的房子一棟一棟試（近的先），放得下、離其他的 24 公尺以上就收。一次最多試 n 棟（每半秒一次）。
+   房子直接問 W.bldsNear：地圖分區載入，走遠的會收掉，不能先排好一張表 */
 function nightSites(p, n) {
-  const S = BS.sites, D = SITE.gapN, r = Math.ceil((SITE.near + 5) / D), gx = Math.floor(p.x / D), gz = Math.floor(p.z / D);
-  for (let t = 0; t <= r; t++) for (let i = gx - t; i <= gx + t; i++) for (let j = gz - t; j <= gz + t; j++) { if (Math.max(abs(i - gx), abs(j - gz)) !== t) continue; const L = SG2.get(i + ',' + j); if (!L) continue;
-    for (const b of L) { if (n <= 0) return; if (b.stT) continue; const P0 = b.p, x = P0[0], z = P0[1]; if (hyp(x - p.x, z - p.z) > SITE.near + 10) continue; const E2 = []; for (let a = 0; a < P0.length; a += 2) { const c = (a + 2) % P0.length, l = hyp(P0[c] - P0[a], P0[c + 1] - P0[a + 1]); if (l >= 3.6) E2.push({ i: a, l }); } b.stT = true; if (!E2.length) continue; E2.sort((u, v) => v.l - u.l);
-      const c = E2[0], e = (c.i + 2) % P0.length, q = { x: (P0[c.i] + P0[e]) / 2, z: (P0[c.i + 1] + P0[e + 1]) / 2, yaw: 0, i: S.length, b: b.i, E: E2.slice(0, 5), ok: undefined, dead: -1e9, n: null, night: true }, near = () => S.some(o => o.ok !== false && abs(o.x - q.x) < D && abs(o.z - q.z) < D && hyp(o.x - q.x, o.z - q.z) < D); if (near()) continue; n--; if (validate(q) && !near()) S.push(q); } }
+  const S = BS.sites, D = SITE.gapN, L = W.bldsNear(p.x, p.z, SITE.near + 10).filter(b => !b.stT && b.p && b.p.length >= 6); if (L.length > 1) { const dd = new Map(L.map(b => [b, hyp(b.p[0] - p.x, b.p[1] - p.z)])); L.sort((u, v) => dd.get(u) - dd.get(v)); }
+  for (const b of L) { if (n <= 0) return; if (b.stT) continue; const P0 = b.p, x = P0[0], z = P0[1]; if (hyp(x - p.x, z - p.z) > SITE.near + 10) continue; const E2 = []; for (let a = 0; a < P0.length; a += 2) { const c = (a + 2) % P0.length, l = hyp(P0[c] - P0[a], P0[c + 1] - P0[a + 1]); if (l >= 3.6) E2.push({ i: a, l }); } b.stT = true; if (!E2.length) continue; E2.sort((u, v) => v.l - u.l);
+    const c = E2[0], e = (c.i + 2) % P0.length, q = { x: (P0[c.i] + P0[e]) / 2, z: (P0[c.i + 1] + P0[e + 1]) / 2, yaw: 0, i: S.length, b: b.i, p: P0, E: E2.slice(0, 5), ok: undefined, dead: -1e9, n: null, night: true }, near = () => S.some(o => o.ok !== false && abs(o.x - q.x) < D && abs(o.z - q.z) < D && hyp(o.x - q.x, o.z - q.z) < D); if (near()) continue; n--; if (validate(q) && !near()) S.push(q); }
 }
 BS.genSites = genSites; BS.nightSites = (p, n) => nightSites(p, n);
 function mimics(dt) {

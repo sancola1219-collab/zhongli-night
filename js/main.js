@@ -101,11 +101,12 @@ function die(kind) {
   UI.closeAll(); UI.prompt('');
   MS.fail(kind === 'busted' ? '你被逮捕了' : '你掛了', true);
   if (kind === 'busted') UI.banner('被逮捕了', '警察把你帶回中壢分局', '#5ab0ff', 4);
-  else UI.banner('你掛了', '救護車把你送到' + ((W.anchors.hospital && W.anchors.hospital.name) || '醫院'), '#ff4d4d', 4);
+  else UI.banner('你掛了', '救護車把你送到' + ((W.anchors[hospNear(P.x, P.z)] || {}).name || '醫院'), '#ff4d4d', 4);
   Sfx.fail(); Sfx.engine(false, 0);
   UI.fade(1, 3);
 }
 G.die = die;
+function hospNear(x, z) { return W.nearestSpot ? W.nearestSpot(['hospital', 'pzHosp', 'tyHosp', 'ltHosp'], x, z) : 'hospital'; } // 送到最近的醫院
 function respawn() {
   const busted = P.deadKind === 'busted';
   E.clearPolice(); E.clearWanted();
@@ -117,7 +118,7 @@ function respawn() {
     const fine = Math.min(P.money, 300 + Math.floor(P.money * 0.1)); P.money -= fine;
     UI.sub('繳了 $' + fine + ' 保釋金，刀槍全部被沒收。', 5);
   } else {
-    const a = W.spot('hospital'); P.x = a.x; P.z = a.z;
+    const a = W.spot(hospNear(P.x, P.z)); P.x = a.x; P.z = a.z;
     const fee = Math.min(P.money, 200 + Math.floor(P.money * 0.1)); P.money -= fee;
     UI.sub('醫藥費 $' + fee + '。存在 ATM 裡的錢不會被扣。', 5);
   }
@@ -257,6 +258,12 @@ const SHOPS = {
     { label: '蚵仔煎（飽足 +45、生命 +60）', price: 110, ok: canEat, why: EATW, fn: eat({ food: 45, hp: 60 }) },
     { label: '地瓜球（飽足 +12、生命 +10）', price: 40, ok: canEat, why: EATW, fn: eat({ food: 12, hp: 10 }) },
   ] }),
+  dmarket: s => ({ title: (s && s.name) || '市場', note: '早上最熱鬧，太陽下山就收攤了。', items: [
+    { label: '現炒米粉＋貢丸湯（飽足 +45、生命 +40）', price: 75, ok: canEat, why: EATW, fn: eat({ food: 45, hp: 40 }) },
+    { label: '紅豆餅三個（飽足 +20、生命 +15）', price: 45, ok: canEat, why: EATW, fn: eat({ food: 20, hp: 15 }) },
+    { label: '切盤水果（飽足 +14、精神 +5、生命 +14）', price: 60, ok: canEat, why: EATW, fn: eat({ food: 14, energy: 5, hp: 14 }) },
+    { label: '現打甘蔗汁（飽足 +8、精神 +12、生命 +12）', price: 45, ok: canDrink, why: DRW, fn: eat({ food: 8, energy: 12, hp: 12 }) },
+  ] }),
   cvs: () => ({ title: '好鄰居便利商店', note: () => 'ATM 存款 $' + P.bank + '（掛掉或被抓都不會被扣）', items: [
     { label: '御飯糰（飽足 +20）', price: 35, ok: canEat, why: EATW, fn: eat({ food: 20, hp: 15 }) },
     { label: '微波便當（飽足 +45）', price: 89, ok: canEat, why: EATW, fn: eat({ food: 45, hp: 30 }) },
@@ -282,7 +289,7 @@ const SHOPS = {
     { label: '霰彈 ×24', price: 900, ok: () => !G.infAmmo && !!P.weapons.shotgun, why: () => G.infAmmo ? '子彈無限，不用買。' : '你沒有霰彈槍。', fn: () => { P.ammo.shotgun += 24; } },
     { label: '防彈衣', price: 2500, ok: () => P.armor < 100, why: '你身上的防彈衣還是新的。', fn: () => { P.armor = 100; } },
   ] }),
-  hospital: () => ({ title: ((W.anchors.hospital && W.anchors.hospital.name) || '醫院') + '急診', note: '護理師：健保卡帶了嗎？', items: [
+  hospital: (s) => ({ title: s && s.name && s.name.indexOf('急診') > 0 ? s.name.replace(' 急診', '急診') : ((W.anchors.hospital && W.anchors.hospital.name) || '醫院') + '急診', note: '護理師：健保卡帶了嗎？', items: [
     { label: '掛急診（生命全滿）', price: 300, ok: hungry, why: '你很健康，不要浪費醫療資源。', fn: () => heal(100) },
   ] }),
   garage: () => {
@@ -293,9 +300,9 @@ const SHOPS = {
         fn: () => { E.recolor(v, U.pick(PAINT.filter(c => c !== v.color))); if (P.wanted > 0) { E.clearWanted(); UI.sub('換了顏色，警察認不出你了。', 3); } } },
     ] };
   },
-  gas: () => {
+  gas: (s) => {
     const v = P.veh;
-    return { title: '中壢加油站', note: () => '目前油量 ' + Math.round(v.fuel * 100) + '%', items: () => [
+    return { title: (s && s.name) || '加油站', note: () => '目前油量 ' + Math.round(v.fuel * 100) + '%', items: () => [
       { label: '加滿油', price: Math.max(20, Math.ceil((1 - v.fuel) * 40) * 10), ok: () => v.fuel < 0.97, why: '油箱是滿的。', fn: () => { v.fuel = 1; v.noFuelMsg = false; } },
       { label: '簡易修車', price: 700, ok: () => v.hp < v.spec.hp, why: '這台車沒有壞。', fn: () => { v.hp = v.spec.hp; v.burn = 0; } },
     ] };
@@ -324,6 +331,8 @@ const SHOPS = {
 };
 /* 小吃攤、餐廳外帶窗口：依店名猜賣什麼。[名稱, 價錢, 飽足, 生命, 精神] */
 const STALLFOOD = [
+  [/水果/, [['切盤水果', 60, 14, 14, 5], ['芭樂一袋', 50, 12, 10], ['香蕉一串', 45, 16, 10]]], [/青菜|高麗菜|番茄/, [['水煮玉米', 40, 16, 10], ['番茄一袋', 50, 10, 12]]],
+  [/海產/, [['現烤小卷', 120, 28, 35], ['鮮魚湯', 80, 22, 30]]], [/豬肉|土雞/, [['白斬雞一份', 120, 35, 38], ['滷豬腳', 130, 40, 40]]],
   [/雞排|鹽酥雞|炸|魷魚/, [['大雞排', 80, 35, 40], ['鹽酥雞', 70, 30, 30], ['甜不辣', 40, 15, 10]]],
   [/蚵仔煎/, [['蚵仔煎', 75, 40, 35], ['蚵仔湯', 50, 15, 12]]], [/臭豆腐|鴨血/, [['臭豆腐', 60, 30, 25], ['麻辣鴨血', 60, 25, 20]]],
   [/香腸|大腸/, [['烤香腸', 40, 15, 10], ['大腸包小腸', 65, 35, 25]]], [/滷味|鴨頭|鹽水雞/, [['滷味一盤', 90, 35, 30], ['鹽水雞', 100, 35, 30]]],
@@ -377,17 +386,18 @@ function openShop(s) {
 G.openShop = openShop;
 const TAXI = []; // 計程車目的地：真實地點（W.setupAnchors 之後才知道座標）
 function taxiList() {
-  if (!TAXI.length) for (const id of ['station', 'market', 'market2', 'hospital', 'temple', 'sogo', 'cycu', 'ncu', 'garage', 'river', 'gas', 'police', 'park', 'camp']) { const a = W.anchors[id]; if (!a) continue; const sp = W.spot(id); TAXI.push([a.label || a.name, sp.x, sp.z]); }
+  if (!TAXI.length) for (const id of ['station', 'market', 'market2', 'hospital', 'temple', 'sogo', 'cycu', 'ncu', 'garage', 'river', 'gas', 'police', 'park', 'camp']) { const a = W.anchors[id]; if (!a) continue; const sp = W.spot(id); TAXI.push([a.label || a.name, sp.x, sp.z, 'zhongli', Math.atan2(a.x - sp.x, a.z - sp.z)]); }
+  if (!TAXI.more) { TAXI.more = true; for (const id of W.moreSpots) { const a = W.anchors[id]; if (a.label) TAXI.push([a.label, a.cx, a.cz, a.d, Math.atan2(a.x - a.cx, a.z - a.cz)]); } }
   return TAXI;
 }
 function callTaxi() {
   if (P.veh) return;
   // 跳表：起跳 85 元（1.25 公里），之後每 200 公尺 5 元；路程用直線距離乘 1.3 估算
   const fare = d => { const m = U.dist(P.x, P.z, d[1], d[2]) * 1.3; return 85 + Math.max(0, Math.ceil((m - 1250) / 200)) * 5; };
-  UI.menu({ title: '叫小黃（計程車）', note: '跳表計費（起跳 85 元）。被通緝或出任務時司機不載。', items: taxiList().concat(G.boat ? G.boat.taxi() : []).filter(d => U.dist(P.x, P.z, d[1], d[2]) > 60).map(d => ({
+  UI.menu(W.destMenu({ title: '叫小黃（計程車）', note: '跳表計費（起跳 85 元）。被通緝或出任務時司機不載。', list: taxiList().concat(G.boat ? G.boat.taxi() : []).map(d => ({ n: d[0], x: d[1], z: d[2], d: d[3] || (W.placeAt(d[1], d[2]) || W.places[0]).id, q: d })) /* 碼頭沒有寫區名：照位置查 */, item: ({ q: d }) => ({
     label: d[0] + '（約 ' + (U.dist(P.x, P.z, d[1], d[2]) * 1.3 / 1000).toFixed(1) + ' 公里）', price: fare(d), close: true, ok: () => P.wanted === 0 && !MS.active, why: '司機：我不載麻煩人物，也不耽誤你辦正事！',
-    fn: () => { const h = U.dist(P.x, P.z, d[1], d[2]) * 1.3 / 8 / 3600 + 0.08; placeAt(d[1], d[2], P.yaw); G.life.advance(h); UI.fadeA = 1; UI.fade(0, 1.2); UI.sub('司機：到囉，' + d[0] + '！', 2.5); },
-  })) });
+    fn: () => { const h = U.dist(P.x, P.z, d[1], d[2]) * 1.3 / 8 / 3600 + 0.08; placeAt(d[1], d[2], d[4]); /* 下車時面向目的地 */ G.life.advance(h); UI.fadeA = 1; UI.fade(0, 1.2); UI.sub('司機：到囉，' + d[0] + '！', 2.5); },
+  }) }));
 }
 
 /* ---------- 玩家更新 ---------- */

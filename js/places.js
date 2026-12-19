@@ -4,10 +4,11 @@
 (function () {
 const W = G.world; if (!W.ready) return;
 const A = W.anchors;
-const near0 = (test) => W.findPoi(test, 0, 0);
+const M = window.ZHONGLI_MAP, F = M.first; // F：中壢的道路、店家、站牌排在最前面，各有幾筆。下面這些地點只在中壢找，地圖變大也不會跑到別區
+const near0 = (test) => W.findPoi(test, 0, 0, F.pois);
 const byName = (re, cat) => near0(q => (!cat || q.c === cat) && re.test(q.name));
 // 公車站牌常以地標命名（例如「中壢分局」「太平洋SOGO」），找不到店家資料時用站牌位置
-const bus = re => { let best = null, bd = 1e18; for (const b of W.busStops) if (re.test(b.name)) { const d = b.x * b.x + b.z * b.z; if (d < bd) { bd = d; best = { x: b.x, z: b.z, name: b.name }; } } return best; };
+const bus = re => { let best = null, bd = 1e18; for (let i = 0; i < F.buses; i++) { const b = W.busStops[i]; if (!re.test(b.name)) continue; const d = b.x * b.x + b.z * b.z; if (d < bd) { bd = d; best = { x: b.x, z: b.z, name: b.name }; } } return best; };
 /* 找某點旁邊可以站的路邊（人行道或騎樓前） */
 /* 路邊可以站人的點：沒有人行道、房子貼著馬路蓋的地方，就往路面內縮，直到不會卡在牆裡 */
 W.safeCurb = function (x, z, maxD, inset) {
@@ -33,23 +34,23 @@ W.setupAnchors = function () {
   set('temple', byName(/仁海宮/) || near0(q => q.c === 'temple'), null, 40);
   if (A.temple) A.temple.label = A.temple.name;
   // 老街溪：河道上離車站最近的一點
-  let riv = null, rd = 1e18; for (const w of (window.ZHONGLI_MAP.waterL || [])) { if (!/老街溪/.test(W.name(w.n))) continue; for (let i = 0; i < w.p.length; i += 2) { const d = w.p[i] ** 2 + w.p[i + 1] ** 2; if (d < rd) { rd = d; riv = { x: w.p[i], z: w.p[i + 1], name: '老街溪' }; } } }
+  let riv = null, rd = 1e18; for (const w of M.waterL) { if (!/老街溪/.test(W.name(w.n))) continue; for (let i = 0; i < w.p.length; i += 2) { const d = w.p[i] ** 2 + w.p[i + 1] ** 2; if (d < rd) { rd = d; riv = { x: w.p[i], z: w.p[i + 1], name: '老街溪' }; } } }
   set('river', riv || { x: -640, z: -540, name: '老街溪' }, '老街溪', 60);
   set('gas', near0(q => q.c === 'fuel'), null, 25); if (A.gas) A.gas.label = null;
   set('cvs', near0(q => q.c === 'convenience' && Math.hypot(q.x, q.z) > 60), null, 10); if (A.cvs) A.cvs.label = null;
   set('hardware', byName(/五金/) || near0(q => q.c === 'hardware') || near0(q => q.c === 'shop'), null, 10); if (A.hardware) A.hardware.label = null;
   set('cloth', near0(q => q.c === 'clothes' && Math.hypot(q.x, q.z) > 80), null, 10); if (A.cloth) A.cloth.label = null;
   // 阿義修車廠是虛構的店，放在工業區的路邊（不佔用真實店家的名字）
-  let gar = null; for (const l of (window.ZHONGLI_MAP.land || [])) if (l.t === 3) { const c = W.geo.centroid(l.p), d = Math.hypot(c[0], c[1]); if (d > 450 && d < 1600 && (!gar || d < gar.d)) gar = { x: c[0], z: c[1], d, name: '阿義修車廠' }; }
+  let gar = null; for (const l of M.landB) if (l.t === 3) { const c = W.geo.centroid(l.p), d = Math.hypot(c[0], c[1]); if (d > 450 && d < 1600 && (!gar || d < gar.d)) gar = { x: c[0], z: c[1], d, name: '阿義修車廠' }; }
   set('garage', gar || { x: 620, z: 380, name: '阿義修車廠' }, null, 15); if (A.garage) A.garage.label = null;
   { const b = byName(/檳榔/); set('betel', b && Math.hypot(b.x, b.z) < 900 ? b : { x: 160, z: -260, name: '檳榔攤' }, null, 10); } if (A.betel) A.betel.label = null;
   set('park', byName(/^中正公園$/, 'park') || byName(/中正公園/) || near0(q => q.c === 'park'), null, 70); if (A.park) A.park.label = A.park.name;
   // 鐵皮倉庫：離市中心遠一點、靠路的工業地
-  let ware = null; for (const l of (window.ZHONGLI_MAP.land || [])) if (l.t === 3) { const c = W.geo.centroid(l.p), d = Math.hypot(c[0], c[1]); if (d > 1800 && d < 4000 && (!ware || d < ware.d)) ware = { x: c[0], z: c[1], d, name: '鐵皮倉庫區' }; }
+  let ware = null; for (const l of M.landB) if (l.t === 3) { const c = W.geo.centroid(l.p), d = Math.hypot(c[0], c[1]); if (d > 1800 && d < 4000 && (!ware || d < ware.d)) ware = { x: c[0], z: c[1], d, name: '鐵皮倉庫區' }; }
   set('ware', ware || { x: -1500, z: -1100, name: '鐵皮倉庫區' }, '鐵皮倉庫區', 60);
   set('home', residentialNear(st.x, st.z), null, 6); if (A.home) A.home.label = null;
   // ---- 商店（固定、全域）----
-  const S = (id, a, name, icon, color, o) => { if (!a) return; const c = o && o.veh ? { x: a.cx, z: a.cz } : { x: a.cx, z: a.cz }; W.shops.push(Object.assign({ id, name, x: c.x, z: c.z, r: 2.6, icon, color }, o || {})); };
+  const S = (id, a, name, icon, color, o) => { if (!a) return; a.icon = true; /* 大地圖：名字寫在圖示下面 */ const c = o && o.veh ? { x: a.cx, z: a.cz } : { x: a.cx, z: a.cz }; W.shops.push(Object.assign({ id, name, x: c.x, z: c.z, r: 2.6, icon, color }, o || {})); };
   S('black', A.ware, '黑市阿龍', '黑', '#b84dff');
   S('hospital', A.hospital, A.hospital ? A.hospital.name + ' 急診' : '急診', '醫', '#ff5a5a', { r: 3 });
   S('cvs', A.cvs, A.cvs ? A.cvs.name : '便利商店', '超', '#39d98a');
@@ -63,10 +64,81 @@ W.setupAnchors = function () {
   S('cloth', A.cloth, A.cloth ? A.cloth.name : '服飾店', '衣', '#ff8fd0');
   S('temple', A.temple, (A.temple ? A.temple.name : '廟') + '　上香', '廟', '#ff9f40', { r: 3 });
   S('home', A.home, '出租套房', '家', '#7dd3ff', { r: 2.4, noMarker: true });
+  moreSpots(S);
   // 分局門口停兩台警車
   if (A.police) for (let k = 0; k < 2; k++) W.policePark.push({ x: A.police.cx + Math.sin(A.police.cyaw) * (k * 6 - 3), z: A.police.cz + Math.cos(A.police.cyaw) * (k * 6 - 3), yaw: A.police.cyaw });
 };
-function residentialNear(x, z) { let best = null, bd = 1e18; for (const r of W.roads) { if (r.c !== 7 || r.n < 0) continue; const i = Math.floor(r.p.length / 4) * 2, d = (r.p[i] - x) ** 2 + (r.p[i + 1] - z) ** 2; if (d > 250 * 250 && d < bd) { bd = d; best = { x: r.p[i], z: r.p[i + 1], name: W.name(r.n) }; } } return best; }
+/* ---------- 後來加的行政區的地標 ----------
+   [代號, 行政區, 地圖上的名字, 找法（店家地標、公車站牌的名字，依序試）, 半徑, 商店代號]。都只用來逛、搭車、看病、加油、上香、吃東西，任務不放在這些真實地點。
+   路邊位置要查建築碰撞，所以打包地圖時就算好放在骨幹（M.spots），開場不用等那幾區下載完。 */
+const MORE = [
+  ['nlStation', 'neili', '內壢火車站', [/^內壢火車站$/, /^內壢$/], 90], ['nlYzu', 'neili', '元智大學', [/^元智大學$/], 200], ['nlCarre', 'neili', '內壢家樂福', [/^內壢家樂福$/, /^家樂福/], 70], ['nlMarket', 'neili', '內壢菜市場', [/^內壢菜市場$/], 60, 'dmarket'], ['nlCulture', 'neili', '內壢文化公園', [/^內壢文化公園$/], 90],
+  ['nlTemple', 'neili', '內壢復興宮', [/^內壢復興宮$/, /^復興宮$/], 40, 'temple'], ['nlPark', 'neili', '內壢自強公園', [/^內壢自強公園$/], 80], ['nlHigh', 'neili', '內壢高中', [/^內壢高中$/], 100], ['nlJunior', 'neili', '內壢國中', [/^內壢國中$/], 90], ['nlGas', 'neili', null, 'fuel', 25, 'gas'],
+  ['tyStation', 'taoyuan', '桃園車站', [/^(臺鐵|台鐵)?桃園(火車站|車站)?$/], 130], ['tyGov', 'taoyuan', '桃園市政府', [/^桃園市政府$/], 80], ['tyTemple', 'taoyuan', '桃園景福宮（大廟）', [/^(桃園)?景福宮/], 40, 'temple'], ['tyNight', 'taoyuan', '桃園觀光夜市', [/^桃園觀光夜市/, /^觀光夜市$/], 80, 'food'],
+  ['tyMall', 'taoyuan', '統領商圈', [/^統領(百貨|廣場|購物)/], 70], ['tyArt', 'taoyuan', '中正藝文特區', [/^中正藝文特區$/, /^桃園展演中心/], 130], ['tyHosp', 'taoyuan', '桃園醫院', [/^(衛生福利部|衛福部)桃園醫院$/, /^桃園醫院$/], 80, 'hospital'], ['tyTiger', 'taoyuan', '虎頭山公園', [{ stop: /^虎頭山公園$/ }, /^虎頭山公園$/], 140], ['tyGas', 'taoyuan', null, 'fuel', 25, 'gas'],
+  ['bdOffice', 'bade', '八德區公所', [/^八德區公所/], 50], ['bdTemple', 'bade', '八德三元宮', [/^(八德)?三元宮/], 40, 'temple'], ['bdMarket', 'bade', '大湳市場', [/^大湳市場$/], 70, 'dmarket'], ['bdPond', 'bade', '八德埤塘生態公園', [/^八德埤塘/], 150], ['bdMall', 'bade', '廣豐新天地', [/^廣豐新天地/, /^國賓影城/], 70], ['bdArmy', 'bade', '國防大學', [/^國防大學/], 150], ['bdGas', 'bade', null, 'fuel', 25, 'gas'],
+  ['ltPond', 'longtan', '龍潭大池', [/^龍潭大池$/, /^龍潭大池/, /^龍潭觀光大池/], 220], ['ltOffice', 'longtan', '龍潭區公所', [/^龍潭區公所$/], 50], ['ltTemple', 'longtan', '龍潭龍元宮', [/^(龍潭)?龍元宮/], 40, 'temple'], ['ltOld', 'longtan', '三坑老街', [/^三坑老街$/, /^三坑$/], 80, 'dmarket'], ['ltHakka', 'longtan', '客家文化館', [/客家文化館$/, /^桃園市客家/], 80], ['ltFun', 'longtan', '小人國', [/^小人國(主題樂園)?$/, /^小人國/], 150], ['ltDam', 'longtan', '石門大草坪', [/^石門大草坪/, /石門大草原/, /^石門水庫服務中心/], 130], ['ltHosp', 'longtan', '國軍桃園總醫院', [/^國軍桃園總醫院$/], 90, 'hospital'], ['ltGas', 'longtan', null, 'fuel', 25, 'gas'],
+  ['pzOffice', 'pingzhen', '平鎮區公所', [/^平鎮區公所/], 50], ['pzPolice', 'pingzhen', '平鎮分局', [/平鎮分局/], 45], ['pzPark', 'pingzhen', '新勢公園', [/^新勢公園$/, /新勢公園/], 90], ['pzMarket', 'pingzhen', '和平市場', [/^和平市場$/], 60, 'dmarket'], ['pzTemple', 'pingzhen', '平鎮褒忠祠', [/褒忠(祠|亭)/, /義民廟/], 50, 'temple'], ['pzYunnan', 'pingzhen', '雲南文化公園', [/^雲南文化公園/], 80], ['pzHosp', 'pingzhen', '聯新醫院', [/^聯新(國際)?醫院$/], 70, 'hospital'], ['pzGas', 'pingzhen', null, 'fuel', 25, 'gas'],
+];
+W.moreSpots = [];
+/* 內壢不是行政區（在中壢區裡面），但大家都當成一個地方：跟各區同一級，選單自己一頁、大地圖有大字、走進去顯示名字。範圍是照車站、元智、內定、自強一帶大略圈的 */
+const ZONES = [{ id: 'neili', name: '內壢', in: 'zhongli', c: [3150, -2300, 1], rings: [[1900, -3900, 2600, -4600, 5600, -4600, 5600, -900, 2700, -900, 2050, -1350]] }];
+W.places = []; { const z = ZONES.filter(q => W.districts.length > 1 && W.districts.some(d => d.id === q.in)); for (const d of W.districts) { W.places.push(d); for (const q of z) if (q.in === d.id) W.places.push(q); } }
+/* 這裡是哪裡（行政區，或區裡面另外叫得出名字的地方，例如內壢） */
+W.placeAt = (x, z) => { const d = W.districtAt(x, z); if (d) for (const q of W.places) if (q.in === d.id && q.rings.some(r => W.geo.pip(r, x, z))) return q; return d; };
+W.findSpots = function () { // 打包地圖時呼叫（tools/packmap.js）：回傳 [代號, x, z, 路邊 x, 路邊 z, 朝向, 原名]
+  const out = [], miss = [], P = M.pois, r2 = v => Math.round(v * 100) / 100;
+  for (const [id, d, label, how] of MORE) {
+    const D = W.places.find(q => q.id === d); if (!D) continue; const c = D.c || [0, 0], inD = q => (W.placeAt(q.x, q.z) || {}).id === d; let best = null;
+    const near = (n0, list, ok, nm) => { let bd = 1e18; for (let i = n0; i < list.length; i++) { const q = list[i]; if (!ok(q)) continue; const e = (q.x - c[0]) ** 2 + (q.z - c[1]) ** 2 - (q.area ? 1e9 : 0); if (e < bd && inD(q)) { bd = e; best = { x: q.x, z: q.z, n: nm(q) }; } } return best; }; // 有畫出範圍的（area）優先：位置比站牌準
+    if (how === 'fuel') near(0, P, q => q.c === 'fuel', q => q.name || W.name(q.n)); else for (const h of how) { const re = h.stop || h; if ((!h.stop && near(0, P, q => re.test(q.name || W.name(q.n)), q => q.name || W.name(q.n))) || near(0, W.busStops, q => re.test(q.name), q => q.name)) break; } /* { stop }：只找公車站牌（形狀彎彎的大公園，中心點會落在公園外面） */
+    if (!best) { miss.push(id + ' ' + (label || how)); continue; } const k = curb(best.x, best.z); out.push([id, r2(best.x), r2(best.z), r2(k.x), r2(k.z), Math.round(k.yaw * 1e4) / 1e4, best.n]);
+  }
+  W.spotsMiss = miss; return out;
+};
+function moreSpots(S) {
+  W.moreSpots.length = 0; const got = new Map((M.spots || []).map(q => [q[0], q])), ICON = { temple: ['廟', '#ff9f40', { r: 3 }], food: ['食', '#ff7a3d', { r: 3 }], dmarket: ['食', '#ff7a3d', { r: 3 }], hospital: ['醫', '#ff5a5a', { r: 3 }], gas: ['油', '#ffb347', { r: 8, veh: true }] };
+  for (const [id, d, label, , r, shop] of MORE) {
+    const q = got.get(id); if (!q) continue; A[id] = { id, d, x: q[1], z: q[2], cx: q[3], cz: q[4], cyaw: q[5], label: label || null, r, name: label || q[6] }; W.moreSpots.push(id);
+    if (shop) S(shop, A[id], shop === 'temple' ? label + '　上香' : shop === 'hospital' ? label + ' 急診' : A[id].name || '加油站', ICON[shop][0], ICON[shop][1], ICON[shop][2]);
+  }
+}
+/* 新的幾區的市中心（車站、大廟、市場、區公所旁邊）：巷子裡也有店面（cityb.js） */
+const DOWN = [['tyStation', 650], ['tyTemple', 600], ['tyMall', 450], ['nlStation', 450], ['nlMarket', 400], ['bdMarket', 450], ['bdOffice', 450], ['ltOffice', 400], ['ltTemple', 450], ['pzPolice', 300]];
+W.downtown = (x, z) => DOWN.some(([id, r]) => { const a = A[id]; return a && (a.x - x) ** 2 + (a.z - z) ** 2 < r * r; });
+/* 一群同類地點裡離 (x,z) 最近的代號（例：倒下時送到最近的醫院） */
+W.nearestSpot = function (ids, x, z) { let b = ids[0], bd = 1e18; for (const id of ids) { const a = A[id]; if (!a) continue; const e = (a.cx - x) ** 2 + (a.cz - z) ** 2; if (e < bd) { bd = e; b = id; } } return b; };
+/* 大地圖：縮得很小的時候只留每區最重要的地標，加上大大的區名；放大一點才把其他地標、公廁標出來 */
+const TOP = ['station', 'tyStation', 'ltPond', 'bdOffice', 'pzOffice'];
+W.labelOk = (id, a, sc) => sc >= 0.075 || TOP.includes(id);
+/* 大大的區名放哪裡：避開可接任務的人、國道入口的圖示（大地圖上會往旁邊錯開，所以每個人留寬一點），也不要互相疊在一起；挪也只挪到自己那一區裡面（不然「中壢區」會跑到平鎮） */
+const LBOFF = []; for (const dy of [0, 1, -1, 2, -2, 3, -3, 4, -4]) for (const dx of [0, 0.7, -0.7, 1.4, -1.4]) LBOFF.push([dx, dy * 34]); LBOFF.sort((a, b) => Math.hypot(a[0] * 60, a[1]) - Math.hypot(b[0] * 60, b[1]));
+W.placeLabels = (toPx, sc) => { if (sc >= 0.16 || W.districts.length < 2) return []; const MS = G.missions, hit = (R, L) => L.some(o => o[0] < R[0] + R[2] && o[0] + o[2] > R[0] && o[1] < R[1] + R[3] && o[1] + o[3] > R[1]), busy = (!MS || MS.active ? [] : MS.givers.map(g => toPx(g.x, g.z)).map(q => [q[0] - 44, q[1] - 40, 88, 80])).concat(((G.hwmap || {}).entries || []).map(e => toPx(e.x, e.z)).map(q => [q[0] - 14, q[1] - 14, 28, 28])) /* 國道入口的綠色圖示也避開 */, out = [], k0 = toPx(1000, 0)[0] - toPx(0, 0)[0] > 0 ? (toPx(1000, 0)[0] - toPx(0, 0)[0]) / 1000 : 1; /* k0：每公尺幾個像素（大地圖北朝上，沒有旋轉） */
+  for (const d of W.places) { const q = toPx(d.c[0], d.c[1] + (d.in ? -700 : 900)), w = d.name.length * 23 + 8; let R = null; for (const [fx, dy] of LBOFF) { const dx = fx * w, T = [q[0] + dx - w / 2, q[1] + dy - 14, w, 28]; if (!hit(T, busy) && !hit(T, out.map(o => o.box)) && [-0.5, 0, 0.5].every(f => W.placeAt(d.c[0] + (dx + f * w) / k0, d.c[1] + (d.in ? -700 : 900) + dy / k0) === d)) { R = T; break; } } if (!R) R = [q[0] - w / 2, q[1] - 14, w, 28]; out.push({ d, x: R[0] + w / 2, y: R[1] + 14, box: R }); }
+  return out; };
+W.placeBoxes = (toPx, sc) => W.placeLabels(toPx, sc).map(o => o.box); /* 大大的區名佔的地方：其他的字要避開（ui.js） */
+G.mapMarks.push((c, toPx, o) => {
+  if (o.mini || o.sc >= 0.16 || W.districts.length < 2) return; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  for (const { d, x, y } of W.placeLabels(toPx, o.sc)) { c.font = '900 22px ' + W.FONT; c.lineWidth = 5; c.strokeStyle = 'rgba(16,20,26,.85)'; c.strokeText(d.name, x, y); c.fillStyle = '#ffe9a8'; c.fillText(d.name, x, y); } c.restore();
+});
+/* 目的地選單（計程車、公車）：鍵盤只能選 1～9，所以先列目前這一區的前幾個，其他放在下一頁，別區各自一頁。
+   o：{ title, note, list: [{ n 名稱, x, z, d 行政區代號 }], item(目的地) → 選單項目 } */
+W.destMenu = function (o) {
+  const p = G.player, L = o.list.filter(q => Math.hypot(q.x - p.x, q.z - p.z) > (o.min || 60)), DS = W.places.filter(d => L.some(q => q.d === d.id)), N = 7, of = id => L.filter(q => q.d === id), here = (W.placeAt(p.x, p.z) || W.places[0]).id;
+  if (DS.length < 2) return { title: o.title, note: o.note, items: L.map(o.item) };
+  const page = (d, k) => { const a = of(d.id), it = a.slice(k * N, k * N + N).map(o.item); if (a.length > (k + 1) * N) it.push({ label: '下一頁 →', fn: () => UI.menu(page(d, k + 1)) }); it.push({ label: '← 回上一頁', fn: () => UI.menu(k ? page(d, k - 1) : main()) }); return { title: o.title + '・' + d.name, note: o.note, items: it }; };
+  const main = () => { const a = of(here), d0 = DS.find(d => d.id === here), top = Math.max(1, 8 - DS.filter(d => d.id !== here).length), it = a.slice(0, top).map(o.item); if (a.length > top) it.push({ label: d0.name + '的其他地點（' + (a.length - top) + ' 個）→', fn: () => UI.menu(page(d0, 0)) }); for (const d of DS) if (d.id !== here) it.push({ label: '去' + d.name + '（' + of(d.id).length + ' 個地點）→', fn: () => UI.menu(page(d, 0)) }); return { title: o.title, note: o.note, items: it }; };
+  return main();
+};
+function residentialNear(x, z) { let best = null, bd = 1e18; for (let k = 0; k < F.roads; k++) { const r = W.roads[k]; if (r.c !== 7 || r.n < 0) continue; const i = Math.floor(r.p.length / 4) * 2, d = (r.p[i] - x) ** 2 + (r.p[i + 1] - z) ** 2; if (d > 250 * 250 && d < bd) { bd = d; best = { x: r.p[i], z: r.p[i + 1], name: W.name(r.n) }; } } return best; }
+/* 跨進另一個行政區：畫面上方顯示區名。在區界上來回走不會一直跳（要在新的區裡待 1.5 秒） */
+const D_EN = { '中壢區': 'Zhongli District', '桃園區': 'Taoyuan District', '八德區': 'Bade District', '平鎮區': 'Pingzhen District', '龍潭區': 'Longtan District', '內壢': 'Neili' };
+let dT = 0, dNow = null, dNew = null, dWait = 0;
+G.onTick.push(dt => {
+  if ((dT -= dt) > 0 || !G.started) return; dT = 0.5; const p = G.player, d = W.placeAt(p.x, p.z); if (!d) return;
+  if (!dNow) { dNow = d; return; } if (d === dNow) { dNew = null; return; }
+  if (dNew !== d) { dNew = d; dWait = 0; } else if ((dWait += 0.5) >= 1.5) { dNow = d; dNew = null; G.district = d; if (!(G.missions && G.missions.active && UI.banT > 0)) UI.banner(d.name, '進入' + d.name + '　' + (D_EN[d.name] || ''), '#ffe9a8', 3); }
+});
 /* 補給品：武器、血包、防彈衣、錢放在真實地點旁邊 */
 W.placePickups = function () {
   const E = G.ent, at = (a, dx, dz) => { if (!a) return null; const c = W.safeCurb(a.cx + dx, a.cz + dz, 80, -1); return c; };

@@ -19,14 +19,17 @@ function edgePts(e, s0, s1, out) {
   const q1 = at(b); push(q1[0], q1[1]);
 }
 const okDir = (e, fwd, drive) => !drive || !((e.o === 1 && !fwd) || (e.o === -1 && fwd));
-/* 二元堆積 */
-function Heap() { this.a = []; }
-Heap.prototype.push = function (f, v) { const a = this.a; a.push([f, v]); let c = a.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (a[p][0] <= a[c][0]) break; const t = a[p]; a[p] = a[c]; a[c] = t; c = p; } };
-Heap.prototype.pop = function () { const a = this.a, top = a[0], last = a.pop(); if (a.length) { a[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === c) break; const t = a[m]; a[m] = a[c]; a[c] = t; c = m; } } return top; };
+/* 二元堆積：兩個數字陣列（先後順序、路口），重複使用，不產生垃圾 */
+let HF = new Float64Array(4096), HV = new Int32Array(4096), HN = 0;
+function hpush(f, v) { if (HN === HF.length) { const F = new Float64Array(HN * 2), V = new Int32Array(HN * 2); F.set(HF); V.set(HV); HF = F; HV = V; } let c = HN++; while (c > 0) { const p = (c - 1) >> 1; if (HF[p] <= f) break; HF[c] = HF[p]; HV[c] = HV[p]; c = p; } HF[c] = f; HV[c] = v; }
+function hpop() { // 拿掉最前面的（呼叫前先看 HF[0]、HV[0]）
+  const f = HF[--HN], v = HV[HN]; let c = 0; for (;;) { let m = 2 * c + 1; if (m >= HN) break; if (m + 1 < HN && HF[m + 1] < HF[m]) m++; if (HF[m] >= f) break; HF[c] = HF[m]; HV[c] = HV[m]; c = m; } HF[c] = f; HV[c] = v;
+}
 
 let gScore = null, from = null, fromE = null, seen = null, stamp = 0;
-/* 找路：回傳 { pts:[x,z,...], len, steps:[{x,z,ri}] }；drive=true 遵守單行道；offHw=true 走平面道路（要去國道的匝道入口：不要先從別的入口繞國道過去） */
-NAV.find = function (ax, az, bx, bz, drive, offHw) {
+/* 找路：回傳 { pts:[x,z,...], len, steps:[{x,z,ri}] }；drive=true 遵守單行道；offHw=true 走平面道路（要去國道的匝道入口：不要先從別的入口繞國道過去）。
+   很遠的路線（4 公里以上，跨區）：兩頭 1.2 公里以外不看停車場通道、車道出入口（佔一半的路，不會拿來穿越），找不到再全部算一次（full） */
+NAV.find = function (ax, az, bx, bz, drive, offHw, full) {
   const filt = e => e.c <= 9;
   const pp = G.player.veh || G.player, s = W.nearestEdge(ax, az, 160, filt, Math.abs(ax - pp.x) + Math.abs(az - pp.z) < 6 && pp.y > 1.5 ? pp.y : undefined), t = W.nearestEdge(bx, bz, 220, filt); // 起點在國道橋面上：從國道出發
   if (!s || !t) return null;
@@ -34,8 +37,8 @@ NAV.find = function (ax, az, bx, bz, drive, offHw) {
   if (!gScore || gScore.length !== N) { gScore = new Float64Array(N); from = new Int32Array(N); fromE = new Int32Array(N); seen = new Uint32Array(N); }
   stamp++;
   const H = q => Math.hypot(J[q].x - bx, J[q].z - bz);
-  const heap = new Heap();
-  const open = (q, g, pj, pe) => { if (seen[q] === stamp && gScore[q] <= g) return; seen[q] = stamp; gScore[q] = g; from[q] = pj; fromE[q] = pe; heap.push(g + H(q), q); };
+  const far = !full && Math.hypot(bx - ax, bz - az) > 4000, LQ = 1200 * 1200; HN = 0;
+  const open = (q, g, pj, pe) => { if (seen[q] === stamp && gScore[q] <= g) return; seen[q] = stamp; gScore[q] = g; from[q] = pj; fromE[q] = pe; hpush(g + H(q), q); };
   const se = s.e, te = t.e;
   // 同一段路：直接沿路走
   if (se === te && okDir(se, t.s >= s.s, drive)) { const pts = [ax, az]; edgePts(se, s.s, t.s, pts); pts.push(bx, bz); return { pts, len: Math.abs(t.s - s.s) }; }
@@ -45,19 +48,19 @@ NAV.find = function (ax, az, bx, bz, drive, offHw) {
   if (okDir(te, true, drive)) goal.set(te.a, t.s);
   if (okDir(te, false, drive)) goal.set(te.b, te.len - t.s);
   let best = -1, bestG = 1e18, it = 0;
-  while (heap.a.length && it++ < 60000) {
-    const [f, q] = heap.pop(); if (f - H(q) > gScore[q] + 1e-6) continue;
+  while (HN && it++ < 400000) {
+    const f = HF[0], q = HV[0]; hpop(); if (f - H(q) > gScore[q] + 1e-6) continue;
     if (f >= bestG) break;
     if (goal.has(q)) { const g = gScore[q] + goal.get(q); if (g < bestG) { bestG = g; best = q; } }
-    const es = J[q].e; if (!es) continue;
+    const jq = J[q], es = jq.e; if (!es) continue; const big = far && (jq.x - ax) ** 2 + (jq.z - az) ** 2 > LQ && (jq.x - bx) ** 2 + (jq.z - bz) ** 2 > LQ;
     for (const id of es) {
-      const e = EDG[id]; if (!filt(e)) continue;
+      const e = EDG[id]; if (e.c > 9 || (big && e.c === 9)) continue;
       const fwd = e.a === q, o = fwd ? e.b : e.a; if (!okDir(e, fwd, drive)) continue;
       if (o === q) continue;
       open(o, gScore[q] + e.len * (e.mw ? (offHw ? 8 : drive ? (e.mw === 1 ? 0.55 : 0.85) : 4) : e.c >= 8 ? 1.35 : e.c >= 6 ? 1.1 : 1), q, id); // 小巷子稍微不鼓勵；開車走國道比較快，走路不走國道
     }
   }
-  if (best < 0) return drive ? NAV.find(ax, az, bx, bz, false, offHw) : null;
+  if (best < 0) return far ? NAV.find(ax, az, bx, bz, drive, offHw, true) : drive ? NAV.find(ax, az, bx, bz, false, offHw, true) : null;
   // 回溯
   const chain = []; let q = best;
   while (q >= 0) { chain.push([q, fromE[q]]); q = from[q]; }
@@ -82,7 +85,10 @@ function currentTarget() {
 /* 玩家在路線上的位置：回傳最近的線段索引與投影點 */
 function project(pts, x, z) {
   let bi = 0, bd = 1e18, bx = pts[0], bz = pts[1], bt = 0;
-  for (let i = 0; i + 3 < pts.length; i += 2) { const q = W.geo.near(x, z, pts[i], pts[i + 1], pts[i + 2], pts[i + 3]); if (q[3] < bd) { bd = q[3]; bi = i; bx = q[0]; bz = q[1]; bt = q[2]; } }
+  for (let i = 0, n = pts.length - 3; i < n; i += 2) { // 每格都要算、路線可能有一兩千個點：不產生陣列
+    const px = pts[i], pz = pts[i + 1], dx = pts[i + 2] - px, dz = pts[i + 3] - pz, L = dx * dx + dz * dz; let t = L > 1e-9 ? ((x - px) * dx + (z - pz) * dz) / L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = px + dx * t, qz = pz + dz * t, d = (x - qx) * (x - qx) + (z - qz) * (z - qz); if (d < bd) { bd = d; bi = i; bx = qx; bz = qz; bt = t; }
+  }
   return { i: bi, x: bx, z: bz, d: Math.sqrt(bd), t: bt };
 }
 NAV.project = project;

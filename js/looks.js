@@ -297,7 +297,7 @@ function srcPix(img) {
   if (SRC.size > 6) SRC.delete(SRC.keys().next().value);
   return s;
 }
-function outOf(s, data) { const cv = canvasOf(s.w, s.h); cv.getContext('2d').putImageData(new ImageData(data, s.w, s.h), 0, 0); return texOf(cv); }
+function outOf(s, data) { const cv = canvasOf(s.w, s.h); cv.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(data, s.w, s.h), 0, 0); return texOf(cv); }
 /* 頭髮換色：保留明暗（依跟平均亮度的比例），色相換成目標 */
 function hairLUT(T, Lref) { const t = new Uint8ClampedArray(768); for (let L = 0; L < 256; L++) { const k = Math.pow((L + 6) / (Lref + 6), 0.78); t[L * 3] = T[0] * k; t[L * 3 + 1] = T[1] * k; t[L * 3 + 2] = T[2] * k; } return t; }
 /* 衣服換色：深色衣服的雜訊比較大，明暗壓一點 */

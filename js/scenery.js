@@ -19,7 +19,8 @@
   let ROOMS = [];
   const roomAt = (x, z) => { for (const rm of ROOMS) { const b = rm.bb || (rm.bb = [Math.min(rm.poly[0], rm.poly[2], rm.poly[4], rm.poly[6]), Math.min(rm.poly[1], rm.poly[3], rm.poly[5], rm.poly[7]), Math.max(rm.poly[0], rm.poly[2], rm.poly[4], rm.poly[6]), Math.max(rm.poly[1], rm.poly[3], rm.poly[5], rm.poly[7])]); if (x < b[0] - 0.5 || x > b[2] + 0.5 || z < b[1] - 0.5 || z > b[3] + 0.5) continue; if (W.geo.pip(rm.poly, x, z)) return rm; } return null; };
   let KEEP = [];
-  const keepClear = (x, z) => KEEP.some(k => (k[0] - x) * (k[0] - x) + (k[1] - z) * (k[1] - z) < 484);
+  const plaza = (x, z, m) => !!W.landmarks && W.landmarks.plaza(x, z, m); // 火車站前的廣場
+  const keepClear = (x, z) => plaza(x, z, 1) || KEEP.some(k => (k[0] - x) * (k[0] - x) + (k[1] - z) * (k[1] - z) < 484);
   function free(x, z, r) {
     if (keepClear(x, z)) return false;
     if (W.dockPath && W.dockPath(x, z, r + 0.25)) return false;
@@ -43,7 +44,7 @@
     const rotPoly = (x, z, w, d, ry, h) => { const cs = Math.cos(ry), sn = Math.sin(ry), P = (u, o) => [x + u * cs + o * sn, z - u * sn + o * cs], a = P(-w / 2, -d / 2), b = P(w / 2, -d / 2), e = P(w / 2, d / 2), f = P(-w / 2, d / 2); W.addPoly([a[0], a[1], b[0], b[1], e[0], e[1], f[0], f[1]], h, T); };
 
     /* ---------- 1. 圍牆 ---------- */
-    const STYLE = { 10: 'school', 14: 'hospital', 9: 'temple', 3: 'factory', 8: 'site' };
+    const STYLE = { 10: 'school', 14: 'hospital', 9: 'temple', 3: 'factory', 8: 'site', 17: 'factory' };
     const railIn = (p) => { for (const rl of W.railTile.get(K) || []) for (let i = 0; i < rl.p.length; i += 2) if (W.geo.pip(p, rl.p[i], rl.p[i + 1])) return true; return false; };
     /* 一段直牆 A→B（各種樣式），回傳碰撞高度 */
     function wallRun(ax, az, bx, bz, st, seed) {
@@ -113,7 +114,7 @@
         for (let q = 0; q < k; q++) {
           const t = (q + 0.5) / k, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
           // 只蓋這個區塊範圍內的；路、建築、水、店面前面都留空；每 40 公尺留一個門
-          const ok = inT(x, z) && !nearAnyRoad(x, z, 1.2) && !W.hitsSolid(x, z, 0.45) && !roomAt(x, z) && !(W.waterBlock && W.waterBlock(x, z, 0.5)) && (Math.round(q * 2.4 + i * 7) % 40 > 3);
+          const ok = inT(x, z) && !plaza(x, z, 2) && !nearAnyRoad(x, z, 1.2) && !W.hitsSolid(x, z, 0.45) && !roomAt(x, z) && !(W.waterBlock && W.waterBlock(x, z, 0.5)) && (Math.round(q * 2.4 + i * 7) % 40 > 3);
           if (ok) { if (run < 0) run = q; } else flush(q);
         }
         flush(k);
@@ -128,11 +129,21 @@
     const flowers = (x, z, seed) => { const y = gy(x, z); det.ell(x, y + 0.08, z, 0.5, 0.1, 0.45, { color: 0x4a8a3c, w: 6, h: 2, t1: Math.PI / 2 }); for (let k = 0; k < 6; k++) { const a = H(seed + k, 3) * TAU, r = 0.1 + H(seed + k, 5) * 0.35; det.box(x + Math.cos(a) * r, y + 0.19, z + Math.sin(a) * r, 0.09, 0.06, 0.09, { color: [0xe84a7a, 0xf4d03f, 0xffffff, 0xe67e22, 0xc070d0][(seed + k) % 5], bottom: false }); } };
     const pots = (x, z, ry, n, seed) => { const cs = Math.cos(ry), sn = Math.sin(ry), y = gy(x, z); for (let k = 0; k < n; k++) { const u = (k - (n - 1) / 2) * 0.48, px = x + u * cs, pz = z - u * sn, pc = [0xb5651d, 0x8a4a2a, 0x2f6b8a, 0xd8d2c4][(seed + k) % 4]; vc.cyl(px, y + 0.18, pz, 0.15, 0.19, 0.36, 6, { color: pc, caps: false }); const g = GREEN[(seed + k) % GREEN.length]; vc.ell(px, y + 0.52, pz, 0.24, 0.26, 0.24, { color: g, color2: G.models.shade(g, 0.85), w: 5, h: 3 }); } };
     const weeds = (x, z, seed) => { const y = gy(x, z); for (let k = 0; k < 3; k++) { const a = H(seed + k, 7) * TAU, r = H(seed + k, 9) * 0.6; det.ell(x + Math.cos(a) * r, y + 0.1, z + Math.sin(a) * r, 0.16, 0.12, 0.16, { color: [0x6a7a3a, 0x7a8a40, 0x5a6a30][k % 3], w: 4, h: 2 }); } };
-    const OPEN_SKIP = { 4: 1, 5: 1, 6: 1, 11: 1, 12: 1, 13: 1, 15: 1, 16: 1 };
+    const OPEN_SKIP = { 4: 1, 5: 1, 6: 1, 11: 1, 12: 1, 13: 1, 15: 1, 16: 1, 17: 1 };
     /* 先把整個區塊切成 8 m 的格子，找出空地格；種類用 24 m 的大格決定，相鄰的空地連成一大片（大草坪、一整塊圍起來的空地、整片菜園）*/
     const STEP = 8, NG = Math.round((X1 - X0) / STEP), cell = new Array(NG * NG).fill(null); let nl = 0;
+    /* 郊外：離房子遠、地圖上又只寫「住宅區」或什麼都沒寫的地方，原本會是一大片空白的水泥地。改成長草的空地，零星幾棵樹、灌木。鋪在馬路下面（比路面低），所以可以一路鋪到路邊 */
+    const WILD = { 1: 1, 2: 1 }, wild = new Uint8Array(NG * NG); let nWild = 0;
+    for (let a = 0; a < NG; a += 4) for (let b = 0; b < NG; b += 4) { // 一次看 32 公尺的一格：房子稀疏的地方才往下看 16 個小格
+      const ci = Math.floor((X0 + a * STEP) / 32), cj = Math.floor((Z0 + b * STEP) / 32); if (W.density(ci, cj) >= 1) continue; let d = 0; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) d += W.density(ci + u, cj + v); if (d >= 6) continue;
+      const urb = W.urbCell(ci, cj); for (let i = a; i < a + 4; i++) for (let j = b; j < b + 4; j++) { const x = X0 + (i + 0.5) * STEP, z = Z0 + (j + 0.5) * STEP, land = W.landAt(x, z); if ((land ? !WILD[land.t] : !urb) || W.nearBld(x, z, 11) || plaza(x, z, 6) || (W.inMarket && W.inMarket(x, z))) continue; wild[i * NG + j] = 1; nWild++; }
+      if (b === 12) yield 'deco-wild';
+    }
+    for (let i = 0; i < NG; i++) for (let j = 0; j < NG; j++) { if (!wild[i * NG + j]) continue; let e = j; while (e + 1 < NG && wild[i * NG + e + 1]) e++; const x0 = X0 + i * STEP, z0 = Z0 + j * STEP, z1 = Z0 + (e + 1) * STEP; quadFlat(base, [x0, z0, x0 + STEP, z0, x0 + STEP, z1, x0, z1], 0.026, S.grass, 0xdce4c8, 6); j = e; }
+    if (nWild) for (let i = 0; i < NG; i++) for (let j = 0; j < NG; j++) { if (!wild[i * NG + j]) continue; cnt('lot_wild'); const x0 = X0 + i * STEP, z0 = Z0 + j * STEP, sd = Math.round(x0) * 7 + Math.round(z0) * 3, q = k => [x0 + 1 + H(sd + k * 13, k * 7 + 1) * (STEP - 2), z0 + 1 + H(sd + k * 17, k * 5 + 3) * (STEP - 2)]; if (W.grassLot) W.grassLot(T, x0, z0, 'wild');
+      const r = H(sd, 91); if (r < 0.1) { const a = q(1); if (free(a[0], a[1], 1.3) && !nearAnyRoad(a[0], a[1], 1.2) && !(W.waterBlock && W.waterBlock(a[0], a[1], 1.5))) tree2(a[0], a[1], 0.8 + H(sd, 92) * 0.7); } else if (r < 0.24) { const a = q(2); if (free(a[0], a[1], 0.6) && !nearAnyRoad(a[0], a[1], 0.8) && !(W.waterBlock && W.waterBlock(a[0], a[1], 1))) { bush(a[0], a[1], 0.8 + H(sd, 93) * 0.8, sd); thin(a[0], a[1], 0.45, 0.8); } } else if (r < 0.4) { const a = q(3); if (!nearAnyRoad(a[0], a[1], 0.8)) weeds(a[0], a[1], sd); } }
     for (let i = 0; i < NG; i++) for (let j = 0; j < NG; j++) {
-      const x = X0 + (i + 0.5) * STEP, z = Z0 + (j + 0.5) * STEP;
+      if (wild[i * NG + j]) continue; const x = X0 + (i + 0.5) * STEP, z = Z0 + (j + 0.5) * STEP;
       if (keepClear(x, z) || nearAnyRoad(x, z, 2.2) || W.hitsSolid(x, z, 2.6) || roomAt(x, z) || (W.waterBlock && W.waterBlock(x, z, 4.5)) || (W.inMarket && W.inMarket(x, z))) continue;
       const land = W.landAt(x, z); if (land && OPEN_SKIP[land.t]) continue;
       if (W.density(Math.floor(x / 32), Math.floor(z / 32)) < 1 && !W.hitsSolid(x, z, 11)) continue; // 郊外的大片空地不用填

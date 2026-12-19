@@ -1,11 +1,14 @@
 // 補上 OpenStreetMap 沒有畫到的建築：沿著真實道路兩側，依照當地的樣子補透天厝、街屋、工廠、農村住家。
 // 只在「沒有任何既有建築、不是道路／水／鐵路／公園／學校／停車場」的地方補。結果寫回地圖檔的 gr 欄位（一排一筆）。
-// 用法：node tools/fillblocks.js assets/map/zhongli.js
+// 用法：node tools/fillblocks.js <完整地圖.js>            重新補中壢
+//       node tools/fillblocks.js <完整地圖.js> --more     只補後來接上的區（mergemap.js 的 M.more），中壢補好的不動
 const fs = require('fs');
 const file = process.argv[2];
 const src = fs.readFileSync(file, 'utf8');
 const head = src.slice(0, src.indexOf('{')), M = JSON.parse(src.slice(src.indexOf('{'), src.lastIndexOf('}') + 1));
-delete M.gr;
+const MORE = process.argv.includes('--more'), secs = MORE ? M.more : [], RINGS = MORE ? [].concat(...M.districts.slice(1).map(d => d.rings)) : M.boundary;
+if (!MORE) delete M.gr;
+const allBld = M.bld.concat(...secs.map(s => s.bld)), allLand = M.land.concat(...secs.map(s => s.land));
 
 /* ---------- 工具 ---------- */
 const hash = (a, b) => { let h = (Math.imul(a | 0, 2654435761) ^ Math.imul((b | 0) + 0x9e37, 40503)) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
@@ -40,14 +43,15 @@ for (const r of M.roads) {
   r.clr = clr;
   for (let i = 0; i + 3 < r.p.length; i += 2) { const s = { ax: r.p[i], az: r.p[i + 1], bx: r.p[i + 2], bz: r.p[i + 3], clr, r }; roadG.add(s, [Math.min(s.ax, s.bx) - clr, Math.min(s.az, s.bz) - clr, Math.max(s.ax, s.bx) + clr, Math.max(s.az, s.bz) + clr]); }
 }
-for (const b of M.bld) { const o = { p: b.p, bb: bbox(b.p), m: 0.35 }; bldG.add(o, o.bb); }
+for (const b of allBld) { const o = { p: b.p, bb: bbox(b.p), m: 0.35 }; bldG.add(o, o.bb); }
+if (MORE) for (const g of M.gr) { let x = g[0], z = g[1]; for (let k = 10; k < g.length; k++) { const w = g[k], p = [x, z, x + g[2] * w, z + g[3] * w, x + g[2] * w + g[4] * g[6], z + g[3] * w + g[5] * g[6], x + g[4] * g[6], z + g[5] * g[6]], o = { p, bb: bbox(p), m: 0.35 }; bldG.add(o, o.bb); x += g[2] * w; z += g[3] * w; } } // 中壢已經補好的房子也是障礙物
 for (const w of M.waterL) { const clr = w.w / 2 + 1.5; for (let i = 0; i + 3 < w.p.length; i += 2) { const s = { ax: w.p[i], az: w.p[i + 1], bx: w.p[i + 2], bz: w.p[i + 3], clr }; waterG.add(s, [Math.min(s.ax, s.bx) - clr, Math.min(s.az, s.bz) - clr, Math.max(s.ax, s.bx) + clr, Math.max(s.az, s.bz) + clr]); } }
 for (const r of M.rails) { if (r.tu) continue; const clr = 5; for (let i = 0; i + 3 < r.p.length; i += 2) { const s = { ax: r.p[i], az: r.p[i + 1], bx: r.p[i + 2], bz: r.p[i + 3], clr }; waterG.add(s, [Math.min(s.ax, s.bx) - clr, Math.min(s.az, s.bz) - clr, Math.max(s.ax, s.bx) + clr, Math.max(s.az, s.bz) + clr]); } }
 for (const b of M.buses) { const s = { ax: b.x, az: b.z, bx: b.x + 0.01, bz: b.z, clr: 3.5 }; waterG.add(s, [b.x - 4, b.z - 4, b.x + 4, b.z + 4]); }
 for (const w of M.waterP) { const o = { p: w.p, bb: bbox(w.p), m: 1 }; bldG.add(o, o.bb); }
-for (const l of M.land) { l.bb = bbox(l.p); landG.add(l, l.bb); }
+for (const l of allLand) { const o = { t: l.t, p: l.p, bb: bbox(l.p) }; landG.add(o, o.bb); }
 const landAt = (x, z) => { let best = null, ba = 1e18; landG.each([x, z, x, z], l => { const bb = l.bb; if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) return; const a = (bb[2] - bb[0]) * (bb[3] - bb[1]); if (a < ba && pip(l.p, x, z)) { ba = a; best = l; } }); return best; };
-const inDistrict = (x, z) => M.boundary.some(b => pip(b, x, z));
+const inDistrict = (x, z) => RINGS.some(b => pip(b, x, z));
 
 /* ---------- 市區程度：附近 200 公尺內的道路總長 ---------- */
 const DC = 50, dens = new Map(), dk = (i, j) => i * 100000 + j;
@@ -56,7 +60,7 @@ const urban = (x, z) => { const ci = Math.floor(x / DC), cj = Math.floor(z / DC)
 
 if (process.argv[3] === 'stats') { const v = []; for (const r of M.roads) if (r.c >= 3 && r.c <= 8) for (let i = 0; i < r.p.length; i += 8) v.push(urban(r.p[i], r.p[i + 1])); v.sort((a, b) => a - b); console.log([0.1, 0.25, 0.5, 0.75, 0.9].map(q => Math.round(v[Math.floor(q * v.length)])).join(' '), 'station', Math.round(urban(0, -200)), 'ncu', Math.round(urban(-3160, -1300)), 'neili', Math.round(urban(2600, -800)), 'hz', Math.round(urban(2634, -755))); process.exit(0); }
 /* ---------- 檢查一塊地能不能蓋 ---------- */
-const BAD_LAND = new Set([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+const BAD_LAND = new Set([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
 const genG = new Grid();
 function free(P, own) {
   const bb = bbox(P), ex = [bb[0] - 0.5, bb[1] - 0.5, bb[2] + 0.5, bb[3] + 0.5];
@@ -86,27 +90,30 @@ function polyAt(r) { // 沿路取點
   const p = r.p, cum = [0]; for (let i = 2; i < p.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
   return s => { let i = 0; while (i < cum.length - 2 && cum[i + 1] < s) i++; const sl = cum[i + 1] - cum[i] || 1, t = (s - cum[i]) / sl; return [p[2 * i] + (p[2 * i + 2] - p[2 * i]) * t, p[2 * i + 1] + (p[2 * i + 3] - p[2 * i + 1]) * t]; };
 }
-M.roads.forEach((r, ri) => {
-  if (r.c < 3 || r.c > 8 || r.elev || r.k || (r.tu && !r.flatTu) || r.L < 12) return;
+// 老街（路名完全一樣才算）：平常不補房子的小巷，兩旁補一整排一、兩層的紅磚街屋。放在最後做，前面的房子編號不會變
+const OLDST = /^三坑老街$/;
+function fillRoad(r, ri, old) {
+  if (!old && (r.c < 3 || r.c > 8) || r.elev || r.k || (r.tu && !r.flatTu) || r.L < 12) return;
   const at = polyAt(r);
   for (const side of [1, -1]) {
     let s = 3, row = null, seed = ri * 2 + (side > 0 ? 0 : 1), n = 0;
     const endRow = () => { if (row && row.w.length) { rows.push(row); } row = null; };
     while (s < r.L - 3 && n++ < 4000) {
       const a = at(s), u = urban(a[0], a[1]), tier = TIER(u), l0 = landAt(a[0], a[1]), ind = l0 && l0.t === 3, farm = l0 && l0.t === 4;
-      const kind = ind ? 'factory' : (tier === 'rural' || farm) ? 'house' : 'row';
+      const kind = old ? 'row' : ind ? 'factory' : (tier === 'rural' || farm) ? 'house' : 'row';
       if (!row) { // 新的一排（或空地）
-        const pBuild = kind === 'factory' ? 0.75 : kind === 'house' ? (tier === 'rural' ? 0.16 : 0.3) : (tier === 'core' ? 0.93 : 0.78);
+        const pBuild = old ? 1 : kind === 'factory' ? 0.75 : kind === 'house' ? (tier === 'rural' ? 0.16 : 0.3) : (tier === 'core' ? 0.93 : 0.78);
         if (hash(seed, Math.round(s)) > pBuild) { s += kind === 'row' ? 6 + hash(seed, s + 1) * 10 : 20 + hash(seed, s + 1) * 60; continue; }
         const h0 = hash(seed, Math.round(s * 7) + 3), main = r.c <= 5;
         let fl, depth, t;
-        if (kind === 'factory') { fl = 1 + Math.floor(h0 * 2); depth = 18 + h0 * 22; t = 5; }
+        if (old) { fl = h0 < 0.55 ? 1 : 2; depth = 10 + h0 * 3; t = 2; }
+        else if (kind === 'factory') { fl = 1 + Math.floor(h0 * 2); depth = 18 + h0 * 22; t = 5; }
         else if (kind === 'house') { fl = 2 + Math.floor(h0 * 2); depth = 9 + h0 * 4; t = 1; }
         else if (main) { fl = tier === 'core' ? (h0 < 0.12 ? 9 + Math.floor(h0 * 50) : 4 + Math.floor(h0 * 4)) : 3 + Math.floor(h0 * 3); depth = fl >= 9 ? 18 + h0 * 6 : 13 + h0 * 5; t = 4; }
         else { fl = 3 + Math.floor(h0 * 2.6); depth = 11 + h0 * 5; t = 2; }
-        row = { kind, fl, depth, t, f: Math.floor(hash(seed, s * 13) * 7), lotsMax: kind === 'row' ? 3 + Math.floor(hash(seed, s * 3) * 7) : kind === 'house' ? 1 : 1, w: [], P0: null };
+        row = { kind, fl, depth, t, f: old ? 5 : Math.floor(hash(seed, s * 13) * 7), lotsMax: kind === 'row' ? 3 + Math.floor(hash(seed, s * 3) * 7) : kind === 'house' ? 1 : 1, w: [], P0: null };
       }
-      const wl = row.kind === 'factory' ? 18 + hash(seed, s * 5) * 20 : row.kind === 'house' ? 8 + hash(seed, s * 5) * 4 : row.fl >= 9 ? 14 + hash(seed, s * 5) * 10 : 4.2 + hash(seed, s * 5) * 1.6;
+      const wl = old ? 6 + hash(seed, s * 5) * 1.2 : row.kind === 'factory' ? 18 + hash(seed, s * 5) * 20 : row.kind === 'house' ? 8 + hash(seed, s * 5) * 4 : row.fl >= 9 ? 14 + hash(seed, s * 5) * 10 : 4.2 + hash(seed, s * 5) * 1.6;
       if (s + wl > r.L - 2) { endRow(); break; }
       const p0 = at(s), p1 = at(s + wl), dx = p1[0] - p0[0], dz = p1[1] - p0[1], L = Math.hypot(dx, dz); if (L < wl * 0.92) { endRow(); s += 3; continue; } // 彎太多的地方不蓋
       let tx = dx / L, tz = dz / L, nx = -tz * side, nz = tx * side; const off = r.clr + 0.2;
@@ -135,10 +142,13 @@ M.roads.forEach((r, ri) => {
     }
     endRow();
   }
-});
+}
+M.roads.forEach((r, ri) => fillRoad(r, ri, false));
+if (MORE) M.roads.forEach((r, ri) => { if (r.c === 9 && r.n >= 0 && OLDST.test(M.names[r.n])) fillRoad(r, ri, true); });
 /* ---------- 輸出：一排一筆 [x, z, tx, tz, nx, nz, 深度, 樓高, 外牆, 類型, 寬1, 寬2, …] ---------- */
 const r1 = v => Math.round(v * 10) / 10, r3 = v => Math.round(v * 1000) / 1000;
-M.gr = rows.map(w => [r1(w.P0[0]), r1(w.P0[1]), r3(w.tx), r3(w.tz), r3(w.nx), r3(w.nz), r1(w.depth), r1(w.fl * 3.3 + 0.6), w.f, w.t].concat(w.w));
+const grs = rows.map(w => [r1(w.P0[0]), r1(w.P0[1]), r3(w.tx), r3(w.tz), r3(w.nx), r3(w.nz), r1(w.depth), r1(w.fl * 3.3 + 0.6), w.f, w.t].concat(w.w));
+if (!MORE) M.gr = grs; else { for (const s of secs) s.gr = []; for (const g of grs) { const i = M.districts.slice(1).findIndex(d => d.rings.some(b => pip(b, g[0], g[1]))); (secs[i < 0 ? 0 : i]).gr.push(g); } }
 const js = head + JSON.stringify(M) + ';\n';
 fs.writeFileSync(file, js);
 console.log(JSON.stringify({ rows: rows.length, lots, byTier: stat, MB: (js.length / 1048576).toFixed(2) }));

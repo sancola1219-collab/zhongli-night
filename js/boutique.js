@@ -251,7 +251,7 @@ const shash = s => { let h = 7; for (let i = 0; i < s.length; i++) h = Math.imul
 const wkind = r => { let t = 0; for (const [, w] of KW) t += w; r *= t; for (const [k, w] of KW) { if (r < w) return k; r -= w; } return 'women'; };
 /* cityb.js 的店面：沒有真實店家的「服飾」取個有風格的店名；商圈（車站、SOGO、夜市、中原）多開幾間 */
 BQ.gname = (b, j) => { const k = wkind(hh(b.i, j, 5)), L = SNAME[k]; return L[Math.floor(hh(b.i, j, 6) * L.length) % L.length]; };
-const HOT = [['station', 430], ['sogo', 330], ['cloth', 230], ['market', 270], ['market2', 270], ['cycu', 300]];
+const HOT = [['station', 430], ['sogo', 330], ['cloth', 230], ['market', 270], ['market2', 270], ['cycu', 300], ['tyStation', 320], ['tyMall', 300], ['tyNight', 230]];
 const CONV = { eatery: 1, breakfast: 1, drinks: 1, grocery: 1, shop: 1, laundry: 1, netcafe: 1, scooter: 1 };
 BQ.unit = function (type, b, j, busy) {
   if (!busy || !CONV[type] || !b || !G.world || !G.world.anchors) return null; const A = G.world.anchors;

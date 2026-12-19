@@ -308,7 +308,7 @@ const KEEP = {
 for (const k in KEEP) { KEEP[k].id = k; KEEP[k].react = 'flee'; }
 KEEP.black.react = 'fight'; // 黑市老闆不會逃：會拿霰彈槍跟你拚
 /* 營業時間（24 小時制，[開, 關)，關門時間可以超過 24） */
-E.HOURS = { stall: [7, 22], nstall: [17, 26], shop: [10, 22], cvs: [0, 24], breakfast: [5, 13], lobby: [0, 24], grocery: [7, 23], eatery: [6, 22], clothes: [11, 22], scooter: [9, 20], pharmacy: [8, 22], drinks: [9, 23], lottery: [9, 22], hotel: [0, 24], netcafe: [0, 24], laundry: [0, 24], home: [0, 24], food: [16, 25], hardware: [8, 20], cloth: [11, 22], claw: [10, 26] };
+E.HOURS = { stall: [7, 22], nstall: [17, 26], shop: [10, 22], cvs: [0, 24], breakfast: [5, 13], lobby: [0, 24], grocery: [7, 23], eatery: [6, 22], clothes: [11, 22], scooter: [9, 20], pharmacy: [8, 22], drinks: [9, 23], lottery: [9, 22], hotel: [0, 24], netcafe: [0, 24], laundry: [0, 24], home: [0, 24], food: [16, 25], dmarket: [6, 20], hardware: [8, 20], cloth: [11, 22], claw: [10, 26] };
 E.isOpen = function (type, h) { const o = E.HOURS[type]; if (!o) return true; h = h === undefined ? G.clock : h; return (h >= o[0] && h < o[1]) || (h + 24 >= o[0] && h + 24 < o[1]); };
 function roomTick() {
   const p = G.player;
@@ -1777,7 +1777,8 @@ E.populate = function () {
 /* 2026-12-20 使用者要的：晚上（8 點到早上 5 點，怪物出沒的時間）街上的人只剩白天的十分之一：路人、熱鬧地點、開車的、巡邏員警都算 */
 E.NIGHTK = 0.1; E.isNight = h => { h = h === undefined ? G.clock : h; return h >= 20 || h < 5; };
 E.popK = () => { const h = G.clock; return E.isNight(h) ? [E.NIGHTK, E.NIGHTK] : [h < 7 ? 0.55 : h < 10 ? 0.85 : h < 17 ? 0.8 : 1, h < 7 ? 0.65 : 1]; };
-const HOT = [{ id: 'station', n: 34, h: [6, 24.5], r: 75 }, { id: 'sogo', n: 22, h: [10, 23], r: 60 }, { id: 'market', n: 28, h: [16.5, 25.5], r: 60 }, { id: 'market2', n: 18, h: [16.5, 25.5], r: 55 }, { id: 'temple', n: 14, h: [6, 21.5], r: 45 }];
+const HOT = [{ id: 'station', n: 34, h: [6, 24.5], r: 75 }, { id: 'sogo', n: 22, h: [10, 23], r: 60 }, { id: 'market', n: 28, h: [16.5, 25.5], r: 60 }, { id: 'market2', n: 18, h: [16.5, 25.5], r: 55 }, { id: 'temple', n: 14, h: [6, 21.5], r: 45 },
+  { id: 'nlStation', n: 24, h: [6, 24.5], r: 65 }, { id: 'tyStation', n: 32, h: [6, 24.5], r: 75 }, { id: 'tyMall', n: 20, h: [10, 23], r: 60 }, { id: 'tyNight', n: 26, h: [16.5, 25.5], r: 60 }, { id: 'tyTemple', n: 14, h: [6, 21.5], r: 45 }, { id: 'bdMarket', n: 16, h: [6, 19], r: 50 }, { id: 'pzMarket', n: 14, h: [6, 19], r: 50 }, { id: 'ltPond', n: 14, h: [6, 22], r: 60 }]; // 後來加的行政區
 E.HOT = HOT; E.hotOn = true;
 function hotTick(popF) {
   if (!E.hotOn || E.N_CIV <= 0) return; const p = G.player, A = W.anchors, h = G.clock, k0 = E.N_CIV / 170;
@@ -1896,7 +1897,8 @@ function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {
   return -b - Math.sqrt(disc);
 }
 E.fireRay = function (ox, oy, oz, dx, dy, dz, range, minT, ignoreVeh) {
-  let hit = { t: W.rayHit(ox, oy, oz, dx, dy, dz, range, false) };
+  const m0 = minT > 0 ? Math.min(minT, range) : 0; /* 第三人稱的射線從鏡頭出發：鏡頭到主角這一段的樹幹、長椅、欄杆不算（鏡頭會停在細樹幹裡，以前子彈一出去就打在主角背後的樹上） */
+  let hit = { t: m0 + W.rayHit(ox + dx * m0, oy + dy * m0, oz + dz * m0, dx, dy, dz, range - m0, false) };
   for (const n of G.npcs) {
     if (n.hp <= 0 || n.und || E.rayUnd) continue; // 殭屍照身體每一段判定（undead.js 包在外面）；rayUnd：瞄著怪物時擋在中間的路人不算（prey.js）
     const ex = n.x - ox, ez = n.z - oz; if (ex * dx + ez * dz < -2) continue;

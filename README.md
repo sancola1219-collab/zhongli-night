@@ -1,6 +1,6 @@
 # 桃園風雲：中壢之夜
 
-用真實中壢區地圖做的開放世界遊戲，直接在瀏覽器裡玩，不用安裝。
+用桃園市真實地圖（中壢、桃園、八德、龍潭、平鎮）做的開放世界遊戲，直接在瀏覽器裡玩，不用安裝。
 
 **線上玩：** https://sancola1219-collab.github.io/zhongli-night/
 
@@ -20,7 +20,7 @@
 
 ## 遊戲內容
 
-- **真實的中壢區**：道路、建築、店家、公車站牌都來自 OpenStreetMap。可以走到中壢車站、中壢分局、天晟醫院、SOGO、仁海宮、中壢觀光夜市、中原大學、中央大學等地方。
+- **真實的中壢、桃園、八德、龍潭、平鎮**：道路、建築、店家、公車站牌都來自 OpenStreetMap，五個區的道路、鐵路、河流、國道全部接在一起，開車、走路、搭火車都過得去。計程車、公車可以直接到各區的地標，例如桃園車站、景福宮、桃園觀光夜市、八德大湳市場、龍潭大池、三坑老街、平鎮褒忠祠；走進新的一區，畫面上會出現區名。桃園、內壢車站有站房和站名，龍潭大池有晚上會亮的吊橋和滿月橋，三坑老街有牌樓、紅燈籠和一整排老店，大湳市場、南門市場這些菜市場白天路旁擺滿賣菜、水果、魚、肉的攤子，走過去按 E 就能買來吃，公園和大草坪旁立著名牌石（造型是簡化過的，不是照實際尺寸；虎頭山沒有高低起伏，整張地圖是平的）。可以走到中壢車站、中壢分局、天晟醫院、SOGO、仁海宮、中壢觀光夜市、中原大學、中央大學等地方。
 - **五位主角**：開場選角色、自己取名字，有三個存檔格。
 - **任務與導航**：接任務後會沿著真實道路帶路，畫面上方有轉彎提示，地上有方向箭頭。按 M 開大地圖，點一下就能設導航點。
 - **找人看光環**：可以接任務的人腳下有金黃色光圈、頭上有光環和「!」；任務要找、要護送、要載的人是藍綠色，要打的敵人是紅色。走遠了有光柱和距離，被房子擋住也會淡淡地顯示在畫面上。人在小地圖外面時，圖示會貼在邊緣指出方向；大地圖上有名字，點一下就導航過去。
@@ -86,15 +86,15 @@
 ## 檔案說明
 
 - `index.html`：遊戲主頁。
-- `js/`：遊戲程式。`city.js` 和 `cityb.js` 是真實地圖與城市產生器，`places.js` 是地標，`missions.js` 是任務，`nav.js` 是導航，`marks.js` 是任務人物的光環和地圖標示，`cast.js` 是任務人物的臉、衣服和配件，`hwmap.js` 是地圖上的國道和匝道入口，`life.js` 是日常生活，`talk.js` 是路人對話，`fpview.js` 是第一人稱，`chars.js` 是選角色與存檔，`guns.js` 是槍和開山刀的模型與握法，`blades.js` 是日輪刀的模型和刀鞘，`bladefx.js` 是日輪刀的連段、劍氣和招式，`smith.js` 是鑄刀師父和六關任務，`smithstall.js` 是鍛刀攤的模型，`arms.js` 是開槍、換彈匣、換武器、火箭與爆炸，`blackmkt.js` 是醫院旁的黑市，`tank.js` 是戰車與營區，`police.js` 是警察的裝備與武器，`undead.js`、`undeadmdl.js`、`undeadsnd.js` 是夜間殭屍與大型怪物的行為、模型動作和聲音，`horde.js` 是遠處的一大群殭屍，`prey.js` 是武器先瞄準怪物，`pickup.js` 是掉在地上的鈔票、急救包和地上的光圈，`boat.js` 是快艇的駕駛、武器、上下船，`boatmdl.js` 是快艇的模型，`boatdock.js` 是碼頭（從水域資料自動算位置），`boatfx.js` 是水花、尾流、水柱。
-- `assets/map/zhongli.js`：從 OpenStreetMap 轉出來的中壢區地圖資料。
+- `js/`：遊戲程式。`city.js` 和 `cityb.js` 是真實地圖與城市產生器，`region.js` 是地圖分區載入，`places.js` 是地標，`landmarks.js` 是車站、公園名牌石、吊橋、老街的造型，`missions.js` 是任務，`nav.js` 是導航，`marks.js` 是任務人物的光環和地圖標示，`cast.js` 是任務人物的臉、衣服和配件，`hwmap.js` 是地圖上的國道和匝道入口，`life.js` 是日常生活，`talk.js` 是路人對話，`fpview.js` 是第一人稱，`chars.js` 是選角色與存檔，`guns.js` 是槍和開山刀的模型與握法，`blades.js` 是日輪刀的模型和刀鞘，`bladefx.js` 是日輪刀的連段、劍氣和招式，`smith.js` 是鑄刀師父和六關任務，`smithstall.js` 是鍛刀攤的模型，`arms.js` 是開槍、換彈匣、換武器、火箭與爆炸，`blackmkt.js` 是醫院旁的黑市，`tank.js` 是戰車與營區，`police.js` 是警察的裝備與武器，`undead.js`、`undeadmdl.js`、`undeadsnd.js` 是夜間殭屍與大型怪物的行為、模型動作和聲音，`horde.js` 是遠處的一大群殭屍，`prey.js` 是武器先瞄準怪物，`pickup.js` 是掉在地上的鈔票、急救包和地上的光圈，`boat.js` 是快艇的駕駛、武器、上下船，`boatmdl.js` 是快艇的模型，`boatdock.js` 是碼頭（從水域資料自動算位置），`boatfx.js` 是水花、尾流、水柱。
+- `assets/map/`：從 OpenStreetMap 轉出來的地圖資料。`base.js` 是骨幹（道路、鐵路、水、邊界、地名、店家），一開始就載入；`zhongli.js` 是中壢的分區（建築、土地使用，切成 512 公尺一塊），靠近才拆開；`pingzhen.js`（平鎮）、`bade.js`（八德）、`taoyuan.js`（桃園）、`longtan.js`（龍潭）是後來加的行政區，遊戲開始後在背景下載。
 - `assets/people/`、`assets/anim.json`：人物模型與動作。
 - `assets/undead/`：殭屍與大型怪物的模型和貼圖，由 `tools/undead/` 的程式產生（`crowd.bin` 是遠處那一大群用的精簡模型）。
-- `tools/`：下載與轉換地圖資料的工具，包括 `osm_fetch.js`、`osm2game.js`，以及補上 OpenStreetMap 沒畫到的建築用的 `fillblocks.js`。
+- `tools/`：下載與轉換地圖資料的工具，包括 `osm_region.js`（一個行政區要下載的查詢）、`osm_fetch.js`、`osm2game.js`、把新的行政區接到現有地圖旁邊的 `mergemap.js`，以及補上 OpenStreetMap 沒畫到的建築用的 `fillblocks.js`。這幾步會產生一個完整的 JSON 地圖，最後用 `packmap.js` 打包成 `assets/map/` 裡的骨幹和分區，並自動核對打包前後一模一樣。
 
 ## 資料來源與授權
 
-- **地圖資料**：© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，依 [ODbL](https://opendatacommons.org/licenses/odbl/) 授權。`assets/map/zhongli.js` 是由 OpenStreetMap 資料轉換而來的衍生資料庫，同樣以 ODbL 提供。OpenStreetMap 沒有畫到建築的街區，是由 `tools/fillblocks.js` 沿著道路推測補上的，並非真實建築。
+- **地圖資料**：© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，依 [ODbL](https://opendatacommons.org/licenses/odbl/) 授權。`assets/map/` 裡的檔案是由 OpenStreetMap 資料轉換而來的衍生資料庫，同樣以 ODbL 提供。OpenStreetMap 沒有畫到建築的街區，是由 `tools/fillblocks.js` 沿著道路推測補上的，並非真實建築。
 - **人物模型與動作**：[Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox)，MIT 授權，詳見 `assets/來源與授權.txt`。殭屍是用同一套人物模型改造、貼圖用程式重畫；大型怪物是程式雕出來的原創模型。
 - **3D 引擎**：[three.js](https://threejs.org)（MIT 授權）與 fflate（MIT 授權），放在 `lib/`。
 - 地名、路名、店名來自真實地圖資料；遊戲中的人物、任務、幫派、犯罪情節都是虛構的，與真實人物、店家、機關無關。

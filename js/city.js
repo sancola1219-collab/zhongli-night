@@ -1,14 +1,15 @@
 'use strict';
-/* 真實中壢（核心）：讀取 OpenStreetMap 轉出的中壢區地圖（assets/map/zhongli.js），建立空間索引、碰撞、地面高度、路名、局部尋路與地圖。
+/* 真實中壢（核心）：讀取 OpenStreetMap 轉出的地圖骨幹（assets/map/base.js），建立空間索引、碰撞、地面高度、路名、局部尋路與地圖。
+   建築、土地使用是分區的（assets/map/<區>.js）：js/region.js 靠近才拆開，這裡查碰撞、查土地時會自動把那一塊準備好。
    畫面上的區塊在 cityb.js 依玩家位置即時產生與卸載。座標：原點＝中壢火車站，x 往東、z 往南，單位公尺。 */
 (function () {
-const M = window.ZHONGLI_MAP;
+const M = window.ZHONGLI_MAP, RG = window.MAPRG;
 const OLD = G.world;
 const W = G.world = { ready: !!M, TILE: 256, CELL: 32, shops: [], rooms: [], busStops: [], parkCars: [], parkScooters: [], policePark: [], colliders: [], grid: new Map(), anchors: {}, FONT: OLD && OLD.FONT };
-if (!M) { console.warn('找不到中壢地圖資料 assets/map/zhongli.js'); return; }
+if (!M) { console.warn('找不到地圖資料 assets/map/base.js'); return; }
 const CELL = W.CELL, TILE = W.TILE;
 const key = (i, j) => (i + 2048) * 4096 + (j + 2048);
-const push = (map, k, v) => { let a = map.get(k); if (!a) map.set(k, a = []); a.push(v); };
+const push = (map, k, v) => { const a = map.get(k); if (a) a.push(v); else map.set(k, [v]); };
 const hash = (i, s) => { let h = (i * 2654435761 + (s || 0) * 97) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
 W.hash = hash;
 const NAMES = M.names; W.name = i => (i >= 0 ? NAMES[i] : '');
@@ -45,7 +46,7 @@ const { pip, near } = G2;
 /* ---------- 道路 ---------- */
 const R = M.roads, J = [];
 for (let i = 0; i < M.junctions; i++) J.push({ x: 0, z: 0, ends: [], deg: 0, r: 0, sig: false, maxc: 99 });
-const segGrid = new Map(), segTile = new Map(), vtxTile = new Map();
+const segGrid = new RG.CellIndex(), segTile = new RG.CellIndex(), vtxTile = new RG.CellIndex(); // 整張地圖的路段索引：平常壓在整數陣列裡，問到哪一格才展開
 /* ---------- 國道網路（國道、快速道路、交流道）：整個是一層高架，可以開上去 ----------
    主線離地 7 m；國道互相跨越的地方，上面那條比下面高 6.4 m（內壢交流道有三層）；匝道接平面道路的路口是 0 m，
    往外最多 7.5% 的坡度爬上去。跨過平面道路、鐵路、河的地方至少 6.2 m（步道、小溝 4 m）。
@@ -97,7 +98,7 @@ const HW = W.hw = { BASE: 7, CLR: 6.4, GC: 6.2, SL: 0.045, SU: 0.075, conflicts:
     else if (!o.tu || (() => { let L = 0; for (let i = 2; i < o.p.length; i += 2) L += Math.hypot(o.p[i] - o.p[i - 2], o.p[i + 1] - o.p[i - 1]); return L < 400; })()) cross(o.p, (ri, i, t) => XS.push(ri, i, t, -1, 0, 0, o.c <= 9 ? HW.GC : 4));
   });
   for (const rl of M.rails || []) if (!rl.tu) cross(rl.p, (ri, i, t) => XS.push(ri, i, t, -1, 0, 0, HW.GC));
-  for (const w of M.waterL || []) cross(w.p, (ri, i, t) => XS.push(ri, i, t, -1, 0, 0, w.w >= 6 ? HW.GC : 4));
+  for (const w of M.waterL || []) cross(w.p, (ri, i, t) => XS.push(ri, i, t, -1, 1, 0, w.w >= 6 ? HW.GC : 4)); /* 第 5 格記 1：底下是水 */
   for (let k = 0; k < XS.length; k += 7) if (XS[k + 3] < 0) { const r = R[XS[k]], i = XS[k + 1]; for (const id of [r.hn[i], r.hn[i + 1]]) LB[id] = Math.max(LB[id], XS[k + 6]); }
   const H = new Float64Array(N), hAt = (ri, i, t) => { const r = R[ri]; return H[r.hn[i]] + (H[r.hn[i + 1]] - H[r.hn[i]]) * t; };
   spread(UB, HW.SU, false);
@@ -109,7 +110,7 @@ const HW = W.hw = { BASE: 7, CLR: 6.4, GC: 6.2, SL: 0.045, SU: 0.075, conflicts:
     if (!more) break;
   }
   for (let pass = 0; pass < 4; pass++) { const H2 = Float64Array.from(H); for (let i = 0; i < N; i++) { if (UB[i] === 0) continue; const A = ADJ[i]; if (A.length < 2) continue; let s = 0, c = 0; for (let k = 0; k < A.length; k += 2) { s += H2[A[k]]; c++; } H[i] = Math.max((H2[i] + s / c) / 2, Math.min(LB[i], UB[i])); } } // 坡度轉折的凹處修圓一點（只往上修，跨越處的高度不會變低）
-  for (let k = 0; k < XS.length; k += 7) { const lo = XS[k + 3] < 0 ? 0 : hAt(XS[k + 3], XS[k + 4], XS[k + 5]); if (hAt(XS[k], XS[k + 1], XS[k + 2]) < lo + XS[k + 6] - 0.6) HW.conflicts++; } // 坡度不夠爬到要的高度（匝道太短）
+  HW.lowWater = 0; for (let k = 0; k < XS.length; k += 7) { const lo = XS[k + 3] < 0 ? 0 : hAt(XS[k + 3], XS[k + 4], XS[k + 5]); if (hAt(XS[k], XS[k + 1], XS[k + 2]) < lo + XS[k + 6] - 0.6) { if (XS[k + 3] < 0 && XS[k + 4] === 1) HW.lowWater++; else HW.conflicts++; } } /* 匝道太短、爬不到要的高度就跨過溪：只是一座比較低的橋（底下沒有路也沒有鐵軌），不算衝突，另外記在 lowWater（平鎮三交流道 2 段） */ // 坡度不夠爬到要的高度（匝道太短）
   for (const ri of mw) { const r = R[ri]; r.h = new Float32Array(r.hn.length); for (let i = 0; i < r.h.length; i++) r.h[i] = H[r.hn[i]] < 0.12 ? 0 : H[r.hn[i]]; r.hMax = Math.max(...r.h); }
   HW.mw = mw; HW.xs = XS.length / 7;
   // 互相接在一起的國道（同一個路口）：在橋面上可以從一條開到另一條
@@ -122,18 +123,19 @@ R.forEach((r, ri) => {
   if (r.c >= 3 && r.tu) { let L = 0; const p = r.p; for (let i = 2; i < p.length; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); if (L < 400) { r.tu = 0; r.under = 1; } }
   r.elev = r.c <= 2 ? 1 : 0;
   r.drive = r.c <= 9 && !r.tu;
-  const p = r.p, n = p.length / 2; r.len = [0];
-  for (let i = 1; i < n; i++) r.len.push(r.len[i - 1] + Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]));
+  const p = r.p, n = p.length / 2; r.len = new Array(n); r.len[0] = 0;
+  for (let i = 1; i < n; i++) r.len[i] = (r.len[i - 1] + Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]));
   for (let i = 0; i < n - 1; i++) {
     const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3], m = r.w / 2 + 3;
     const i0 = Math.floor((Math.min(ax, bx) - m) / CELL), i1 = Math.floor((Math.max(ax, bx) + m) / CELL), j0 = Math.floor((Math.min(az, bz) - m) / CELL), j1 = Math.floor((Math.max(az, bz) + m) / CELL);
-    for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) push(segGrid, key(a, b), ri * 4096 + i);
-    push(segTile, key(Math.floor((ax + bx) / 2 / TILE), Math.floor((az + bz) / 2 / TILE)), ri * 4096 + i);
+    for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) segGrid.add(a, b, ri * 4096 + i);
+    segTile.add(Math.floor((ax + bx) / 2 / TILE), Math.floor((az + bz) / 2 / TILE), ri * 4096 + i);
   }
-  for (let i = 0; i < n; i++) push(vtxTile, key(Math.floor(p[2 * i] / TILE), Math.floor(p[2 * i + 1] / TILE)), ri * 4096 + i);
+  for (let i = 0; i < n; i++) vtxTile.add(Math.floor(p[2 * i] / TILE), Math.floor(p[2 * i + 1] / TILE), ri * 4096 + i);
   const j = r.j;
   for (let k = 0; k < j.length; k += 2) { const vi = j[k], q = J[j[k + 1]]; q.x = p[2 * vi]; q.z = p[2 * vi + 1]; q.ends.push(ri, vi); q.deg += (vi === 0 || vi === n - 1) ? 1 : 2; if (!r.elev && !r.tu) { q.r = Math.max(q.r, r.w / 2); q.maxc = Math.min(q.maxc, r.c); q.gnd = 1; } }
 });
+segGrid.done(); segTile.done(); vtxTile.done();
 for (let i = 0; i < M.signals.length; i += 2) { // 紅綠燈：對到最近的路口
   const x = M.signals[i], z = M.signals[i + 1]; let best = null, bd = 64;
   const a = segGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
@@ -145,7 +147,7 @@ let sigAll = 0;
 for (const q of J) {
   let arms = 0;
   for (let k = 0; k < q.ends.length; k += 2) { const r = R[q.ends[k]], vi = q.ends[k + 1]; if (!r.drive || r.c > 8) continue; arms += (vi === 0 || vi === r.p.length / 2 - 1) ? 1 : 2; }
-  q.arms = arms;
+  q.arms = arms; q.ends = q.ends.slice(); // 陣列收到剛好的大小
   if (arms >= 3 && !q.sig && q.gnd) { q.sig = true; sigAll++; } /* 國道上的分流、匯流點（沒有平面道路）不裝紅綠燈 */
 }
 W.sigAdded = sigAll;
@@ -161,6 +163,7 @@ R.forEach((r, ri) => {
     E.push(e); (J[a].e = J[a].e || []).push(e.id); (J[b].e = J[b].e || []).push(e.id);
   }
 });
+for (const q of J) if (q.e) q.e = q.e.slice();
 /* 沿著一段路取點：s 從 a 端算起的距離，side 是往右的偏移 */
 W.edgePt = function (e, s, side) {
   const r = R[e.ri], p = r.p, L = r.len, target = L[e.i0] + Math.max(0, Math.min(e.len, s));
@@ -174,7 +177,7 @@ W.roadH = function (ri, s) { const r = R[ri], h = r.h; if (!h) return 0; const L
 W.edgeY = function (e, s) { return e.mw ? W.roadH(e.ri, R[e.ri].len[e.i0] + Math.max(0, Math.min(e.len, s))) : 0; };
 /* 夜市：攤子擺滿整條街，是行人徒步區。路段有三成以上在夜市範圍裡就標 market，一般車流、警車不開進去 */
 {
-  const NM = M.land.filter(l => l.t === 2 && /夜市/.test(NAMES[l.n] || '')).map(l => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < l.p.length; i += 2) { x0 = Math.min(x0, l.p[i]); x1 = Math.max(x1, l.p[i]); z0 = Math.min(z0, l.p[i + 1]); z1 = Math.max(z1, l.p[i + 1]); } return { p: l.p, bb: [x0, z0, x1, z1] }; });
+  const NM = M.landB.filter(l => l.t === 2 && /夜市/.test(NAMES[l.n] || '')).map(l => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < l.p.length; i += 2) { x0 = Math.min(x0, l.p[i]); x1 = Math.max(x1, l.p[i]); z0 = Math.min(z0, l.p[i + 1]); z1 = Math.max(z1, l.p[i + 1]); } return { p: l.p, bb: [x0, z0, x1, z1] }; });
   const inM = W.inMarket = (x, z) => NM.some(l => x >= l.bb[0] && x <= l.bb[2] && z >= l.bb[1] && z <= l.bb[3] && pip(l.p, x, z));
   if (NM.length) for (const e of E) {
     const a = J[e.a], b = J[e.b]; if (!NM.some(l => Math.max(a.x, b.x) >= l.bb[0] - 50 && Math.min(a.x, b.x) <= l.bb[2] + 50 && Math.max(a.z, b.z) >= l.bb[1] - 50 && Math.min(a.z, b.z) <= l.bb[3] + 50)) continue;
@@ -184,7 +187,7 @@ W.edgeY = function (e, s) { return e.mw ? W.roadH(e.ri, R[e.ri].len[e.i0] + Math
   }
 }
 /* 人行道：主要道路兩側，路口附近截斷 */
-const swGrid = new Map(); const SW = 2.6;
+const swGrid = new RG.CellIndex(); const SW = 2.6;
 R.forEach((r, ri) => {
   if (r.elev || r.tu || !(r.c >= 3 && r.c <= 5 || (r.c === 6 && r.w >= 8))) return;
   r.sw = true;
@@ -196,33 +199,23 @@ R.forEach((r, ri) => {
   for (let i = 0; i < n - 1; i++) {
     const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3], m = r.w / 2 + SW + 1;
     const i0 = Math.floor((Math.min(ax, bx) - m) / CELL), i1 = Math.floor((Math.max(ax, bx) + m) / CELL), j0 = Math.floor((Math.min(az, bz) - m) / CELL), j1 = Math.floor((Math.max(az, bz) + m) / CELL);
-    for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) push(swGrid, key(a, b), ri * 4096 + i);
+    for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) swGrid.add(a, b, ri * 4096 + i);
   }
 });
+swGrid.done();
 const inCut = (r, s) => { const c = r.swCut; for (let k = 0; k < c.length; k += 2) if (Math.abs(s - c[k]) < c[k + 1]) return true; return false; };
 W.inCut = inCut; W.SW = SW;
 
 /* ---------- 建築 ---------- */
-// OpenStreetMap 沒畫到的地方，tools/fillblocks.js 沿路補上的房子：一排一筆 [x, z, tx, tz, nx, nz, 深度, 高度, 外牆, 類型, 寬1, 寬2, …]
-if (M.gr && !M.grDone) {
-  M.grDone = true;
-  for (const g of M.gr) {
-    let x = g[0], z = g[1]; const tx = g[2], tz = g[3], nx = g[4], nz = g[5], d = g[6], h = g[7], f = g[8], t = g[9];
-    for (let k = 10; k < g.length; k++) {
-      const w = g[k], p = [x, z, x + tx * w, z + tz * w, x + tx * w + nx * d, z + tz * w + nz * d, x + nx * d, z + nz * d];
-      M.bld.push({ p, t, a: Math.round(w * d), h, g: 1, f: (f + (k % 2 && t === 2 && w < 6 && (g.length - 10) > 3 ? 1 : 0)) % 7 }); x += tx * w; z += tz * w;
-    }
-  }
-}
-W.genCount = M.gr ? M.bld.filter(b => b.g).length : 0;
-const B = W.blds = M.bld, bGrid = new Map(), bTile = new Map();
-const nearStation = (x, z) => Math.hypot(x, z);
-B.forEach((b, bi) => {
-  if (G2.area(b.p) < 0) { const p = b.p, q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); b.p = q; } // 統一成逆時針（外法線＝(dz,-dx)）
-  const p = b.p; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
-  for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
-  b.bb = [x0, z0, x1, z1]; const c = G2.centroid(p); b.cx = c[0]; b.cz = c[1]; b.i = bi;
-  const h0 = hash(bi), d = nearStation(b.cx, b.cz), urb = d < 700 ? 1.45 : d < 1500 ? 1.2 : d < 3000 ? 1 : 0.85, a = b.a;
+// 分區載入（js/region.js）：W.blds 只有附近拆開的那幾塊；OSM 沒畫到的地方由 tools/fillblocks.js 沿路補房子（b.g）
+W.genCount = M.genCount; W.firstMore = M.first.bld; // 編號從這裡開始是後來加的區的房子
+/* 離市中心多遠（樓高用）：中壢的建築看中壢車站；後來加的區看各區自己的市中心（M.districts[i].c = [x, z, 密度]，密度小的地方樓比較矮） */
+const CEN = M.districts.filter(d => d.c).map(d => d.c), cityDist = b => { if (b.i < M.first.bld || !CEN.length) return Math.hypot(b.cx, b.cz); let m = 1e9; for (const c of CEN) m = Math.min(m, Math.hypot(b.cx - c[0], b.cz - c[1]) / c[2]); return m; };
+W.onRegion = []; // 地圖分區拆開之後呼叫 fn(區)：{ k 編號, x0, z0, x1, z1 範圍, blds 建築, land 土地 }，可以查那裡的房子了
+RG.attach(W, b => { // 每一棟剛拆開時：算外框、中心、高度、外牆（b.p 已經是逆時針，外法線＝(dz,-dx)；b.i 是固定的編號）
+  const p = b.p, bi = b.i; if (!b.bb) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { const x = p[i], z = p[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } b.bb = [x0, z0, x1, z1]; }
+  const c = G2.centroid(p); b.cx = c[0]; b.cz = c[1];
+  const h0 = hash(bi), d = cityDist(b), urb = d < 700 ? 1.45 : d < 1500 ? 1.2 : d < 3000 ? 1 : 0.85, a = b.a;
   if (!b.h) {
     const fl = n => Math.round(n) * 3.3 + 0.6;
     switch (b.t) {
@@ -234,7 +227,7 @@ B.forEach((b, bi) => {
       case 7: b.h = 8 + h0 * 3; break;
       case 8: b.h = fl(3 + h0 * 2); break;
       case 9: b.h = fl(6 + h0 * 8); break;
-      case 10: b.h = 14; break;
+      case 10: b.h = b.n >= 0 && /(火車站|臨時站)$/.test(NAMES[b.n] || '') ? 8 : 14; break;
       case 11: b.h = fl(3 + h0 * 3); break;
       case 13: b.h = 3.5; break;
       case 14: b.h = fl(2 + h0 * 4); break;
@@ -243,29 +236,34 @@ B.forEach((b, bi) => {
   }
   b.fac = b.t === 5 ? 7 : b.f !== undefined ? b.f : Math.floor(hash(bi, 3) * 7);
   b.cp = p;                                                                                 // 碰撞用的輪廓（騎樓、店面會在產生區塊時改掉）
-  const i0 = Math.floor(x0 / CELL), i1 = Math.floor(x1 / CELL), j0 = Math.floor(z0 / CELL), j1 = Math.floor(z1 / CELL);
-  for (let a2 = i0; a2 <= i1; a2++) for (let b2 = j0; b2 <= j1; b2++) push(bGrid, key(a2, b2), b);
-  push(bTile, key(Math.floor(b.cx / TILE), Math.floor(b.cz / TILE)), b);
 });
-W.bTile = bTile;
+const bGrid = RG.bGrid;
+/* (x,z) 附近 r 公尺的建築（外框碰到就算），照編號排：遠的地方會先把那一區拆開 */
+W.nearBld = function (x, z, r) { // 這一點離最近的房子不到 r 公尺（只看建築，不看路燈、圍牆這些後來蓋的東西）
+  RG.need(x - r, z - r, x + r, z + r); for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) for (const b of bGrid.get(key(i, j)) || []) { if (b.bb[2] < x - r || b.bb[0] > x + r || b.bb[3] < z - r || b.bb[1] > z + r) continue; const p = b.p; if (pip(p, x, z)) return true; for (let k = 0, n = p.length; k < n; k += 2) { const c = (k + 2) % n; if (near(x, z, p[k], p[k + 1], p[c], p[c + 1])[3] < r * r) return true; } }
+  return false;
+};
+W.bldsNear = function (x, z, r) { RG.need(x - r, z - r, x + r, z + r); return W.blds.filter(b => b.bb[2] > x - r && b.bb[0] < x + r && b.bb[3] > z - r && b.bb[1] < z + r).sort((a, b) => a.i - b.i); };
 /* 房子的固定編號：用位置算，不用陣列順序（b.i 會隨地圖資料變動），存檔、室內的亂數種子都用這個 */
-W.onRegion = []; // 地圖分區載入後呼叫 fn(區)：新的房子、水域已經加進來了（現在整個中壢一次載完，還不會呼叫）
 W.bldKey = b => b.key || (b.key = Math.round(b.cx * 2) + '_' + Math.round(b.cz * 2) + '_' + Math.round(b.a || 0));
-/* 每 32 公尺格子的建築密度（決定地面是水泥還是草地） */
-const dens = new Map(); for (const b of B) { const k = key(Math.floor(b.cx / CELL), Math.floor(b.cz / CELL)); dens.set(k, (dens.get(k) || 0) + 1); }
-W.density = (i, j) => dens.get(key(i, j)) || 0;
+/* 每 32 公尺格子的建築密度 W.density(i, j)（決定地面是水泥還是草地）、W.bTile、W.landTile 都在 js/region.js */
 
 /* ---------- 土地使用、水、鐵路、店家 ---------- */
-const landTile = new Map(), waterTile = new Map(), railTile = new Map(), poiGrid = new Map(), poiTile = new Map();
+const landTile = W.landTile, waterTile = new Map(), railTile = new Map(), poiGrid = new Map(), poiTile = new Map();
 const bboxTiles = (p, pad, fn) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } for (let a = Math.floor((x0 - pad) / TILE); a <= Math.floor((x1 + pad) / TILE); a++) for (let b = Math.floor((z0 - pad) / TILE); b <= Math.floor((z1 + pad) / TILE); b++) fn(key(a, b)); return [x0, z0, x1, z1]; };
-M.land.forEach(l => { l.bb = bboxTiles(l.p, 0, k => push(landTile, k, l)); });
 M.waterP.forEach(w => { w.poly = true; w.bb = bboxTiles(w.p, 0, k => push(waterTile, k, w)); });
 M.waterL.forEach(w => { w.bb = bboxTiles(w.p, w.w, k => push(waterTile, k, w)); });
 M.rails.forEach(r => { r.bb = bboxTiles(r.p, 4, k => push(railTile, k, r)); });
 M.pois.forEach(q => { q.name = NAMES[q.n] || ''; push(poiGrid, key(Math.floor(q.x / CELL), Math.floor(q.z / CELL)), q); push(poiTile, key(Math.floor(q.x / TILE), Math.floor(q.z / TILE)), q); });
-W.landTile = landTile; W.waterTile = waterTile; W.railTile = railTile; W.poiTile = poiTile; W.poiGrid = poiGrid; W.pois = M.pois;
+W.waterTile = waterTile; W.railTile = railTile; W.poiTile = poiTile; W.poiGrid = poiGrid; W.pois = M.pois;
 W.busStops = M.buses.map(b => ({ x: b.x, z: b.z, name: NAMES[b.n] || '公車站' }));
 W.bounds = M.bounds; W.boundary = M.boundary; W.credit = M.credit;
+/* 這一點在哪一區（行政區邊界）；都不在就回傳 null */
+const DIST = W.districts = M.districts; DIST.forEach(d => { d.bb = d.rings.map(p => bboxTiles(p, 0, () => {})); });
+const DE = new Set(), DC = new Map(), DZ = 128; // 區界經過的格子（128 公尺）要仔細算；其他格子整格都在同一區，算一次記起來
+for (const d of DIST) for (const p of d.rings) for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length, n = Math.ceil(Math.hypot(p[j] - p[i], p[j + 1] - p[i + 1]) / 20) || 1; for (let s = 0; s <= n; s++) { const a = Math.floor((p[i] + (p[j] - p[i]) * s / n) / DZ), b = Math.floor((p[i + 1] + (p[j + 1] - p[i + 1]) * s / n) / DZ); for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) DE.add(key(a + u, b + v)); } }
+W.districtAt = function (x, z) { const k = key(Math.floor(x / DZ), Math.floor(z / DZ)); if (DE.has(k)) return distAt(x, z); let d = DC.get(k); if (d === undefined) DC.set(k, d = distAt(x, z)); return d; };
+const distAt = function (x, z) { for (const d of DIST) for (let k = 0; k < d.rings.length; k++) { const bb = d.bb[k]; if (x >= bb[0] && x <= bb[2] && z >= bb[1] && z <= bb[3] && pip(d.rings[k], x, z)) return d; } return null; };
 W.landAt = function (x, z) { const a = landTile.get(key(Math.floor(x / TILE), Math.floor(z / TILE))) || []; let best = null; for (const l of a) { const bb = l.bb; if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue; if (pip(l.p, x, z) && (!best || (bb[2] - bb[0]) * (bb[3] - bb[1]) < (best.bb[2] - best.bb[0]) * (best.bb[3] - best.bb[1]))) best = l; } return best; };
 
 /* ---------- 碰撞 ---------- */
@@ -295,7 +293,7 @@ W.removePolys = function (owner) {
 };
 let stamp = 1;
 function eachPoly(x0, z0, x1, z1, fn) {
-  stamp++;
+  stamp++; RG.need(x0, z0, x1, z1);
   for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
     const k = key(i, j), a = bGrid.get(k);
     if (a) for (const b of a) { if (b.st === stamp) continue; b.st = stamp; const bb = b.bb; if (bb[2] < x0 || bb[0] > x1 || bb[3] < z0 || bb[1] > z1) continue; if (b.t === 6 || b.m) continue; if (fn(b.cp, b.h, b) === false) return; }
@@ -319,6 +317,7 @@ W.collide = function (p, r) {
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
     const a = W.grid.get(key(i, j)); if (!a) continue;
     for (const c of a) {
+      if (c.h < 0.05) continue; // 橋下的橋墩：只擋游泳的人（swim.js 自己查），橋面上的人車不受影響
       const nx = p.x < c.x0 ? c.x0 : p.x > c.x1 ? c.x1 : p.x, nz = p.z < c.z0 ? c.z0 : p.z > c.z1 ? c.z1 : p.z, dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
       if (d2 >= r * r) continue;
       if (d2 > 1e-9) { const d = Math.sqrt(d2); p.x = nx + dx / d * r; p.z = nz + dz / d * r; hit = { x: dx / d, z: dz / d }; }
@@ -349,7 +348,7 @@ W.hitsSolid = function (x, z, r) {
   let hit = false;
   for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
     const a = W.grid.get(key(i, j)); if (!a) continue;
-    for (const c of a) { if (c.thin) continue; const nx = Math.max(c.x0, Math.min(x, c.x1)), nz = Math.max(c.z0, Math.min(z, c.z1)); if ((x - nx) ** 2 + (z - nz) ** 2 < r * r) return true; }
+    for (const c of a) { if (c.thin || c.h < 0.05) continue; const nx = Math.max(c.x0, Math.min(x, c.x1)), nz = Math.max(c.z0, Math.min(z, c.z1)); if ((x - nx) ** 2 + (z - nz) ** 2 < r * r) return true; }
   }
   eachPoly(x - r, z - r, x + r, z + r, poly => { if (pip(poly, x, z)) { hit = true; return false; } for (let i = 0, n = poly.length, j = n - 2; i < n; j = i, i += 2) if (near(x, z, poly[j], poly[j + 1], poly[i], poly[i + 1])[3] < r * r) { hit = true; return false; } });
   return hit;
@@ -408,7 +407,7 @@ const raised = new Map(); // 騎樓、店裡的地板（由區塊產生時登記
 W.addRaised = function (p, y, owner) { const o = W.addPoly(p, 0, owner); o.raised = y; o.p2 = p; return o; };
 /* ---------- 國道橋面（分層）：站在哪一層、護欄、引道側邊 ----------
    橋面不放進一般的碰撞格子：橋下的路、建築、行人照常；在橋面上的人和車只跟護欄碰撞（W.hwMove），高度用 W.groundY(x, z, y)。 */
-const hwCell = new Set(); for (const [k, a] of segGrid) if (a.some(v => R[v >> 12].h)) hwCell.add(k);
+const hwCell = new Set(); segGrid.each((k, v) => { if (R[v >> 12].h) hwCell.add(k); });
 W.hwCell = hwCell;
 /* (x,z) 腳下的國道橋面：腳的高度 y 往上 0.75 m 以內最高的那一層（y 沒給就是任何一層）；pad：比路寬多算的邊 */
 W.hwAt = function (x, z, y, pad) {
@@ -443,11 +442,12 @@ W.hwMove = function (q, rad, o) {
     q.x = nb.cx + dx / d * nb.lim; q.z = nb.cz + dz / d * nb.lim; return { x: -dx / d, z: -dz / d };
   }
   o.hwRi = -1; if (!a) return null;
-  let hit = null;
+  let hit = null, own = 1e9; // own：車子腳下那條匝道的中線多遠（兩條匝道並排、路面重疊時，不要被比較高的那條推開）
+  for (const v of a) { const r = R[v >> 12]; if (!r.h || !r.k || r.c > 2) continue; const i = v & 4095, p = r.p, qq = near(q.x, q.z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), h = r.h[i] + (r.h[i + 1] - r.h[i]) * qq[2]; if (Math.abs(h - y) <= 0.75 && qq[3] < r.w * r.w / 4) own = Math.min(own, Math.sqrt(qq[3])); }
   for (const v of a) {
     const ri = v >> 12, r = R[ri]; if (!r.h) continue;
     const i = v & 4095, p = r.p, qq = near(q.x, q.z, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]), h = r.h[i] + (r.h[i + 1] - r.h[i]) * qq[2], dh = h - y, hw = r.w / 2, d = Math.sqrt(qq[3]);
-    if (dh > 0.7 && dh < 4.6 && d < hw + rad) {
+    if (dh > 0.7 && dh < 4.6 && d < hw + rad && !(r.k && r.c <= 2 && d > own)) {
       let nx = q.x - qq[0], nz = q.z - qq[1]; if (d < 1e-6) { const l = Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]) || 1; nx = -(p[2 * i + 3] - p[2 * i + 1]) / l; nz = (p[2 * i + 2] - p[2 * i]) / l; } else { nx /= d; nz /= d; }
       q.x = qq[0] + nx * (hw + rad + 0.02); q.z = qq[1] + nz * (hw + rad + 0.02); hit = { x: nx, z: nz };
     } else if (Math.abs(dh) <= 0.75 && d < hw - 0.3 && h > 0.05) o.hwRi = ri;
@@ -533,8 +533,8 @@ W.nearestEdge = function (x, z, maxD, filter, lv) { // lv：沒給＝地面的�
   }
   return best;
 };
-const edgeByRoad = new Map(); for (const e of E) push(edgeByRoad, e.ri, e);
-W.edgeAt = function (ri, s) { const a = edgeByRoad.get(ri); if (!a) return null; const r = R[ri]; for (const e of a) if (s >= r.len[e.i0] - 1e-6 && s <= r.len[e.i1] + 1e-6) return e; return null; };
+for (const e of E) { const r = R[e.ri]; if (r.e0 === undefined) r.e0 = e.id; r.e1 = e.id; } // 同一條路的路段編號是連續的
+W.edgeAt = function (ri, s) { const r = R[ri]; if (r.e0 === undefined) return null; for (let k = r.e0; k <= r.e1; k++) { const e = E[k]; if (s >= r.len[e.i0] - 1e-6 && s <= r.len[e.i1] + 1e-6) return e; } return null; };
 /* 國道的綠色指示牌：出口預告（門架）、出口（分流的地方）、匝道口的方向牌、主線的路線確認牌。{ ri, s 沿路距離, kind, t1, t2 } */
 {
   const DEST = { '中壢交流道': ['中壢　Zhongli', '中壢'], '中豐交流道': ['中壢　平鎮', '平鎮'], '內壢交流道': ['內壢　Neili', '內壢'] };
@@ -566,7 +566,8 @@ W.edgeAt = function (ri, s) { const a = edgeByRoad.get(ri); if (!a) return null;
 const WLV = { river: [-2.3, -4.1], canal: [-1.45, -3.0], drain: [-0.8, -1.0], pond: [-0.6, -2.5] }; // 水面、河床的高度（河、圳、埤塘深到要游泳；排水溝淺，走在溝底）
 const WRANK = { river: 3, canal: 2, drain: 1, pond: 0 };
 const lineKind = w => w >= 15 ? 'river' : w >= 5 ? 'canal' : 'drain';
-const wU = W.wUnits = [], wGrid = new Map(), weGrid = new Map(), clGrid = new Map(), cGrid = new Map(), wCor = W.wCorr = [];
+let wGrid = new Map(), weGrid = new Map(), clGrid = new Map(), cGrid = new Map(); // 建的時候是 Map，建完換成省記憶體的 CellIndex
+const wU = W.wUnits = [], wCor = W.wCorr = [];
 const wTileL = W.wTileL = new Map(), wTileP = W.wTileP = new Map(), wTileC = W.wTileC = new Map();
 const sGrid = new Map(), wTileS = W.wTileS = new Map(); // 親水階梯的格子索引、各區塊的階梯
 const lGrid = new Map(), wTileD = W.wTileD = new Map(); // 鋼筋爬梯
@@ -587,7 +588,7 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
     const a = G2.area(p); if (Math.abs(a) < 12) return; if (a < 0) p = revP(p);
     polys.push({ p, n, bb: bbOf(p), area: Math.abs(a) });
   };
-  M.waterP.forEach(w => addP(w.p, w.n)); M.land.forEach(l => { if (l.t === 15) addP(l.p, l.n); });
+  M.waterP.forEach(w => addP(w.p, w.n)); M.landB.forEach(l => { if (l.t === 15) addP(l.p, l.n); });
   /* 2. 線狀水道：同寬、首尾相接的接成一條（OSM 常把一條圳切成好幾段） */
   const lines = [], ek = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
   for (const w of M.waterL) { const p = []; for (let i = 0; i < w.p.length; i += 2) if (!p.length || Math.hypot(w.p[i] - p[p.length - 2], w.p[i + 1] - p[p.length - 1]) > 0.05) p.push(w.p[i], w.p[i + 1]); if (p.length >= 4 && polyLen(p) > 2) lines.push({ p, w: w.w, n: w.n }); }
@@ -688,10 +689,17 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
       push(wTileL, key(Math.floor((u.ax + u.bx) / 2 / TILE), Math.floor((u.az + u.bz) / 2 / TILE)), u);
     }
   }
+  /* 有島的水面（tools/osm2game.js 的 withIslands）：接到島上的縫來回各走一次，不是岸。回傳 Map(第幾條邊 → 反方向的那一條)，沒有縫就是 null */
+  const seamOf = p => {
+    const at = new Map(), m = p.length / 2; let dup = false; for (let k = 0; k < m; k++) { const id = Math.round(p[2 * k] * 100) * 1e7 + Math.round(p[2 * k + 1] * 100), a = at.get(id); if (a) { a.push(k); dup = true; } else at.set(id, [k]); } if (!dup) return null;
+    const s = new Map(), V = [...at.values()].filter(a => a.length > 1); for (const A of V) for (const k of A) { const n = (k + 1) % m; for (const B of V) if (B !== A && B.includes(n)) for (const j of B) if (A.includes((j + 1) % m)) { s.set(k, j); s.set(j, k); } }
+    return s.size ? s : null;
+  };
+  const rimOf = (s, k, dir, m) => { for (let g = 0; s && s.has(k) && g < 64; g++) k = (s.get(k) + dir + m) % m; return k; }; // 碰到縫就跳到縫的另一邊，找真正的下一段岸
   for (const P of polys) {
     const u = { t: 2, f: P, p: P.p, bb: P.bb, kind: P.kind, wy: WLV[P.kind][0], by: WLV[P.kind][1], n: P.n, area: P.area }; addU(u); P.u = u;
-    const p = u.p, m = p.length / 2, eC = new Set(); u.inC = new Set();
-    for (let k = 0; k < m; k++) { const a = 2 * k, b = (2 * k + 2) % p.length; cellsOf(Math.min(p[a], p[b]), Math.min(p[a + 1], p[b + 1]), Math.max(p[a], p[b]), Math.max(p[a + 1], p[b + 1]), c => { push(weGrid, c, u.id * 65536 + k); eC.add(c); }); }
+    const p = u.p, m = p.length / 2, eC = new Set(), sm = u.seam = seamOf(p); u.inC = new Set();
+    for (let k = 0; k < m; k++) { const a = 2 * k, b = (2 * k + 2) % p.length, rim = !sm || !sm.has(k); cellsOf(Math.min(p[a], p[b]), Math.min(p[a + 1], p[b + 1]), Math.max(p[a], p[b]), Math.max(p[a + 1], p[b + 1]), c => { if (rim) push(weGrid, c, u.id * 65536 + k); eC.add(c); }); }
     // 只登記真的有水的格子（岸邊經過的格子＋整格都在水裡的格子），不用整個外框：大埤塘的外框裡大多是陸地
     for (const c of eC) push(wGrid, c, u); u.cells = [...eC];
     const j0 = Math.floor(P.bb[1] / CELL), rowX = [];
@@ -707,8 +715,8 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
     if (u.kind === 'pond') { // 埤塘的岸是斜坡：每個頂點往內最多 2.6 公尺（斜接）
       const inr = new Float64Array(p.length);
       for (let k = 0; k < m; k++) {
-        const a = ((k - 1 + m) % m) * 2, b = k * 2, c = ((k + 1) % m) * 2;
-        let ax = p[b] - p[a], az = p[b + 1] - p[a + 1], bx = p[c] - p[b], bz = p[c + 1] - p[b + 1]; const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1; ax /= la; az /= la; bx /= lb; bz /= lb;
+        const e0 = rimOf(sm, (k - 1 + m) % m, -1, m) * 2, b = k * 2, e1 = rimOf(sm, k, 1, m) * 2, d0 = (e0 + 2) % p.length, d1 = (e1 + 2) % p.length;
+        let ax = p[d0] - p[e0], az = p[d0 + 1] - p[e0 + 1], bx = p[d1] - p[e1], bz = p[d1 + 1] - p[e1 + 1]; const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1; ax /= la; az /= la; bx /= lb; bz /= lb;
         let nx = -az - bz, nz = ax + bx; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl; const d = Math.min(2.6, 0.45 * Math.min(la, lb) + 0.6) / Math.max(0.5, nx * -bz + nz * bx);
         inr[b] = p[b] + nx * d; inr[b + 1] = p[b + 1] + nz * d;
       }
@@ -777,12 +785,12 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
     const segU = new Map(), hcOf = r => r.w / 2 + (r.sw ? SW : r.c >= 10 ? 0.3 : 0.5);
     for (const u of wU) { // 每個水域單元只看它所在格子裡的路段，每段路只測一次
       const tested = new Set(), see = c => { for (const v of segGrid.get(c) || []) {
-        if (tested.has(v)) continue; tested.add(v); const r = R[v >> 12]; if (r.tu || r.elev || r.c > 12) continue; const i = v & 4095, p = r.p;
+        if (tested.has(v)) continue; tested.add(v); const r = R[v >> 12], i = v & 4095, p = r.p; if (r.tu || r.c > 12 || (r.elev && !(r.h && Math.max(r.h[i], r.h[i + 1]) < 0.6))) continue; /* 高架道路只算貼著地面的那一段（匝道口跨過小溪也要有橋面，不然車子會被水擋住） */
         if (touchSeg(u, p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3], hcOf(r))) { let a = segU.get(v); if (!a) segU.set(v, a = []); a.push(u); }
       } };
       if (u.t === 1) cellsOf(u.bb[0], u.bb[1], u.bb[2], u.bb[3], see); else for (const c of u.cells) see(c);
     }
-    const segK = [...segU.keys()].sort((a, b) => (R[a >> 12].c >= 10) - (R[b >> 12].c >= 10) || a - b); // 車道先做，人行道後做（才知道有沒有被車道橋涵蓋）
+    const N1 = M.first.roads, segK = [...segU.keys()].sort((a, b) => !!R[a >> 12].elev - !!R[b >> 12].elev || ((a >> 12) >= N1) - ((b >> 12) >= N1) || (R[a >> 12].c >= 10) - (R[b >> 12].c >= 10) || a - b); // 車道先做，人行道後做（才知道有沒有被車道橋涵蓋）；中壢的排前面，橋的編號（欄杆樣式的亂數）才不會因為加了別的區而變
     for (const v of segK) {
       const ri = v >> 12, i = v & 4095, r = R[ri], p = r.p, n = p.length / 2, foot = r.c >= 10, hc = hcOf(r), us = segU.get(v);
       const ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
@@ -798,64 +806,81 @@ M.rails.forEach(rl => { rl.L = polyLen(rl.p); });
   const ST = W.wStairs = [], LT = 1.6, WD = 1.5, TR = 0.3;
   const corrNear = (x, z, pad) => (cGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []).some(c => { const ex = x - c.ax, ez = z - c.az, t = ex * c.dx + ez * c.dz; return t >= -pad && t <= c.L + pad && Math.abs(-ex * c.dz + ez * c.dx) <= c.hc + pad; });
   const inBld = (x, z, r) => { let hit = false; eachPoly(x - r, z - r, x + r, z + r, poly => { if (pip(poly, x, z)) { hit = true; return false; } }); return hit; };
-  const tryStair = (u, ax, az, bx, bz, a0) => {
+  const tryStair = (u, e, a0, bk) => { // e：岸邊 [ax, az, bx, bz, 第幾條]；bk：位置是事先算好的（tools/packmap.js），不用再檢查
+    const ax = e[0], az = e[1], bx = e[2], bz = e[3];
     const Le = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / Le, tz = (bz - az) / Le, nx = -tz, nz = tx; // 沿著岸邊、往水裡
+    if (!bk && keepIn(ax + tx * a0, az + tz * a0)) return null;
     const y0 = 0.02, yb = u.wy - 0.85, n = Math.ceil((y0 - yb) / 0.175), rise = (y0 - yb) / n, L = LT + n * TR;
-    if (a0 < 0.6 || a0 + L > Le - 0.6) return null;
+    if (!bk && (a0 < 0.6 || a0 + L > Le - 0.6)) return null;
     const at = (a, o) => [ax + tx * a + nx * o, az + tz * a + nz * o];
-    for (const [a, o] of [[a0 - 0.3, 0.05], [a0 + L + 0.3, 0.05], [a0 - 0.3, WD + 0.4], [a0 + L + 0.3, WD + 0.4], [a0 + L / 2, WD / 2]]) { const q = at(a, o); if (!pip(u.p, q[0], q[1]) || corrNear(q[0], q[1], 2)) return null; }
+    if (!bk) for (const [a, o] of [[a0 - 0.3, 0.05], [a0 + L + 0.3, 0.05], [a0 - 0.3, WD + 0.4], [a0 + L + 0.3, WD + 0.4], [a0 + L / 2, WD / 2]]) { const q = at(a, o); if (!pip(u.p, q[0], q[1]) || corrNear(q[0], q[1], 2)) return null; }
     const land = at(a0 + LT / 2, -1.1), bank = at(a0 + LT / 2, -0.3);
-    if (wetPure(land[0], land[1]) || wetPure(bank[0], bank[1]) || corrNear(land[0], land[1], 0.5) || inBld(land[0], land[1], 0.7)) return null;
-    const c = at(a0 + L / 2, WD / 2); for (const o of ST) if (Math.hypot(o.cx - c[0], o.cz - c[1]) < 30) return null;
-    const st = { id: ST.length, u, x0: ax + tx * a0, z0: az + tz * a0, tx, tz, nx, nz, LT, WD, TR, n, rise, y0, yb, L, wy: u.wy, by: u.by, cx: c[0], cz: c[1], kind: u.kind };
+    if (!bk && (wetPure(land[0], land[1]) || wetPure(bank[0], bank[1]) || corrNear(land[0], land[1], 0.5) || inBld(land[0], land[1], 0.7))) return null;
+    const c = at(a0 + L / 2, WD / 2); if (!bk) for (const o of ST) if (Math.hypot(o.cx - c[0], o.cz - c[1]) < 30) return null;
+    const st = { id: ST.length, u, x0: ax + tx * a0, z0: az + tz * a0, tx, tz, nx, nz, LT, WD, TR, n, rise, y0, yb, L, wy: u.wy, by: u.by, cx: c[0], cz: c[1], kind: u.kind, ek: e[4], a0 };
     ST.push(st);
     const xs = [], zs = []; for (const [a, o] of [[0, -1.4], [L, -1.4], [0, WD], [L, WD]]) { const q = at(a0 + a, o); xs.push(q[0]); zs.push(q[1]); }
     cellsOf(Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1, k => push(sGrid, k, st));
     push(wTileS, key(Math.floor(st.cx / TILE), Math.floor(st.cz / TILE)), st);
     return st;
   };
-  const fitEdge = (u, ax, az, bx, bz, pref) => { // 沿著一條岸邊找放得下的位置（從 pref 往兩邊找）
-    const Le = Math.hypot(bx - ax, bz - az); if (Le < 8) return null; const mid = pref === undefined ? Le / 2 - 3 : pref;
-    for (let d = 0; d < Le; d += 2) for (const a0 of d ? [mid - d, mid + d] : [mid]) { const st = tryStair(u, ax, az, bx, bz, a0); if (st) return st; }
+  const fitEdge = (u, e, pref) => { // 沿著一條岸邊找放得下的位置（從 pref 往兩邊找）
+    const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 8) return null; const mid = pref === undefined ? Le / 2 - 3 : pref;
+    for (let d = 0; d < Le; d += 2) for (const a0 of d ? [mid - d, mid + d] : [mid]) { const st = tryStair(u, e, a0); if (st) return st; }
     return null;
   };
-  const banks = u => { const q = u.p, out = []; if (u.t === 1) { for (const k of [0, 2]) out.push([q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8]]); } else for (let k = 0; k < q.length; k += 2) out.push([q[k], q[k + 1], q[(k + 2) % q.length], q[(k + 3) % q.length]]); return out; };
+  const banks = u => { const q = u.p, out = []; if (u.t === 1) { for (const k of [0, 2]) out.push([q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8], k / 2]); } else for (let k = 0; k < q.length; k += 2) out.push([q[k], q[k + 1], q[(k + 2) % q.length], q[(k + 3) % q.length], k / 2]); return out; };
   const deep = u => u.kind === 'river' || u.kind === 'canal';
+  const baked = (A, fn) => { let lu = null, es = null; for (let k = 0; k < A.length; k += 3) { const u = wU[A[k]]; if (u !== lu) { lu = u; es = banks(u); } fn(u, es[A[k + 1]], A[k + 2], true); } }; // 事先算好的位置：[水域單元, 第幾條岸邊, 離起點幾公尺, …]
+  /* 打包新的行政區時（tools/packmap.js --keep）：原本那一區的階梯、爬梯照舊的位置放，只在別區找新的 */
+  const KW = M.keepW, keepIn = (x, z) => !!KW && KW.rings.some(r => pip(r, x, z));
+  const putKept = (L, fn) => { for (const [x, z, tx, tz] of L) { let b = null, bd = 0.2; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const u of wGrid.get(key(Math.floor(x / CELL) + i, Math.floor(z / CELL) + j)) || []) for (const e of banks(u)) { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 0.1) continue; const ux = (e[2] - e[0]) / Le, uz = (e[3] - e[1]) / Le, a0 = (x - e[0]) * ux + (z - e[1]) * uz, d = Math.abs((x - e[0]) * uz - (z - e[1]) * ux); if (ux * tx + uz * tz < 0.9999 || a0 < -0.05 || a0 > Le + 0.05 || d >= bd) continue; bd = d; b = [u, e, a0]; } if (b) fn(b[0], b[1], b[2], true); else KW.miss.push([Math.round(x), Math.round(z)]); } };
+  if (KW) putKept(KW.stairs, tryStair);
+  if (M.stairs) baked(M.stairs, tryStair);
+  else { // 沒有事先算好（tools/packmap.js 打包的時候）：一座一座找
   for (const c of wCor) { // 橋旁邊：離橋 4 公尺以外、離橋最近的岸邊
     if (c.k === 'rail' || c.s1 - c.s0 < 8 || (c.r && c.r.c > 7 && c.k !== 'foot')) continue; let made = null; const near2 = []; // 真的跨過河的橋（不是接到橋的路段）
     cellsOf(c.mx - 30, c.mz - 30, c.mx + 30, c.mz + 30, k => { for (const u of wGrid.get(k) || []) if (deep(u) && !near2.includes(u)) near2.push(u); });
-    for (const u of near2) { for (const e of banks(u)) { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 8) continue; const tx = (e[2] - e[0]) / Le, tz = (e[3] - e[1]) / Le, ac = (c.mx - e[0]) * tx + (c.mz - e[1]) * tz; if (ac < -30 || ac > Le + 30 || Math.abs(-(c.mx - e[0]) * tz + (c.mz - e[1]) * tx) > 40) continue; made = fitEdge(u, e[0], e[1], e[2], e[3], ac + c.hc + 4) || fitEdge(u, e[0], e[1], e[2], e[3], ac - c.hc - 12); if (made) break; } if (made) break; }
+    for (const u of near2) { for (const e of banks(u)) { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 8) continue; const tx = (e[2] - e[0]) / Le, tz = (e[3] - e[1]) / Le, ac = (c.mx - e[0]) * tx + (c.mz - e[1]) * tz; if (ac < -30 || ac > Le + 30 || Math.abs(-(c.mx - e[0]) * tz + (c.mz - e[1]) * tx) > 40) continue; made = fitEdge(u, e, ac + c.hc + 4) || fitEdge(u, e, ac - c.hc - 12); if (made) break; } if (made) break; }
   }
   const parkBy = (u, e) => { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]) || 1, nx = (e[3] - e[1]) / Le, nz = -(e[2] - e[0]) / Le, l = W.landAt((e[0] + e[2]) / 2 + nx * 12, (e[1] + e[3]) / 2 + nz * 12); return !!l && (l.t === 11 || l.t === 5 || l.t === 12); }; // 岸上是公園、草地、運動場
   for (const f of F) { // 每條河、圳：大約每 300 公尺一座（兩岸輪流），公園旁邊每 90 公尺
     if (f.drop || !deep(f.units[0] || {})) continue; let last = -1e9, sd = 0;
-    for (const u of f.units) { const s0 = f.cs[u.i], es = banks(u); for (let t = 0; t < 2; t++) { const e = es[(sd + t) % 2], pk = parkBy(u, e); if (s0 - last < (pk ? 90 : 300)) continue; if (fitEdge(u, e[0], e[1], e[2], e[3])) { last = s0; sd = 1 - sd; break; } } }
+    for (const u of f.units) { const s0 = f.cs[u.i], es = banks(u); for (let t = 0; t < 2; t++) { const e = es[(sd + t) % 2], pk = parkBy(u, e); if (s0 - last < (pk ? 90 : 300)) continue; if (fitEdge(u, e)) { last = s0; sd = 1 - sd; break; } } }
   }
   for (const P of polys) { // OSM 畫成面的河道：沿著岸邊大約每 300 公尺（公園旁 90 公尺）
     const u = P.u; if (!u || !deep(u)) continue; let acc = 1e9;
-    for (const e of banks(u)) { acc += Math.hypot(e[2] - e[0], e[3] - e[1]); if (acc >= (parkBy(u, e) ? 90 : 300) && fitEdge(u, e[0], e[1], e[2], e[3])) acc = 0; }
+    for (const e of banks(u)) { acc += Math.hypot(e[2] - e[0], e[3] - e[1]); if (acc >= (parkBy(u, e) ? 90 : 300) && fitEdge(u, e)) acc = 0; }
+  }
   }
   /* 9. 鋼筋爬梯：河、圳的護岸上，離階梯、橋遠一點的地方大約每 140 公尺一座（兩岸輪流），從水裡可以爬上岸，岸上欄杆留一個開口 */
   const LD = W.wLadders = [];
-  const tryLadder = (u, ax, az, bx, bz, a) => {
-    const Le = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / Le, tz = (bz - az) / Le, nx = -tz, nz = tx; if (a < 1.2 || a > Le - 1.2) return null;
+  const tryLadder = (u, e, a, bk) => {
+    const ax = e[0], az = e[1], bx = e[2], bz = e[3];
+    const Le = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / Le, tz = (bz - az) / Le, nx = -tz, nz = tx; if (!bk && (a < 1.2 || a > Le - 1.2 || keepIn(ax + tx * a, az + tz * a))) return null;
     const at = (aa, o) => [ax + tx * aa + nx * o, az + tz * aa + nz * o], x0 = ax + tx * a, z0 = az + tz * a;
-    for (const [aa, o] of [[a - 0.7, 0.5], [a + 0.7, 0.5], [a, 1.3]]) { const q = at(aa, o); if (!pip(u.p, q[0], q[1]) || corrNear(q[0], q[1], 5)) return null; }
+    if (!bk) { for (const [aa, o] of [[a - 0.7, 0.5], [a + 0.7, 0.5], [a, 1.3]]) { const q = at(aa, o); if (!pip(u.p, q[0], q[1]) || corrNear(q[0], q[1], 5)) return null; }
     const land = at(a, -1.2), bank = at(a, -0.3);
     if (wetPure(land[0], land[1]) || wetPure(bank[0], bank[1]) || corrNear(land[0], land[1], 1) || inBld(land[0], land[1], 0.7)) return null;
     for (const s of ST) if (Math.hypot(s.cx - x0, s.cz - z0) < 45) return null;
-    for (const l of LD) if (Math.hypot(l.x0 - x0, l.z0 - z0) < 60) return null;
-    const L = { id: LD.length, u, x0, z0, nx, nz, tx, tz, wy: u.wy, by: u.by, kind: u.kind };
+    for (const l of LD) if (Math.hypot(l.x0 - x0, l.z0 - z0) < 60) return null; }
+    const L = { id: LD.length, u, x0, z0, nx, nz, tx, tz, wy: u.wy, by: u.by, kind: u.kind, ek: e[4], a0: a };
     LD.push(L); cellsOf(x0 - 2.5, z0 - 2.5, x0 + 2.5, z0 + 2.5, k => push(lGrid, k, L)); push(wTileD, key(Math.floor(x0 / TILE), Math.floor(z0 / TILE)), L);
     return L;
   };
-  const fitLadder = (u, e) => { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 4) return null; for (let d = 0; d < Le / 2; d += 1.5) for (const a of d ? [Le / 2 - d, Le / 2 + d] : [Le / 2]) { const L = tryLadder(u, e[0], e[1], e[2], e[3], a); if (L) return L; } return null; };
+  const fitLadder = (u, e) => { const Le = Math.hypot(e[2] - e[0], e[3] - e[1]); if (Le < 4) return null; for (let d = 0; d < Le / 2; d += 1.5) for (const a of d ? [Le / 2 - d, Le / 2 + d] : [Le / 2]) { const L = tryLadder(u, e, a); if (L) return L; } return null; };
+  if (KW) putKept(KW.ladders, tryLadder);
+  if (M.ladders) baked(M.ladders, tryLadder);
+  else {
   for (const f of F) {
     if (f.drop || !deep(f.units[0] || {})) continue; let last = -1e9, sd = 1;
     for (const u of f.units) { const s0 = f.cs[u.i], es = banks(u); if (s0 - last < 140) continue; for (let t = 0; t < 2; t++) if (fitLadder(u, es[(sd + t) % 2])) { last = s0; sd = 1 - sd; break; } }
   }
   for (const P of polys) { const u = P.u; if (!u || !deep(u)) continue; let acc = 70; for (const e of banks(u)) { acc += Math.hypot(e[2] - e[0], e[3] - e[1]); if (acc >= 140 && fitLadder(u, e)) acc = 0; } }
+  }
   W.wStats = { lines: F.length, units: wU.length, polys: polys.length, corridors: wCor.length, stairs: ST.length, ladders: LD.length, ms: Math.round(performance.now() - t0) };
+  M.stairs = M.ladders = null; segGrid.c.clear(); for (const u of wU) if (u.t === 2) u.inC = u.cells = null; // 只有建的時候用
+  { const I = RG.CellIndex.pack; wGrid = I(wGrid, u => u.id, i => wU[i]); weGrid = I(weGrid); clGrid = I(clGrid); cGrid = I(cGrid, c => c.id, i => wCor[i]); }
 }
 /* ---- 查詢：這一點有沒有水、在不在橋上 ---- */
 let wst = 1;
@@ -974,7 +999,7 @@ W.areaName = function (x, z) {
     const a = segGrid.get(key(i, j)); if (!a) continue;
     for (const v of a) { const r = R[v >> 12]; if (r.n < 0 || r.c > 9) continue; const si = v & 4095, p = r.p, q = near(x, z, p[2 * si], p[2 * si + 1], p[2 * si + 2], p[2 * si + 3]); const d = q[3] + r.c * 8; if (d < bd) { bd = d; best = NAMES[r.n]; } }
   }
-  if (!best) { const l = W.landAt(x, z); best = l && l.n >= 0 ? NAMES[l.n] : '中壢區'; }
+  if (!best) { const l = W.landAt(x, z); if (l && l.n >= 0) best = NAMES[l.n]; else { const d = W.districtAt(x, z); best = d ? d.name : DIST[0].name; } }
   if (nameCache.size > 4000) nameCache.clear(); nameCache.set(ck, best);
   return best;
 };
@@ -987,8 +1012,8 @@ W.roomAt = function (x, z) {
   }
   return null;
 };
-/* 找地點：依名字或類別找最近的店家地標 */
-W.findPoi = function (test, x, z) { let best = null, bd = 1e18; for (const q of M.pois) { if (!test(q)) continue; const d = (q.x - (x || 0)) ** 2 + (q.z - (z || 0)) ** 2; if (d < bd) { bd = d; best = q; } } return best; };
+/* 找地點：依名字或類別找最近的店家地標（n：只找前 n 筆；中壢的店家排在最前面，M.first.pois 筆） */
+W.findPoi = function (test, x, z, n) { let best = null, bd = 1e18; for (let i = 0, m = n || M.pois.length; i < m; i++) { const q = M.pois[i]; if (!test(q)) continue; const d = (q.x - (x || 0)) ** 2 + (q.z - (z || 0)) ** 2; if (d < bd) { bd = d; best = q; } } return best; };
 /* 某點旁邊最近的路邊（車子可以停、人可以站的位置） */
 W.curbNear = function (x, z, maxD, inset) {
   const n = W.nearestEdge(x, z, maxD || 80); if (!n) return { x, z, yaw: 0 };
@@ -1041,12 +1066,12 @@ W.lightGroup = function (q, dx, dz) {
 };
 
 /* ---------- 地圖（小地圖用 256 公尺一塊的快取，大地圖整區畫一次） ---------- */
-const LC = { 1: '#3a3f46', 2: '#4a4640', 3: '#41444a', 4: '#3e5a32', 5: '#3d6a35', 6: '#2f5a2a', 7: '#4a4a3e', 8: '#5a5240', 9: '#5a3a35', 10: '#4a5040', 11: '#3f6b3a', 12: '#4b7041', 13: '#4a4a52', 14: '#4a5560', 15: '#56887a', 16: '#5a5650' }; // 15：蓄水池、滯洪池（和水同色）
+const LC = { 1: '#3a3f46', 2: '#4a4640', 3: '#41444a', 4: '#3e5a32', 5: '#3d6a35', 6: '#2f5a2a', 7: '#4a4a3e', 8: '#5a5240', 9: '#5a3a35', 10: '#4a5040', 11: '#3f6b3a', 12: '#4b7041', 13: '#4a4a52', 14: '#4a5560', 15: '#56887a', 16: '#5a5650', 17: '#46603a' }; // 15：蓄水池、滯洪池（和水同色）
 const WM = W.WATER_MAP = '#56887a', WBANK = '#8e928c'; // 地圖上的水色：照遊戲裡白天看到的溪水、埤塘顏色；河岸水泥
 const RCOL = c => c <= 2 ? '#ff8a1f' : c <= 4 ? '#d8d8d8' : c <= 7 ? '#a9adb3' : '#8a8f96';
 const mapTiles = new Map();
 function drawMapTile(i, j) {
-  const c = document.createElement('canvas'); c.width = c.height = TILE; const x = c.getContext('2d'), X0 = i * TILE, Z0 = j * TILE;
+  const c = document.createElement('canvas'); c.width = c.height = TILE; const x = c.getContext('2d'), X0 = i * TILE, Z0 = j * TILE; c.part = !RG.need(X0 - TILE, Z0 - TILE, X0 + 2 * TILE - 1, Z0 + 2 * TILE - 1); // part：那一區的檔案還沒下載完，先畫路，之後重畫
   x.fillStyle = '#2b2f35'; x.fillRect(0, 0, TILE, TILE);
   const poly = (p, fill) => { x.beginPath(); x.moveTo(p[0] - X0, p[1] - Z0); for (let k = 2; k < p.length; k += 2) x.lineTo(p[k] - X0, p[k + 1] - Z0); x.closePath(); x.fillStyle = fill; x.fill(); };
   for (const l of landTile.get(key(i, j)) || []) poly(l.p, LC[l.t] || '#33363b');
@@ -1054,7 +1079,7 @@ function drawMapTile(i, j) {
   const wl = (w, col, wd) => { x.strokeStyle = col; x.lineWidth = wd; x.beginPath(); x.moveTo(w.p[0] - X0, w.p[1] - Z0); for (let k = 2; k < w.p.length; k += 2) x.lineTo(w.p[k] - X0, w.p[k + 1] - Z0); x.stroke(); };
   for (const w of waterTile.get(key(i, j)) || []) if (!w.poly && w.w >= 5) wl(w, WBANK, w.w + 1.6); // 河岸的水泥護岸
   for (const w of waterTile.get(key(i, j)) || []) { if (w.poly) poly(w.p, WM); else wl(w, WM, Math.max(1.5, w.w)); }
-  for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const bd of bTile.get(key(a, b)) || []) { const bb = bd.bb; if (bb[2] < X0 || bb[0] > X0 + TILE || bb[3] < Z0 || bb[1] > Z0 + TILE) continue; poly(bd.p, '#555b64'); }
+  for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const bd of W.bTile.get(key(a, b)) || []) { const bb = bd.bb; if (bb[2] < X0 || bb[0] > X0 + TILE || bb[3] < Z0 || bb[1] > Z0 + TILE) continue; poly(bd.p, '#555b64'); }
   x.lineCap = 'round'; x.lineJoin = 'round';
   const seen = new Set();
   for (const pass of [0, 1]) for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const v of segTile.get(key(a, b)) || []) {
@@ -1065,6 +1090,7 @@ function drawMapTile(i, j) {
   for (const rl of railTile.get(key(i, j)) || []) { if (rl.tu) continue; x.strokeStyle = '#8a7f6a'; x.lineWidth = 3; x.setLineDash([6, 4]); x.beginPath(); x.moveTo(rl.p[0] - X0, rl.p[1] - Z0); for (let k = 2; k < rl.p.length; k += 2) x.lineTo(rl.p[k] - X0, rl.p[k + 1] - Z0); x.stroke(); x.setLineDash([]); }
   return c;
 }
+RG.onFile = () => { W._big = null; for (const m of [mapTiles, midTiles]) m.forEach((c, k) => { if (c.part) m.delete(k); }); };
 W.mapTile = function (i, j) { const k = key(i, j); let c = mapTiles.get(k); if (!c) { if (mapTiles.size > 140) mapTiles.delete(mapTiles.keys().next().value); c = drawMapTile(i, j); mapTiles.set(k, c); } return c; };
 /* 小地圖：以 (cx,cz) 為中心、半徑 R 公尺，畫到 ctx 的 S×S 像素 */
 W.drawMini = function (ctx, cx, cz, Rm, S) {
@@ -1072,15 +1098,15 @@ W.drawMini = function (ctx, cx, cz, Rm, S) {
   for (let i = Math.floor((cx - Rm) / TILE); i <= Math.floor((cx + Rm) / TILE); i++) for (let j = Math.floor((cz - Rm) / TILE); j <= Math.floor((cz + Rm) / TILE); j++) ctx.drawImage(W.mapTile(i, j), i * TILE, j * TILE);
   ctx.restore();
 };
-/* 大地圖：整個中壢區 */
+/* 大地圖：整張地圖畫一次 */
 W.BIG = 1600;
 W.bigMap = function () {
   if (W._big) return W._big;
-  const bb = M.bounds, S = W.BIG, sc = S / Math.max(bb[2] - bb[0], bb[3] - bb[1]), c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  const bb = M.bounds, S = W.BIG, sc = S / Math.max(bb[2] - bb[0], bb[3] - bb[1]), c = document.createElement('canvas'); c.width = Math.ceil((bb[2] - bb[0]) * sc); c.height = Math.ceil((bb[3] - bb[1]) * sc); const x = c.getContext('2d');
   const T = (px, pz) => [(px - bb[0]) * sc, (pz - bb[1]) * sc]; W.bigT = T; W.bigS = sc;
-  x.fillStyle = '#1d2024'; x.fillRect(0, 0, S, S);
+  x.fillStyle = '#1d2024'; x.fillRect(0, 0, c.width, c.height);
   const path = p => { x.beginPath(); let q = T(p[0], p[1]); x.moveTo(q[0], q[1]); for (let k = 2; k < p.length; k += 2) { q = T(p[k], p[k + 1]); x.lineTo(q[0], q[1]); } };
-  x.fillStyle = '#2b2f35'; for (const b of M.boundary) { path(b); x.fill(); }
+  const RINGS = [].concat(...M.districts.map(d => d.rings)); x.fillStyle = '#2b2f35'; for (const b of RINGS) { path(b); x.fill(); }
   for (const l of M.land) { path(l.p); x.closePath(); x.fillStyle = LC[l.t] || '#33363b'; x.fill(); }
   x.lineCap = 'round'; x.lineJoin = 'round';
   for (const w of M.waterP) { path(w.p); x.closePath(); x.fillStyle = WM; x.fill(); }
@@ -1088,8 +1114,39 @@ W.bigMap = function () {
   x.lineCap = 'round'; x.lineJoin = 'round';
   for (const pass of [11, 9, 7, 5, 3, 1]) for (const r of R) { if (r.tu || r.c > pass || r.c <= pass - 2) continue; x.strokeStyle = RCOL(r.c); x.lineWidth = Math.max(r.c <= 5 ? 1.4 : 0.6, r.w * sc); path(r.p); x.stroke(); }
   x.strokeStyle = '#a08f6a'; x.lineWidth = 2; for (const rl of M.rails) { if (rl.tu) continue; path(rl.p); x.stroke(); }
-  x.strokeStyle = 'rgba(255,225,77,.55)'; x.lineWidth = 2; x.setLineDash([8, 6]); for (const b of M.boundary) { path(b); x.stroke(); } x.setLineDash([]);
+  x.strokeStyle = 'rgba(255,225,77,.55)'; x.lineWidth = 2; x.setLineDash([8, 6]); for (const b of RINGS) { path(b); x.stroke(); } x.setLineDash([]);
   W._big = c; return c;
 };
+/* 中圖：2048 公尺一塊、每點 4 公尺。整張縮圖涵蓋五個區，放大一點就糊了，所以看到哪裡就補畫哪裡 */
+const MID = 2048, MPX = 4, midTiles = new Map();
+function drawMid(i, j) {
+  const X0 = i * MID, Z0 = j * MID, c = document.createElement('canvas'); c.width = c.height = MID / MPX; const x = c.getContext('2d'); c.part = !RG.need(X0, Z0, X0 + MID - 1, Z0 + MID - 1);
+  x.fillStyle = '#1d2024'; x.fillRect(0, 0, c.width, c.height); x.scale(1 / MPX, 1 / MPX); x.translate(-X0, -Z0); x.lineCap = 'round'; x.lineJoin = 'round';
+  const path = p => { x.beginPath(); x.moveTo(p[0], p[1]); for (let k = 2; k < p.length; k += 2) x.lineTo(p[k], p[k + 1]); };
+  x.fillStyle = '#2b2f35'; for (const d of M.districts) for (const b of d.rings) { path(b); x.fill(); }
+  const L = new Set(), WT = new Set(), RL = new Set(), seg = [], n = MID / TILE, i0 = X0 / TILE, j0 = Z0 / TILE;
+  for (let a = i0 - 1; a <= i0 + n; a++) for (let b = j0 - 1; b <= j0 + n; b++) {
+    const k = key(a, b); for (const v of segTile.get(k) || []) seg.push(v);
+    if (a < i0 || b < j0 || a === i0 + n || b === j0 + n) continue;
+    for (const l of landTile.get(k) || []) L.add(l); for (const w of waterTile.get(k) || []) WT.add(w); for (const r of railTile.get(k) || []) if (!r.tu) RL.add(r);
+  }
+  for (const l of [...L].sort((a, b) => a.id - b.id)) { path(l.p); x.closePath(); x.fillStyle = LC[l.t] || '#33363b'; x.fill(); }
+  for (const w of WT) { path(w.p); if (w.poly) { x.closePath(); x.fillStyle = WM; x.fill(); } else { x.strokeStyle = WM; x.lineWidth = Math.max(MPX * 0.8, w.w); x.stroke(); } }
+  for (const pass of [11, 9, 7, 5, 3, 1]) for (const v of seg) { const r = R[v >> 12]; if (r.tu || r.c > pass || r.c <= pass - 2) continue; const s = 2 * (v & 4095), p = r.p; x.strokeStyle = RCOL(r.c); x.lineWidth = Math.max(MPX * (r.c <= 5 ? 1.6 : 0.6), r.w * (r.c >= 10 ? 0.6 : 1)); x.beginPath(); x.moveTo(p[s], p[s + 1]); x.lineTo(p[s + 2], p[s + 3]); x.stroke(); }
+  x.strokeStyle = '#a08f6a'; x.lineWidth = MPX * 1.4; for (const r of RL) { path(r.p); x.stroke(); }
+  x.strokeStyle = 'rgba(255,225,77,.55)'; x.lineWidth = MPX * 1.6; x.setLineDash([32, 24]); for (const d of M.districts) for (const b of d.rings) { path(b); x.stroke(); } x.setLineDash([]);
+  return c;
+}
+/* 大地圖遠看（畫面中心 cx,cz、每公尺 s 個像素、畫布 S×S）：整張縮圖打底；放大到縮圖會糊的程度就疊上中圖，每格最多補畫 8 毫秒 */
+W.drawFar = function (ctx, cx, cz, s, S) {
+  const big = W.bigMap(), bb = M.bounds, ks = W.bigS, r = S / 2 / s; ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(big, 0, 0, big.width, big.height, S / 2 + (bb[0] - cx) * s, S / 2 + (bb[1] - cz) * s, big.width / ks * s, big.height / ks * s);
+  if (s < ks * 1.15) return; const t0 = performance.now();
+  for (let i = Math.floor(Math.max(bb[0], cx - r) / MID); i <= Math.floor(Math.min(bb[2], cx + r) / MID); i++) for (let j = Math.floor(Math.max(bb[1], cz - r) / MID); j <= Math.floor(Math.min(bb[3], cz + r) / MID); j++) {
+    const k = key(i, j); let c = midTiles.get(k); if (!c) { if (performance.now() - t0 > 8) continue; if (midTiles.size >= 60) midTiles.delete(midTiles.keys().next().value); midTiles.set(k, c = drawMid(i, j)); } else if (midTiles.size > 50) { midTiles.delete(k); midTiles.set(k, c); }
+    ctx.drawImage(c, S / 2 + (i * MID - cx) * s, S / 2 + (j * MID - cz) * s, MID * s + 0.6, MID * s + 0.6);
+  }
+};
+W.dropMapCache = () => midTiles.clear(); // 關掉大地圖就把中圖丟掉，手機省記憶體
 W.lightState.groups = true;
 })();

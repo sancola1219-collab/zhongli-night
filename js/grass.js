@@ -10,8 +10,8 @@
 const W = G.world; if (!W.ready || !W.roads) return;
 const GR = G.grass = { on: true, ready: false, n: 0, blocks: 0, prof: { upd: 0, gen: 0, genMax: 0, asm: 0 }, low: false };
 const BS = 8, KEYB = (i, j) => (i + 4096) * 8192 + (j + 4096);
-const GRASS_T = { 5: 1, 11: 1, 12: 1 };               // OSM 土地使用：草地、公園、運動場
-const HT = { 5: [0.18, 0.36], 11: [0.14, 0.3], 12: [0.12, 0.22], lot: [0.16, 0.35], shade: [0.12, 0.26] }; // 草高（公尺）
+const GRASS_T = { 5: 1, 6: 1, 11: 1, 12: 1, 17: 1 };       // OSM 土地使用：草地、樹林、公園、運動場
+const HT = { 5: [0.18, 0.36], 6: [0.12, 0.34], 11: [0.14, 0.3], 12: [0.12, 0.22], 17: [0.1, 0.2], wild: [0.16, 0.42], lot: [0.16, 0.35], shade: [0.12, 0.26] }; // 草高（公尺）
 const pip = W.geo.pip, near = W.geo.near;
 const mobile = () => !!(G.touch && G.touch.on);
 /* 設定：R 畫草的半徑、NEAR 內圈（全密度）、dNear／dFar 每平方公尺幾根、cap 最多幾根 */
@@ -23,7 +23,7 @@ const cfg = () => (mobile() || GR.low) ? CFG_LO : CFG_HI;
 const lots = new Map(), lotsByTile = new Map(), blocks = new Map();
 let dirty = true;
 W.grassLot = function (T, x0, z0, kind) {
-  const k = KEYB(Math.round(x0 / BS), Math.round(z0 / BS)); lots.set(k, kind === 'shade' ? 'shade' : 'lot');
+  const k = KEYB(Math.round(x0 / BS), Math.round(z0 / BS)); lots.set(k, kind === 'shade' || kind === 'wild' ? kind : 'lot');
   let a = lotsByTile.get(T); if (!a) lotsByTile.set(T, a = []); a.push(k); blocks.delete(k); dirty = true;
 };
 if (W.onUntile) W.onUntile.push(T => { const a = lotsByTile.get(T); if (!a) return; for (const k of a) { lots.delete(k); blocks.delete(k); } lotsByTile.delete(T); dirty = true; });
@@ -31,7 +31,7 @@ if (W.onUntile) W.onUntile.push(T => { const a = lotsByTile.get(T); if (!a) retu
 /* ---------- 草地遮罩：這一點能不能長草 ---------- */
 function landPolys(x0, z0) { // 跟這個 8 m 區塊重疊的草地多邊形
   const out = [], a = W.landTile.get(W.key(Math.floor((x0 + 4) / W.TILE), Math.floor((z0 + 4) / W.TILE))) || [];
-  for (const l of a) { if (!GRASS_T[l.t]) continue; const bb = l.bb; if (bb[0] > x0 + BS || bb[2] < x0 || bb[1] > z0 + BS || bb[3] < z0) continue; out.push(l); }
+  for (const l of a) { if (!GRASS_T[l.t] && l.t !== 13) continue; const bb = l.bb; if (bb[0] > x0 + BS || bb[2] < x0 || bb[1] > z0 + BS || bb[3] < z0) continue; out.push(l); }
   return out;
 }
 function roadsNear(x, z, m) { // 附近的路段（所有道路、步道；高架和地下道不算）
@@ -46,13 +46,13 @@ const onRoadL = (segs, x, z) => { for (const s of segs) if (near(x, z, s[0], s[1
 /* 產生一個區塊的草：回傳 { arr: Float32Array（x, z, 角度, 高度）×n，順序打亂 } 或 null（沒有草） */
 let seedS = 1; const rnd = () => { seedS = (seedS * 1664525 + 1013904223) >>> 0; return seedS / 4294967296; };
 function genBlock(bi, bj) {
-  const x0 = bi * BS, z0 = bj * BS, k = KEYB(bi, bj), lot = lots.get(k), polys = lot ? [] : landPolys(x0, z0);
+  const x0 = bi * BS, z0 = bj * BS, k = KEYB(bi, bj), lot = lots.get(k), LP = lot ? [] : landPolys(x0, z0), polys = LP.filter(l => l.t !== 13), paved = LP.filter(l => l.t === 13); /* 公園裡的停車場是柏油，蓋在草地上面：不長草 */
   if (!lot && !polys.length) return null;
   const cx = x0 + BS / 2, cz = z0 + BS / 2, M = new Uint8Array(256), ht = new Float32Array(256); let any = 0;
   const segs = roadsNear(cx, cz, BS * 0.75), clearAll = !segs.length && !W.hitsSolid(cx, cz, BS * 0.72);
-  const inside = (x, z) => { for (const l of polys) if (pip(l.p, x, z)) return l; return null; };
+  const inside = (x, z) => { for (const l of paved) if (pip(l.p, x, z)) return null; for (const l of polys) if (pip(l.p, x, z)) return l; return null; };
   // 整塊都在草地多邊形裡、附近沒有路和障礙物 → 不用一點一點檢查
-  const full = lot ? true : clearAll && [[0, 0], [BS, 0], [BS, BS], [0, BS], [BS / 2, BS / 2]].every(d => inside(x0 + d[0], z0 + d[1]));
+  const full = lot && lot !== 'wild' ? true : clearAll && (lot === 'wild' || [[0, 0], [BS, 0], [BS, BS], [0, BS], [BS / 2, BS / 2]].every(d => inside(x0 + d[0], z0 + d[1])));
   const L0 = lot ? null : inside(cx, cz) || polys[0];
   for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) {
     const x = x0 + (a + 0.5) * 0.5, z = z0 + (b + 0.5) * 0.5; let l = L0;

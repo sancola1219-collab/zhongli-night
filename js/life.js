@@ -264,19 +264,19 @@ L.menus = {
   laundry: (s) => ({ title: (s && s.name) || '自助洗衣', note: '投幣式洗衣機、烘衣機。等衣服的時候會過一個小時。', items: [
     { label: '洗衣服＋烘衣服（清潔 +40）', price: 80, close: true, fn: () => L.skip({ hours: 1, kind: 'laundry', title: '衣服洗好了', apply: () => { const p = P(); p.clean = Math.min(100, p.clean + 40); p.wet = 0; }, msg: '換上乾淨的衣服，舒服多了。' }) },
   ] }),
-  bus: () => ({ title: '公車站', note: '一段票 $15。比計程車便宜，但要等車、坐比較久；會在目的地附近的真實站牌下車。', items: busList().filter(d => U.dist(P().x, P().z, d[1], d[2]) > 150).map(d => ({
+  bus: () => G.world.destMenu({ title: '公車站', note: '一段票 $15。比計程車便宜，但要等車、坐比較久；會在目的地附近的真實站牌下車。', min: 150, list: busList().map(d => ({ n: d[0], x: d[1], z: d[2], d: d[4], q: d })), item: ({ q: d }) => ({
     label: d[0] + '（' + d[3] + '站下車）', price: 15, close: true, ok: () => P().wanted === 0, why: '被通緝的時候還是別搭公車了。',
     fn: () => { const p = P(), dist = U.dist(p.x, p.z, d[1], d[2]), h = U.rand(0.1, 0.25) + dist * 1.4 / 7 / 3600; L.skip({ hours: h, kind: 'bus', title: '公車到站了', apply: () => { G.placeAt(d[1], d[2], p.yaw); }, msg: '下車：' + d[3] + '站（' + d[0] + '附近）。' }); },
-  })) }),
+  }) }),
 };
 /* 公車目的地：各地標最近的真實公車站牌 */
 let BUS = null;
 function busList() {
   if (BUS) return BUS; BUS = []; const W = G.world;
-  for (const id of ['station', 'market', 'hospital', 'temple', 'sogo', 'cycu', 'market2', 'ncu', 'park', 'river', 'police']) {
-    const a = W.anchors[id]; if (!a) continue; let best = null, bd = 1e18;
+  for (const id of ['station', 'market', 'hospital', 'temple', 'sogo', 'cycu', 'market2', 'ncu', 'park', 'river', 'police'].concat(W.moreSpots || [])) {
+    const a = W.anchors[id]; if (!a || (a.d && !a.label)) continue; let best = null, bd = 1e18;
     for (const b of W.busStops) { const d = (b.x - a.x) ** 2 + (b.z - a.z) ** 2; if (d < bd) { bd = d; best = b; } }
-    if (best && bd < 600 * 600) BUS.push([a.label || a.name, best.x, best.z, best.name]);
+    if (best && bd < 600 * 600) BUS.push([a.label || a.name, best.x, best.z, best.name, a.d || 'zhongli']);
   }
   return BUS;
 }

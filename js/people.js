@@ -39,9 +39,11 @@ void RE_Direct_Hair( const in IncidentLight directLight, const in GeometricConte
 #define RE_Direct RE_Direct_Hair
 `;
 PP.hairK = new THREE.Vector3(0.6, 0.12, 0.4); // 漫射包覆多少（0＝一般 Lambert）、高光強度、髮絲明暗加強多少（調整用）
+/* 畫面有沒有開多重取樣（MSAA）：開場就決定、不會變。只問顯示卡一次：getParameter 會等顯示卡把手上的工作全部做完，每多一個路人就問一次，畫面會停住一、兩秒 */
+let aaOn = null; function hasAA() { if (aaOn === null) { const gl = G.renderer && G.renderer.getContext(); if (!gl) return false; aaOn = gl.getParameter(gl.SAMPLES) > 0 || !!(gl.getContextAttributes() || {}).antialias; } return aaOn; }
 PP.hairify = function (m) {
   if (m.userData.hair) return m;
-  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m), gl = G.renderer && G.renderer.getContext(), a2c = !!(gl && gl.getParameter(gl.SAMPLES) > 0);
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m), a2c = hasAA();
   m.userData.hair = true; m.alphaTest = m.alphaTest || 0.45; m.side = THREE.DoubleSide; m.extensions = Object.assign({}, m.extensions, { derivatives: true });
   if (a2c) { m.alphaToCoverage = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.ZeroFactor; } // 不能是 OPAQUE（three 會把 alpha 設成 1），用「直接蓋上去」的混合
   m.onBeforeCompile = function (sh, r) {
