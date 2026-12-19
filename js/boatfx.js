@@ -25,8 +25,8 @@ const jetTex = () => jetT || (jetT = pix(128, (x, y) => { // 往 v 方向拉長�
   const a = vnoise(x, y * 0.999, 32, 1) * 0.55 + vnoise(x, y, 14, 2) * 0.45, s = Math.pow(vnoise(x, (y * 0.25) % 1, 40, 5), 1.6), d = worley(x, y, 18, 3)[0]; return [a * 0.45 + s * 0.65 + (1 - sm(0.05, 0.4, d)) * 0.25, d]; }));
 
 /* ================= 1. 尾流 ================= */
-const COLS = [ // 一排 13 個點：左浪（4）、泡沫帶（5）、右浪（4）
-  { k: 'L', w: 1 }, { k: 'L', w: 0.62 }, { k: 'L', w: 0.3 }, { k: 'L', w: 0 }, { k: 'C', w: 1 }, { k: 'C', w: 0.5 }, { k: 'C', w: 0 }, { k: 'C', w: -0.5 }, { k: 'C', w: -1 }, { k: 'R', w: 0 }, { k: 'R', w: 0.3 }, { k: 'R', w: 0.62 }, { k: 'R', w: 1 }];
+const COLS = [ // 一排 15 個點：左浪（4）、泡沫帶（7，邊上多兩個點，邊緣才淡得開，不會一條直線切齊）、右浪（4）
+  { k: 'L', w: 1 }, { k: 'L', w: 0.62 }, { k: 'L', w: 0.3 }, { k: 'L', w: 0 }, { k: 'C', w: 1 }, { k: 'C', w: 0.72 }, { k: 'C', w: 0.4 }, { k: 'C', w: 0 }, { k: 'C', w: -0.4 }, { k: 'C', w: -0.72 }, { k: 'C', w: -1 }, { k: 'R', w: 0 }, { k: 'R', w: 0.3 }, { k: 'R', w: 0.62 }, { k: 'R', w: 1 }];
 const NC = COLS.length; let wakeMat = null;
 function wakeMaterial() {
   if (wakeMat) return wakeMat;
@@ -34,14 +34,14 @@ function wakeMaterial() {
     vertexShader: 'attribute vec4 aF; varying vec2 vUv; varying vec4 vF;\n#include <fog_pars_vertex>\nvoid main() { vUv = uv; vF = aF; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;\n#include <fog_vertex>\n}',
     // aF：x 泡沫量、y 浪的明暗（＋浪頭、－浪谷）、z 新舊（0 剛攪出來 → 1 快散了）、w 水裡的氣泡（淡青色）
     fragmentShader: 'uniform sampler2D map; uniform float lit, uT; varying vec2 vUv; varying vec4 vF;\n#include <fog_pars_fragment>\nvoid main() { vec3 a = texture2D(map, vUv * vec2(0.62, 0.2) + vec2(0.0, uT * 0.012)).rgb, b = texture2D(map, vUv * vec2(1.5, 0.62) + vec2(0.2, -uT * 0.02)).rgb, c = texture2D(map, vUv * vec2(0.29, 0.083) + vec2(0.37, 0.0)).rgb; float D = clamp(vF.x, 0.0, 1.1), f = a.r * 0.46 + b.r * 0.34 + c.g * 0.3 + (b.b - 0.4) * 0.1, th = mix(1.0, 0.12, pow(D, 0.75));\n' +
-      'float foam = smoothstep(th, th + mix(0.34, 0.2, vF.z), f) * smoothstep(0.01, 0.16, D) * 0.96, milk = clamp(vF.w, 0.0, 1.0) * (0.45 + 0.55 * c.g) * 0.7, sh = clamp(vF.y, -1.0, 1.0), wa = abs(sh) * (0.35 + 0.3 * c.g); vec3 wv = sh > 0.0 ? vec3(0.46, 0.60, 0.60) : vec3(0.03, 0.10, 0.10), fc = vec3(0.97, 0.99, 1.0) * (0.72 + 0.32 * b.r + 0.1 * (b.b - 0.4)); float al = 1.0 - (1.0 - foam) * (1.0 - milk) * (1.0 - wa); if (al < 0.012) discard; gl_FragColor = vec4((fc * foam + (1.0 - foam) * (vec3(0.40, 0.62, 0.61) * milk + (1.0 - milk) * wv * wa)) / al * lit, al);' + TAIL + '}' });
+      'float foam = smoothstep(th, th + mix(0.34, 0.2, vF.z), f) * smoothstep(0.02, 0.34, D) * 0.96, milk = smoothstep(0.0, 1.0, clamp(vF.w, 0.0, 1.0)) * (0.45 + 0.55 * c.g) * 0.7, sh = clamp(vF.y, -1.0, 1.0), wa = abs(sh) * (0.35 + 0.3 * c.g); vec3 wv = sh > 0.0 ? vec3(0.46, 0.60, 0.60) : vec3(0.03, 0.10, 0.10), fc = vec3(0.97, 0.99, 1.0) * (0.72 + 0.32 * b.r + 0.1 * (b.b - 0.4)); float al = 1.0 - (1.0 - foam) * (1.0 - milk) * (1.0 - wa); if (al < 0.012) discard; gl_FragColor = vec4((fc * foam + (1.0 - foam) * (vec3(0.40, 0.62, 0.61) * milk + (1.0 - milk) * wv * wa)) / al * lit, al);' + TAIL + '}' });
   return wakeMat;
 }
 class Wake {
   constructor(v) {
     this.v = v; this.N = mob() ? 46 : 84; this.p = []; this.d = 0; this.life = mob() ? 4.2 : 6.2; const N = this.N, g = this.g = new THREE.BufferGeometry(), n = N * NC;
     const at = (nm, k) => { const a = new THREE.BufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(nm, a); return a; }; this.aP = at('position', 3); this.aU = at('uv', 2); this.aF = at('aF', 4);
-    const I = []; for (let i = 0; i < N - 1; i++) for (let j = 0; j < NC - 1; j++) { if (j === 3 || j === 8) continue; const a = i * NC + j, b = a + 1, c = a + NC, d = c + 1; I.push(a, c, b, b, c, d); } g.setIndex(I); this.per = I.length / (N - 1);
+    const I = []; for (let i = 0; i < N - 1; i++) for (let j = 0; j < NC - 1; j++) { if (COLS[j].k !== COLS[j + 1].k) continue; const a = i * NC + j, b = a + 1, c = a + NC, d = c + 1; I.push(a, c, b, b, c, d); } g.setIndex(I); this.per = I.length / (N - 1);
     this.m = new THREE.Mesh(g, wakeMaterial()); this.m.frustumCulled = false; this.m.renderOrder = 3; this.m.visible = false; G.scene.add(this.m); BF.wakes.push(this);
   }
   /* 每格：記下船尾的位置；k：這一刻攪水的力道 */
@@ -60,7 +60,7 @@ class Wake {
       const arm = 0.75 + q.sp * 0.3 * 1.55 * (1 - Math.exp(-t / 1.55)), aw = 0.55 + t * 0.62, ka = sm(1.6, 6, q.sp) * Math.exp(-t / 2.6) * fd * end, ht = (0.07 + 0.11 * pl) * Math.exp(-t / 1.7) * ka;
       for (let j = 0; j < NC; j++) {
         const C = COLS[j], o = (i * NC + j), o3 = o * 3, o4 = o * 4; let l, y, f, sh, mk = 0;
-        if (C.k === 'C') { l = C.w * hw; const m = 1 - C.w * C.w; y = 0.16 * q.k * Math.exp(-t * 2.4) * m * (0.75 + 0.35 * Math.sin(q.d * 2.3 + t * 9)); f = kk * (0.16 + Math.exp(-t / 1.7)) * Math.pow(m, 0.55) * fd * end; sh = 0.1 * kk * Math.exp(-t / 2) * m * fd; mk = kk * (0.25 + 0.75 * Math.exp(-t / 2.6)) * Math.pow(m, 0.8) * fd * end; }
+        if (C.k === 'C') { l = C.w * hw; const m = 1 - C.w * C.w, e = sm(1, 0.4, Math.abs(C.w)); /* 邊緣慢慢淡掉 */ y = 0.16 * q.k * Math.exp(-t * 2.4) * m * (0.75 + 0.35 * Math.sin(q.d * 2.3 + t * 9)); f = kk * (0.16 + Math.exp(-t / 1.7)) * e * fd * end; sh = 0.1 * kk * Math.exp(-t / 2) * m * fd; mk = kk * (0.25 + 0.75 * Math.exp(-t / 2.6)) * e * e * fd * end; }
         else { const sg = C.k === 'L' ? 1 : -1, w = C.w, out = cl(1 + sg * q.tl * -0.025, 0.55, 1.5); l = sg * (arm * out - aw * (1 - w)); const cr = w === 0.62 ? 1 : w === 0.3 ? -0.8 : 0; y = cr > 0 ? ht : cr < 0 ? -ht * 0.2 : 0; f = w === 0.62 ? ka * (0.8 * Math.exp(-t / 1.2) + 0.1) * (0.45 + 0.55 * pl) : w === 0.3 ? ka * 0.3 * Math.exp(-t / 0.8) : 0; sh = cr * ka * (cr < 0 ? 0.5 * cl(1 - Math.abs(q.tl) * 0.06, 0.15, 1) : 0.8); } /* 浪谷暗帶：轉彎時內側會疊好幾層，越急越淡 */
         aP[o3] = q.x + q.lx * l; aP[o3 + 1] = wy + y; aP[o3 + 2] = q.z + q.lz * l; aU[o * 2] = l * 0.5; aU[o * 2 + 1] = q.d; aF[o4] = f; aF[o4 + 1] = sh; aF[o4 + 2] = cl(t / 3.2, 0, 1); aF[o4 + 3] = mk;
       }
