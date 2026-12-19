@@ -61,7 +61,7 @@ class Wake {
       for (let j = 0; j < NC; j++) {
         const C = COLS[j], o = (i * NC + j), o3 = o * 3, o4 = o * 4; let l, y, f, sh, mk = 0;
         if (C.k === 'C') { l = C.w * hw; const m = 1 - C.w * C.w; y = 0.16 * q.k * Math.exp(-t * 2.4) * m * (0.75 + 0.35 * Math.sin(q.d * 2.3 + t * 9)); f = kk * (0.16 + Math.exp(-t / 1.7)) * Math.pow(m, 0.55) * fd * end; sh = 0.1 * kk * Math.exp(-t / 2) * m * fd; mk = kk * (0.25 + 0.75 * Math.exp(-t / 2.6)) * Math.pow(m, 0.8) * fd * end; }
-        else { const sg = C.k === 'L' ? 1 : -1, w = C.w, out = cl(1 + sg * q.tl * -0.025, 0.55, 1.5); l = sg * (arm * out - aw * (1 - w)); const cr = w === 0.62 ? 1 : w === 0.3 ? -0.8 : 0; y = cr > 0 ? ht : cr < 0 ? -ht * 0.2 : 0; f = w === 0.62 ? ka * (0.8 * Math.exp(-t / 1.2) + 0.1) * (0.45 + 0.55 * pl) : w === 0.3 ? ka * 0.3 * Math.exp(-t / 0.8) : 0; sh = cr * ka * 0.8; }
+        else { const sg = C.k === 'L' ? 1 : -1, w = C.w, out = cl(1 + sg * q.tl * -0.025, 0.55, 1.5); l = sg * (arm * out - aw * (1 - w)); const cr = w === 0.62 ? 1 : w === 0.3 ? -0.8 : 0; y = cr > 0 ? ht : cr < 0 ? -ht * 0.2 : 0; f = w === 0.62 ? ka * (0.8 * Math.exp(-t / 1.2) + 0.1) * (0.45 + 0.55 * pl) : w === 0.3 ? ka * 0.3 * Math.exp(-t / 0.8) : 0; sh = cr * ka * (cr < 0 ? 0.5 * cl(1 - Math.abs(q.tl) * 0.06, 0.15, 1) : 0.8); } /* 浪谷暗帶：轉彎時內側會疊好幾層，越急越淡 */
         aP[o3] = q.x + q.lx * l; aP[o3 + 1] = wy + y; aP[o3 + 2] = q.z + q.lz * l; aU[o * 2] = l * 0.5; aU[o * 2 + 1] = q.d; aF[o4] = f; aF[o4 + 1] = sh; aF[o4 + 2] = cl(t / 3.2, 0, 1); aF[o4 + 3] = mk;
       }
       i++;
