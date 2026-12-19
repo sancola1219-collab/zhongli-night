@@ -489,8 +489,13 @@ G.mapMarks.push((c, toPx, o) => {
   const p = P(); if (o.mini) { const r = U.clamp(p.veh && p.veh.bt ? 900 : 420, 0, 2000); let n = 0; const L = DK.list.filter(d => U.dist(d.x, d.z, p.x, p.z) < r).sort((a, b) => U.dist(a.x, a.z, p.x, p.z) - U.dist(b.x, b.z, p.x, p.z)); for (const d of L) { const q = toPx(d.x + d.nx * d.Lg, d.z + d.nz * d.Lg), m = Math.hypot(q[0] - o.S / 2, q[1] - o.S / 2), R = o.S / 2 - 12; if (m > R) { if (n++ > 0) continue; icon(c, o.S / 2 + (q[0] - o.S / 2) * R / m, o.S / 2 + (q[1] - o.S / 2) * R / m, 6.5); } else icon(c, q[0], q[1], 7.5); } for (const v of G.vehicles) if (v.bt && v.mine && !v.dead && v !== p.veh) { const q = toPx(v.x, v.z); o.mark && o.mark(v.x, v.z, '#8fe3ff', 5, '', false); void q; } return; }
   const k = UI.bigFs ? UI.bigFs() : 1, occ = o.occ || (B.occ = []); if (!o.occ) occ.length = 0; B.drawn.length = 0; const r = (o.sc < 0.12 ? 6.5 : 9) * k; for (const d of DK.list) { const q = toPx(d.x, d.z); if (q[0] < -10 || q[1] < -10 || q[0] > o.S + 10 || q[1] > o.S + 10) continue; icon(c, q[0], q[1], r); occ.push([q[0] - r, q[1] - r, r * 2, r * 2]); B.drawn.push({ d, X: q[0], Y: q[1], r }); }
 });
-(G.mapLabels = G.mapLabels || []).push((c, toPx, o) => { /* 碼頭名字最後排：避開地標、任務的人、國道標示、手機的地圖按鈕 */
-  const k = UI.bigFs ? UI.bigFs() : 1; for (const q of B.drawn) q.lab = o.sc >= 0.16 ? UI.mapLabel(c, o, q.X, q.Y, q.r + 3, q.d.name, { size: 12.5 * k, color: '#e2f5ff', bg: 'rgba(9,52,82,.92)', border: '#58c0f0' }) : null;
+let hwPts = null, hwN = -1; /* 國道主線、匝道每 10 公尺一點（大地圖上的橘線），路網變了才重算 */
+function hwSamples() { if (hwPts && hwN === W.edges.length) return hwPts; hwN = W.edges.length; hwPts = []; for (const e of W.edges) if (e.mw > 0) for (let s = 0; s < e.len + 10; s += 10) { const q = W.edgePt(e, Math.min(s, e.len), 0); hwPts.push(q.x, q.z); } return hwPts; }
+(G.mapLabels = G.mapLabels || []).push((c, toPx, o) => { /* 碼頭名字最後排：避開地標、任務的人、國道標示、手機的地圖按鈕，也不蓋在國道的橘線上（找不到空位就只畫圖示） */
+  const k = UI.bigFs ? UI.bigFs() : 1; if (o.sc < 0.16 || !B.drawn.length) { for (const q of B.drawn) q.lab = null; return; }
+  const H = hwSamples(), hb = Math.max(5, 14 * o.sc), sp = []; for (let i = 0; i < H.length; i += 2) { const t = toPx(H[i], H[i + 1]); if (t[0] > -hb && t[1] > -hb && t[0] < o.S + hb && t[1] < o.S + hb) sp.push(t[0], t[1]); }
+  for (const q of B.drawn) { const occ = o.occ.slice(); for (let i = 0; i < sp.length; i += 2) if (Math.abs(sp[i] - q.X) < 240 && Math.abs(sp[i + 1] - q.Y) < 240) occ.push([sp[i] - hb, sp[i + 1] - hb, hb * 2, hb * 2]);
+    q.lab = UI.mapLabel(c, { S: o.S, occ }, q.X, q.Y, q.r + 3, q.d.name, { size: 12.5 * k, color: '#e2f5ff', bg: 'rgba(9,52,82,.92)', border: '#58c0f0' }); if (q.lab) o.occ.push(q.lab); }
 });
 B.hit = function (X, Y, fs) { let b = null, bd = 1e9; for (const q of B.drawn) { const d = Math.hypot(q.X - X, q.Y - Y); if ((d < q.r + 9 * (fs || 1) || (q.lab && UI.mapHit([q.lab], X - 2, Y - 2, 4, 4))) && d < bd) { bd = d; b = q.d; } } return b; };
 B.taxi = function () { const p = P(), L = DK.list.slice().sort((a, b) => U.dist(a.x, a.z, p.x, p.z) - U.dist(b.x, b.z, p.x, p.z)).slice(0, 3); return L.map(d => ['快艇碼頭：' + d.name, d.cb.x, d.cb.z]); };
