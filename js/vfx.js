@@ -300,7 +300,7 @@ VF.boom = boom; VF.light = (x, y, z, I, dist, dur) => init() && light(x, y, z, I
 /* 燃燒的小火（地上殘火、落地的碎片、燒毀的車）：持續冒火、冒煙 */
 const FLAMES = [];
 function flame(x, y, z, dur, size, v) { FLAMES.push({ x, y, z, t: 0, dur, size, v: v || null, e: 0, sm: 0, lx: 0, lz: 0, ly: 0 }); if (FLAMES.length > 60) FLAMES.shift(); return FLAMES[FLAMES.length - 1]; }
-VF.flame = flame; VF.flames = FLAMES;
+VF.flame = flame; VF.flames = FLAMES; VF.light = (x, y, z, I, dist, dur) => light(x, y, z, I, dist, dur, 0); VF.debris = debris; /* 日輪刀的招式（bladefx.js）用 */
 function stepFlames(dt) {
   let bestB = null, bd = 70;
   for (let i = FLAMES.length - 1; i >= 0; i--) {

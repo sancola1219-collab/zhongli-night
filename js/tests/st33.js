@@ -35,7 +35,8 @@ G.tests.push({ n: 33, name: '任務光環、地圖上的國道', run(c) {
 
     /* ---- 任務人物是細緻的真人模型（cast.js） ---- */
     { const CA = G.cast, LK = G.looks, PP = G.people, SP = CA.SPEC, ids = Object.keys(SP), uq = f => new Set(ids.map(k => f(SP[k]))).size, real = n => !!n.h.sk && !n.h.torso.visible;
-      ok('六個接任務的人一眼分得出來：臉、髮型、衣服款式、衣服顏色每個人都不同，各有自己的配件', ids.length === 6 && uq(s => s.face) === 6 && uq(s => s.cut) === 6 && uq(s => s.body) === 6 && uq(s => s.shirt) === 6 && uq(s => s.hair) >= 5 && ids.every(k => Object.keys(CA.WEAR[k]).length > 0) && MS.givers.every(g => SP[g.id]));
+      const nP = 6 + (SP.smith ? 1 : 0); /* 鑄刀師父岳鐵山（smith.js）是第七個接任務的人，也用這一套做模型 */
+      ok('六個接任務的人（加上鑄刀師父）一眼分得出來：臉、髮型、衣服款式、衣服顏色每個人都不同，各有自己的配件', ids.length === nP && uq(s => s.face) === nP && uq(s => s.cut) === nP && uq(s => s.body) === nP && uq(s => s.shirt) === nP && uq(s => s.hair) >= nP - 1 && ids.every(k => Object.keys(CA.WEAR[k]).length > 0) && MS.givers.every(g => SP[g.id]), ids.length + ' 人');
       const have = ids.filter(k => LK.npcBuild(CA.specFor(k))); // 模型檔還在下載的先不檢查（整套測試一載入就開始跑）
       const bad = [], extra = []; for (const g of MS.givers) { if (!have.includes(g.id)) continue; CA.warm(); T.tp(g.x + 9, g.z, 0); for (let i = 0; i < 12; i++) extra.push(E.spawnNPC({ type: 'civ', state: 'idle', x: g.x + 7 + (i % 4) * 0.7, z: g.z + 1 + Math.floor(i / 4) * 0.7 })); G.sim(0.3);
         const n = g.npc, s = n.h.sk; if (!real(n) || s.av.name !== LK.npcKey(CA.specFor(g.id))) bad.push(g.name + '：' + (s ? s.av.name : '拼裝人物')); else if (Object.keys(CA.WEAR[g.id]).some(k => ['apron', 'card', 'hanky', 'tag', 'flame'].includes(k)) && !(s.castG && s.castG.length && s.castG.every(m => m.skeleton === s.mesh.skeleton && m.parent))) bad.push(g.name + '：配件沒穿上'); else if (CA.WEAR[g.id].pat && !n.h.lkMats.gk) bad.push(g.name + '：沒有花紋'); for (const e of extra.splice(0)) E.removeNPC(e); }

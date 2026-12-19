@@ -244,6 +244,7 @@ function thumbStep() {
     }
     let obj, side = true; const sq = id === 'vest', tw = sq ? 112 : TW, thh = sq ? 112 : THH, rt = sq ? (thRTs || (thRTs = new THREE.WebGLRenderTarget(224, 224))) : thRT; rt.texture.encoding = THREE.sRGBEncoding;
     if (id === 'vest') { obj = vestModel(); side = false; }
+    else if (WEAPONS[id] && WEAPONS[id].blade && G.blades && G.blades.thumbObj) obj = G.blades.thumbObj(id); /* 日輪刀：真的材質（blades.js） */
     else { const b = new Batch(); G.arms.bakeInto(b, id, new THREE.Matrix4()); obj = new THREE.Mesh(b.geo(), G.mat.pbr); }
     const box0 = new THREE.Box3().setFromObject(obj), sz = box0.getSize(new THREE.Vector3());
     if (side && sz.y > sz.z) obj.rotation.x = -Math.PI / 2; // 球棒、開山刀是直的：躺下來

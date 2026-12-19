@@ -145,6 +145,7 @@ const MAKE = {
     return [{ geo: sheet(B, [patch(B, Math.PI, 0.27, 1.13, 1.4, 0.01, 16)]), mat: cloth(tex) }];
   },
 };
+CA.MAKE = MAKE; CA.kit = { sheet, pol, patch, canvasTex, cloth, rad, over, FONT }; /* 鑄刀師父（smith.js）也用同一套做圍裙、手巾、家紋 */
 /* 某個人的配件（做一次就留著） */
 function partsOf(id, I) {
   const key = id + '|' + I.name; let L = CA.parts[key]; if (L) return L; const t0 = performance.now(), w = WEAR[id]; L = CA.parts[key] = []; const B = bodyOf(I); for (const k in MAKE) if (w[k]) L.push(...MAKE[k](B)); CA.ms = Math.max(CA.ms || 0, performance.now() - t0); return L;

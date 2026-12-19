@@ -160,6 +160,7 @@ function meleeHit(ph) {
 }
 function attack() {
   const wd = WEAPONS[P.cur];
+  if (wd.blade && G.bladefx) { P.atkCd = 0.02; G.bladefx.press(); return; } /* 日輪刀：連段、劍氣、招式都在 bladefx.js */
   P.atkCd = wd.cd; P.yaw = cam.yaw;
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
   if (wd.melee) {

@@ -626,7 +626,7 @@ function prune() { const PA = PP.avs; for (const k in GR.M) { const n = k.split(
 /* ---------- 主角 ---------- */
 const COLS = { jie: 0, mei: 5, xiong: 2, hao: 1, wen: 3 };
 GR.colOf = () => { const id = PL().char; return PACKC[COLS[id] || 0]; };
-GR.ids = () => WORDER.filter(w => w !== 'fist' && PL().weapons[w]);
+GR.ids = () => WORDER.filter(w => w !== 'fist' && PL().weapons[w] && !WEAPONS[w].blade); /* 日輪刀插在左腰的刀鞘裡（blades.js） */
 const mesh = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = !lite(); o.receiveShadow = false; return o; };
 function attachSet(inst, S) {
   const M = S.B.M, mt = mats(), r = { inst, S, objs: [], items: {}, hol: {}, M };

@@ -468,6 +468,20 @@ function fpFist(kind, ph) {
 }
 FPV.fpFist = fpFist;
 /* 每格：依武器的位置把兩隻手臂擺好；第一次（換武器後）順便算手指 */
+/* 日輪刀：手可以繞著刀柄轉一點（一樣握得住），每格挑手腕最不折的角度，手肘放在讓前臂最順的地方（不然揮刀時手腕會折成九十度，像骨折） */
+function rotGrip(spec, phi) { if (!phi) return spec; const c = Math.cos(phi), s = Math.sin(phi), r = v => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]; return Object.assign({}, spec, { K: r(spec.K), z: r(spec.z), x: r(spec.x) }); }
+const _gS = new V3(), _gU = new V3();
+function bladeGrip(o, spec, M, rig, S) {
+  const st = rig.bg || (rig.bg = {}), Sp = o.up.getWorldPosition(_gS), ax = o.hand.position.clone().normalize().applyQuaternion(o.q0.get(o.hand).clone().invert()); let best = null;
+  for (let k = -6; k <= 6; k++) { const phi = U.clamp((st[S] || 0) + k * 0.16, -1.7, 1.7), tg = handTarget(o, rotGrip(spec, phi), M), fd = ax.clone().applyQuaternion(tg.q);
+    const dv = _gU.copy(tg.wrist).sub(Sp), d0 = Math.max(1e-4, dv.length()), u = dv.multiplyScalar(1 / d0).clone(), d = U.clamp(d0, Math.abs(o.a - o.b) + 0.01, (o.a + o.b) * 0.999);
+    const ca = (o.a * o.a + d * d - o.b * o.b) / (2 * o.a * d), sa = Math.sqrt(Math.max(0, 1 - ca * ca)), ei = tg.wrist.clone().addScaledVector(fd, -o.b).sub(Sp), n = ei.sub(u.clone().multiplyScalar(ei.dot(u)));
+    if (n.lengthSq() < 1e-8) n.set(o.sg, -1, 0); n.normalize();
+    const el = Sp.clone().addScaledVector(u, o.a * ca).addScaledVector(n, o.a * sa), fa = tg.wrist.clone().sub(el).normalize(), bend = Math.acos(U.clamp(fa.dot(fd), -1, 1));
+    const cost = bend + 0.8 * Math.max(0, n.y - 0.25) + 0.5 * Math.max(0, -n.x * o.sg - 0.15) + 0.12 * Math.abs(phi);
+    if (!best || cost < best.cost) best = { cost, phi, tg, pole: n.clone(), bend, fa, fd }; }
+  st[S] = best.phi; (rig.bend || (rig.bend = {}))[S] = best.bend * 180 / Math.PI; return best;
+}
 function poseArms(rig) {
   const A = rig.arms, M = rig.gun ? rig.gun.g.matrixWorld : root.matrixWorld, sp = rig.spec; if (!sp) { A.body.visible = false; return; }
   A.body.visible = true; A.body.updateMatrixWorld(true);
@@ -476,6 +490,7 @@ function poseArms(rig) {
     if (!spec) { o.up.scale.setScalar(0.001); o.up.updateMatrixWorld(true); continue; } // 這隻手不用（例如拿刀）：縮起來藏好
     o.up.scale.setScalar(1);
     const ov = rig.punch && rig.punch[S], tg = handTarget(o, ov ? Object.assign({}, spec, ov) : spec, M); // 出拳：拳頭位置、方向換成 fpFist 算的
+    if (!ov && WEAPONS[rig.id] && WEAPONS[rig.id].blade) { const b = bladeGrip(o, spec, M, rig, S); solveArm(o, b.tg.wrist, b.tg.q, b.pole); continue; }
     solveArm(o, tg.wrist, tg.q, ov && ov.pole ? _pv.set(ov.pole[0], ov.pole[1], ov.pole[2]) : _pv.set(AV.pole[0] * o.sg, AV.pole[1], AV.pole[2]));
   }
   if (rig.fitted) return; rig.fitted = true;
@@ -649,6 +664,9 @@ function tpArm(inst, S) {
 }
 FPV.kick = function () { kick = 1; flashT = 0.055; };
 FPV.dbg = { rig: () => rig, place, poses: { GRIP_R, SUPPORT, FORE, FIST }, GRIPS, AV, rebuild: () => { curKey = ''; for (const k in FIT) delete FIT[k]; }, reArms: () => { if (AV.arms) { vmScene.remove(AV.arms.body); AV.arms = null; } curKey = ''; } }; // 調整握法用
+/* 日輪刀（bladefx.js）要用的：手臂 IK、手指、第一人稱的小場景 */
+FPV.ik = { handTarget, solveArm, rotGrip, bladeGrip, arm: (inst, S) => inst['tp' + S] || (inst['tp' + S] = tpArm(inst, S)), gunInHand: tpGunInHand, handInfo: tpHandInfo, flex, FIT, TPF };
+FPV.vm = () => ({ scene: vmScene, root, cam: vmCam, rig, AV });
 /* 檢查用：從旁邊看手和槍（FPV.inspect('side' | 'top' | 'front' | null)） */
 FPV.inspect = function (mode) { FPV.view = mode || null; };
 FPV.update = function (dt) {
@@ -675,6 +693,7 @@ FPV.update = function (dt) {
     else { const s = ph ? ph.e * ph.w : 0, right = !ph || ph.side === 'R'; // 還沒載入人物模型時的簡易手
       place(rig.R, [0.13 - (right ? s * 0.1 : 0), -0.135 + (right ? s * 0.06 : 0), -0.3 - (right ? s * 0.28 : 0)], [0.25 + (right ? s * 0.3 : 0), 0.1, -1.25]);
       rig.mirror.position.set(0, 0, 0); place(rig.L, [0.13 - (!right ? s * 0.1 : 0), -0.135 + (!right ? s * 0.06 : 0), -0.3 - (!right ? s * 0.28 : 0)], [0.25 + (!right ? s * 0.3 : 0), 0.1, -1.25]); }
+  } else if (rig && rig.gun && w.blade && FPV.bladeVM) { FPV.bladeVM(root, rig, dt, bx, by); // 日輪刀：雙手握刀，跟第三人稱同一條揮刀曲線（bladefx.js）
   } else if (rig && rig.gun) { // 球棒、刀：揮的時候由右上往左下
     const t = p.atkT > 0 ? 1 - p.atkT / (p.atkDur || 0.7) : 0, s = Math.sin(Math.min(1, t * 1.3) * Math.PI);
     if (p.cur === 'bat') { root.position.set(0.13 - s * 0.4 + bx, -0.25 + s * 0.08 + by, -0.42 - s * 0.16); root.rotation.set(-0.35 - s * 1.0, 0.15 + s * 0.5, -0.45 + s * 1.1); }
