@@ -14,7 +14,7 @@ const phone = () => !!(G.touch && G.touch.on), low = () => phone() || G.quality 
 const UD = G.undead = { on: true, want: true, list: [], noises: [], globs: [], pools: [], night: null, kills: 0, big: 0, hold: null, ms: 0, stats: { spawn: 0, bite: 0, turned: 0, kills: 0, boss: 0, drops: 0 } };
 try { UD.want = localStorage.getItem('zn_undead') !== '0'; } catch (e) { /* 讀不到就用預設：開 */ }
 UD.set = function (v) { UD.want = !!v; try { localStorage.setItem('zn_undead', v ? '1' : '0'); } catch (e) { /* 不能存就算了 */ } if (!v) UD.clear(); };
-UD.max = () => phone() ? 8 : G.quality === 0 ? 12 : 24;
+UD.max = () => phone() ? 24 : G.quality === 0 ? 36 : 72; /* 三倍：電腦 72 隻、省電畫質 36、手機 24（效能量過，見第 36 段） */
 UD.isNight = h => { h = h === undefined ? G.clock : h; return h >= 20 || h < 5; };
 const active = () => UD.on && UD.want && G.started !== false;
 const alive = n => n && n.hp > 0 && !n.removed, dark = () => !!UD.force || UD.isNight(); // force：測試用，白天也當晚上
@@ -136,7 +136,10 @@ function drop(n) { // 打死掉一點錢、偶爾有補給（用現成的補給�
 
 /* ================= 走路 ================= */
 let pathT = 0;
-const blockedAt = (n, u, x, z) => UD.nearReal(x, z, u.big ? SAFE.big : SAFE.walk) || !!W.roomAt(x, z);
+/* 室內判斷：W.roomAt 每次要掃過全部房間（約 0.08 毫秒），殭屍變三倍後每格會叫上百次；這裡先用 32 公尺的格子分好，只看同一格的房間（結果一樣） */
+const RG = { m: new Map(), list: null, n: -1, f: W.roomAt }; UD.roomAt = function (x, z) { const L = W.rooms; if (!L || W.roomAt !== RG.f) return W.roomAt(x, z); /* 別的程式換掉了 W.roomAt（例如進屋）：照它的 */ if (RG.list !== L || RG.n !== L.length) { RG.list = L; RG.n = L.length; RG.m.clear(); for (const r of L) { if (!r.bb) { const p = r.poly; if (!p) { RG.f = null; return W.roomAt(x, z); } r.bb = [Math.min(p[0], p[2], p[4], p[6]), Math.min(p[1], p[3], p[5], p[7]), Math.max(p[0], p[2], p[4], p[6]), Math.max(p[1], p[3], p[5], p[7])]; } const b = r.bb; for (let i = Math.floor(b[0] / 32); i <= Math.floor(b[2] / 32); i++) for (let j = Math.floor(b[1] / 32); j <= Math.floor(b[3] / 32); j++) { const k = i * 65536 + j; let a = RG.m.get(k); if (!a) RG.m.set(k, a = []); a.push(r); } } } const a = RG.m.get(Math.floor(x / 32) * 65536 + Math.floor(z / 32)); if (!a) return null; for (const r of a) { const b = r.bb; if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue; if (inPoly(r.poly, x, z)) return r; } return null; };
+function inPoly(p, x, z) { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; }
+const blockedAt = (n, u, x, z) => UD.nearReal(x, z, u.big ? SAFE.big : SAFE.walk) || !!UD.roomAt(x, z);
 function walk(n, u, tx, tz, sp, dt) { // 轉身慢、往自己面對的方向走；撞牆卡住就找路繞過去；回傳實際走的速度
   let gx = tx, gz = tz; const dG = hyp(tx - n.x, tz - n.z);
   if (u.path) { const q = u.path[u.pi]; if (!q || hyp(tx - u.ptx, tz - u.ptz) > 6 || G.t > u.pend) u.path = null; else { gx = q[0]; gz = q[1]; if (hyp(gx - n.x, gz - n.z) < (u.big ? 1.6 : 0.9)) { u.pi++; if (u.pi >= u.path.length) u.path = null; } } }
@@ -151,6 +154,7 @@ function walk(n, u, tx, tz, sp, dt) { // 轉身慢、往自己面對的方向走
 }
 /* 彼此、和車子推開 */
 function apart(n, u, dt) {
+  if (u.hide) return; /* 裝成樓梯的樓梯怪不會被擠動 */
   for (const m of UD.list) { if (m === n || m.hp <= 0 || m.und.st === 'down' || m.und.st === 'play') continue; const dx = n.x - m.x, dz = n.z - m.z, rr = (u.rad + m.und.rad) * 1.15; if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue; const d = hyp(dx, dz); if (d < rr && d > 1e-3) { const k = (u.big && !m.und.big ? 0.05 : m.und.big && !u.big ? 1 : 0.5) * (rr - d) * Math.min(1, dt * 8) / d; n.x += dx * k; n.z += dz * k; } }
 }
 function bossVeh(n, u, dt) { // 大型怪物跟車：撞上去車子會停下來（牠只晃一下），慢慢擠過去時把車推開
@@ -247,7 +251,7 @@ function camBack(dt) { const o = UD.camOff; if (!o || !G.cam) return; if (!UD.ho
 function playerHeld(dt) {
   const h = UD.hold, p = P(); if (!h) { const s = UD.shove; if (s && (p.dead || p.veh || p.downT > 0 || G.t - s.t > 0.55)) UD.shove = null; else if (s && p.h) { const u = (G.t - s.t) / 0.55; p.vx = (p.vx || 0) * 0.6; p.vz = (p.vz || 0) * 0.6; if (alive(s.n)) p.yaw = U.angLerp(p.yaw, Math.atan2(s.n.x - p.x, s.n.z - p.z), dt * 10); E.pose(p.h, { phase: p.phase || 0, spd: 0, amp: 0, attack: 1 - (0.42 + 0.57 * u), kind: 'shove', habit: false }); p.h.g.rotation.set(0.1 * sin(u * PI), p.yaw, 0); } return; } if (!alive(h.n) || p.dead) { UD.hold = null; return; }
   p.vx = (p.vx || 0) * 0.15; p.vz = (p.vz || 0) * 0.15; if (h.px !== undefined) { p.x += (h.px - p.x) * 0.85; p.z += (h.pz - p.z) * 0.85; } h.px = p.x; h.pz = p.z;
-  let k = 0; for (const c in Input.pressed) if (Input.pressed[c]) k += 0.19; for (const b in Input.mpressed) if (Input.mpressed[b]) k += 0.2; if (p.h && !p.dead && !(p.downT > 0)) { p.yaw = U.angLerp(p.yaw, Math.atan2(h.n.x - p.x, h.n.z - p.z), dt * 7); E.pose(p.h, { phase: G.t * 5, spd: 0, amp: 0, attack: 1 - (0.36 + 0.025 * sin(G.t * 10) + 0.045 * sat(h.k)), kind: 'shove', habit: false }); p.h.g.rotation.set(-0.07 + 0.06 * sin(G.t * 9), p.yaw + 0.13 * sin(G.t * 11), 0.05 * sin(G.t * 7)); } const mv = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(c => Input.keys[c]) || Input.axis; h.k += k + (mv ? dt * 0.55 : 0) - dt * 0.06; G.shake = Math.max(G.shake, 0.1);
+  let k = 0; for (const c in Input.pressed) if (Input.pressed[c]) k += 0.19; for (const b in Input.mpressed) if (Input.mpressed[b]) k += 0.2; if (p.h && !p.dead && !(p.downT > 0)) { p.yaw = U.angLerp(p.yaw, Math.atan2(h.n.x - p.x, h.n.z - p.z), dt * 7); if (h.beast && p.y - surf(p.x, p.z) > 0.35) liftPose(p); /* 被觸手舉到半空：手腳亂踢掙扎 */ else { E.pose(p.h, { phase: G.t * 5, spd: 0, amp: 0, attack: 1 - (0.36 + 0.025 * sin(G.t * 10) + 0.045 * sat(h.k)), kind: 'shove', habit: false }); p.h.g.rotation.set(-0.07 + 0.06 * sin(G.t * 9), p.yaw + 0.13 * sin(G.t * 11), 0.05 * sin(G.t * 7)); } } const mv = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(c => Input.keys[c]) || Input.axis; h.k += k + (mv ? dt * 0.55 : 0) - dt * 0.06; G.shake = Math.max(G.shake, 0.1);
   if (h.k >= 1) { UD.broke = (UD.broke || 0) + 1; endHold(h.n, true); Sfx.punch(0.8); }
 }
 /* 咬死人：蹲在旁邊啃一陣子；死掉的人過一會兒可能爬起來 */
@@ -288,6 +292,7 @@ function playTick(n, u, dt) { // 躺在地上裝死：有人走近才爬起來
 const H2 = { brute: '胸口裂開時，打裡面那顆心臟！', stilt: '打牠肚子前面那個酸囊！' };
 function stun(n, u, t) { u.atk = null; u.stunT = Math.max(u.stunT || 0, t); u.rig.play('kneel', t); snd(u.id === 'brute' ? 'bgrunt' : 'shriek', n, { v: 0.9, must: true, far: 60 }); }
 function bossHurt(n, u, dmg, by, kind, part, hx, hy, hz, dx, dz) {
+  if (u.beast && G.beasts) return G.beasts.hurt(n, u, dmg, by, kind, part, hx, hy, hz, dx, dz); /* 第二批怪物（beasts.js） */
   const r = u.rig, I = UM.I, car = kind === 'car'; if (n.air) { n.air = false; n.vx = n.vy = n.vz = 0; n.y = surf(n.x, n.z); } let weak = part === 'weak'; const open = u.id === 'stilt' ? !r.burst : r.S[I.x1] > 0.45; if (weak && !open) weak = false;
   dmg *= weak ? (u.id === 'brute' ? 3.4 : 2.4) : part === 'head' ? 0.55 : part === 'torso' ? (u.id === 'brute' ? 0.6 : 0.85) : 0.6; if (car) dmg *= u.stunT > 0 ? 1 : 0.8;
   n.hp -= dmg; n.hitT = 1; u.hot = Math.min(weak ? 0.5 : 0.1, u.hot + (weak ? 0.3 : 0.05)); u.woke = true; u.lastHit = G.t; r.pulse = weak ? 1 : r.pulse; r.react(part, dx, dz, clamp(dmg / 40, 0.3, 1.8)); bleed(n, hx, hy, hz, dx, dz, Math.min(90, dmg), true); if (kind === 'gun' && u.hitTick === G.tickN) wound(n, hx, hy, hz, dx, dz);
@@ -393,8 +398,8 @@ const FWD = new THREE.Vector3(); let frN = -1, fr = 0, camF = null;
 function step(n, dt0) {
   const u = n.und, r = u.rig, p = P(), inst = u.inst, dx = n.x - p.x, dz = n.z - p.z, d = hyp(dx, dz); if (frN !== G.tickN) { frN = G.tickN; fr++; if (G.camera) { G.camera.getWorldDirection(FWD); camF = G.camera.position; } }
   u.acc += dt0; u.dP = d; let see = true; if (camF) { const cx = n.x - camF.x, cz = n.z - camF.z, cd = hyp(cx, cz); see = cd < 6 || (cx * FWD.x + cz * FWD.z) / cd > 0.25 * hyp(FWD.x, FWD.z); } u.see = see;
-  const lim = u.big ? 150 : 62, draw = d < lim; u.far = d > 30; const k = !UD.full && !(u.st === 'hold') ? (d > 55 ? 4 : d > 28 || !see ? (low() ? 3 : 2) : low() && d > 14 ? 2 : 1) : 1; // 遠的、背後的隔幾格算一次，時間累積起來補上
-  if (inst.grp.visible !== draw) inst.grp.visible = draw; if (!draw && d < 170 && n.hp > 0 && u.st !== 'down' && u.st !== 'play') MD.farAdd(n.x, n.y, n.z, n.yaw, n.h.look); const sh = d < (u.big ? 45 : 30) && draw; if (inst.mesh.castShadow !== sh) inst.mesh.castShadow = sh;
+  const lim = u.big ? 150 : 62, draw = d < lim; u.far = d > 30; const many = UD.list.length > 30 && !u.big, k = !UD.full && !(u.st === 'hold') ? (d > (many ? 40 : 55) ? 4 : d > 28 || !see ? (low() ? 3 : 2) : d > (low() ? 14 : many ? 15 : 1e9) ? 2 : 1) : 1; // 遠的、背後的隔幾格算一次，時間累積起來補上
+  if (inst.grp.visible !== draw) inst.grp.visible = draw; if (!draw && d < 170 && n.hp > 0 && u.st !== 'down' && u.st !== 'play' && !u.beast) MD.farAdd(n.x, n.y, n.z, n.yaw, n.h.look); const sh = d < (u.big ? 45 : 30) && draw; if (inst.mesh.castShadow !== sh) inst.mesh.castShadow = sh;
   if (k > 1 && (fr + u.i) % k) return; const dt = Math.min(u.acc, 0.12); u.acc = 0; u.age += dt;
   if (n.state === 'down' && u.st !== 'down' && u.st !== 'play' && n.hp > 0) { if (u.big) n.state = 'und'; else { knock(n, { vx: sin(p.yaw) * 1.6, vy: 0.5, vz: cos(p.yaw) * 1.6, high: 0.5, t: Math.max(1, n.downT || 1) }); } } // 被玩家的拳頭、球棒打倒（main.js 直接改 state）
   if (n.air && n.hp > 0) { if (u.big) { n.air = false; n.vx = n.vy = n.vz = 0; } else { n.air = false; knock(n, { vx: n.vx * 0.75, vy: n.vy * 0.7, vz: n.vz * 0.75, spin: R(-3, 3) }); } }
@@ -402,7 +407,7 @@ function step(n, dt0) {
   if (r.mode === 'rag') { const L = inst.cars = G.vehicles.filter(v => Math.abs(v.x - n.x) < 8 && Math.abs(v.z - n.z) < 8 && Math.abs(v.y - n.y) < 2); if (r.frozen && L.some(v => Math.abs(v.speed) > 0.4 && hyp(v.x - n.x, v.z - n.z) < v.spec.len / 2 + 1.1)) { r.frozen = false; r.rag.still = 0; r.rag.t = 2; } } // 已經躺定的，車子碰到會再被推動
   if (n.hp <= 0) return corpse(n, u, dt, draw);
   if (u.burnT !== undefined && (u.burnT -= dt) <= 0) { u.burn = true; if (u.big) bossDie(n, u, null, 0, 0); else die(n, null, 'sun', 'torso', { vx: 0, vy: 0, vz: 0 }); u.goneAt = 1.2; return; }
-  if (u.st === 'down') sp = downTick(n, u, dt); else if (u.st === 'play') sp = playTick(n, u, dt); else if (u.burnT !== undefined) sunTick(n, u, dt, draw); else if (!u.still) sp = u.big ? boss(n, u, dt) : zombie(n, u, dt); // still：測試、拍照用，站著不動腦
+  if (u.st === 'down') sp = downTick(n, u, dt); else if (u.st === 'play') sp = playTick(n, u, dt); else if (u.burnT !== undefined) sunTick(n, u, dt, draw); else if (!u.still) sp = u.beast && G.beasts ? G.beasts.ai(n, u, dt) : u.big ? boss(n, u, dt) : zombie(n, u, dt); // still：測試、拍照用，站著不動腦
   if (n.removed) return; if (r.mode !== 'rag') { if (u.st !== 'hold' && u.st !== 'play') apart(n, u, dt); n.y = surf(n.x, n.z); r.x = n.x; r.z = n.z; r.yaw = n.yaw; } n.phase = r.ph * 2 * PI;
   /* 腳步照身體真正移動的速度走：被推開、被抓過去、被車頂著走、卡在牆邊，腳都跟得上，不會拖長也不會原地踏步 */
   let ms = sp; if (r.mode === 'stand' || r.mode === 'crouch' || r.mode === 'crawl') { if (u.lx !== undefined && dt > 0.004) { const vx = (n.x - u.lx) / dt, vz = (n.z - u.lz) / dt, v = hyp(vx, vz), f = vx * sin(n.yaw) + vz * cos(n.yaw), a = v < 0.06 ? 0 : Math.min(4.2, v) * (f < -0.25 * v ? -1 : 1); ms = u.ms = (u.ms || 0) + (a - (u.ms || 0)) * 0.6; } u.lx = n.x; u.lz = n.z; } else { u.lx = undefined; u.ms = 0; }
@@ -418,6 +423,7 @@ function fxTick(n, u, dt) {
   if (u.id === 'brute') { const o = sat(r.S[UM.I.x1]), b = r.beat || 0; m.uGlow.value.set(0.4 + 1.5 * b * (0.3 + o), 0.12 + 0.3 * b, 0.08 + 0.14 * b); } else if (u.id === 'stilt') { const b = (r.beat || 0) * (r.burst ? 0.1 : 1); m.uGlow.value.set(0.28 + 0.5 * b, 0.28 + 0.52 * b, 0.07 + 0.1 * b); }
 }
 function snds(n, u, dt, d) {
+  if (u.beast) { if (G.beasts) G.beasts.snd(n, u, dt, d); return; }
   const r = u.rig, s = r.stepped; if (s) { r.stepped = 0;
     if (u.big && s <= 2 || u.id === 'brute' && s > 2) { const k = u.id === 'brute' ? (s > 2 ? 0.6 : 1) : 0.42, q = Sfx.vol(n.x, n.z); if (q > 0.02) { Sfx.tone(u.id === 'brute' ? 48 : 74, 0.24, 0.55 * k * q, 'sine', 26); Sfx.noise(0.12, 0.28 * k * q, 240); } if (d < 30) G.shake = Math.max(G.shake, 0.22 * k * sat(1 - d / 30)); if (d < 40 && s <= 2) { const V = VF(), f = r.feet[s - 1]; if (V && V.puff && f) for (let i = 0; i < 3; i++) V.puff('dust', { x: f.x + R(-0.2, 0.2), y: 0.12, z: f.z + R(-0.2, 0.2), vx: R(-0.7, 0.7), vy: R(0.1, 0.4), vz: R(-0.7, 0.7), life: 0.7, s0: 0.2, s1: 0.7, a0: 0.28, a1: 0, c0: 0x8a8378, c1: 0x6a645c }); } }
     else if (d < 16) snd(r.stepDrag ? 'drag' : 'scuff', n, { v: r.stepDrag ? 0.2 : 0.11, far: 12 }); }
@@ -436,7 +442,7 @@ function corpse(n, u, dt, draw) {
 const SCR = ['殭、殭屍啊！！', '那是什麼東西！', '不要過來！！', '快跑！！', '牠在咬人！', '救命啊——！', '夭壽喔！這什麼鬼啦！', '打電話報警啊！'];
 const CALM = { walk: 1, talk: 1, return: 1, idle: 1, chat: 1, follow: 1, react: 1, watch: 1 };
 function flee(o, n) { if (o.hp <= 0 || o.air || o.mission || o.indoor || o.aggr || o.inc || isReal(o) || (!CALM[o.state] && o.state !== 'flee')) return; if (o.state !== 'flee' && Math.random() < 0.4 && !(o.undSay > G.t) && E.say) { o.undSay = G.t + 12; E.say(o, pick(SCR), 2.2); } o.state = 'flee'; o.fleeT = R(4, 7); o.fx = n.x; o.fz = n.z; o.leader = null; UD.fled = (UD.fled || 0) + 1; }
-function foeOf(o, r) { let best = null, bd = r; for (const n of UD.list) { if (n.hp <= 0 || n.und.st === 'play') continue; if (Math.abs(n.x - o.x) > r || Math.abs(n.z - o.z) > r) continue; const d = hyp(n.x - o.x, n.z - o.z); if (d < bd) { bd = d; best = n; } } return best; }
+function foeOf(o, r) { let best = null, bd = r; for (const n of UD.list) { if (n.hp <= 0 || n.und.st === 'play' || n.und.hide) continue; if (Math.abs(n.x - o.x) > r || Math.abs(n.z - o.z) > r) continue; const d = hyp(n.x - o.x, n.z - o.z); if (d < bd) { bd = d; best = n; } } return best; }
 function human(o, dt) {
   if (o.hp <= 0 || o.air || o.indoor || o.mission || o.inc || isReal(o)) return false; const arm = o.type === 'cop' || (o.type === 'gang' && o.crew);
   if ((o.unT = (o.unT === undefined ? R(0, 0.5) : o.unT) - dt) <= 0) { o.unT = R(0.3, 0.6); const f = foeOf(o, arm ? 24 : 13); o.unFoe = f && (hyp(f.x - o.x, f.z - o.z) < 3 || !W.segHit(o.x, o.z, f.x, f.z)) ? f : null; if (o.unFoe && !arm) flee(o, o.unFoe); }
@@ -454,14 +460,14 @@ function fight(o, f, d, dt) { // 舉槍瞄準開槍、太近就邊退邊打；�
 UD.drive = function (n, dt) {
   if (n.und) { const t0 = performance.now(); try { step(n, dt); } catch (e) { UD.err = String(e && e.stack || e); if (!UD.errN) console.error('undead', e); UD.errN = (UD.errN || 0) + 1; if (UD.errN > 40) UD.remove(n); } UD.msA = (UD.msA || 0) + performance.now() - t0; return true; }
   if (!UD.list.length) return false;
-  if (n.undHeld > G.t && n.hp > 0 && !n.air) { const b = n.undBy; if (b) n.yaw = U.angLerp(n.yaw, Math.atan2(b.x - n.x, b.z - n.z), dt * 6); n.hitT = Math.max(0, n.hitT - dt * 2.6); E.pose(n.h, { phase: G.t * 5, spd: 0, amp: 0, guard: 1, hit: 0.35 + 0.35 * sin(G.t * 13 + n.x) }); n.h.g.rotation.set(0.08 * sin(G.t * 9), n.yaw + 0.16 * sin(G.t * 11), 0); n.h.g.position.set(n.x, n.y, n.z); return true; }
+  if (n.undHeld > G.t && n.hp > 0 && !n.air) { const b = n.undBy; if (b) n.yaw = U.angLerp(n.yaw, Math.atan2(b.x - n.x, b.z - n.z), dt * 6); n.hitT = Math.max(0, n.hitT - dt * 2.6); if (n.y - surf(n.x, n.z) > 0.35) { liftPose(n); return true; } else if (b && b.und && b.und.beast) { const q = sin(G.t * 12 + n.x); E.pose(n.h, { phase: G.t * 7, spd: 0, amp: 0, hit: 0.55 + 0.4 * q }); EH.set(-0.2 + 0.08 * sin(G.t * 7 + n.z), n.yaw + 0.3 * sin(G.t * 4 + n.x), 0.1 * sin(G.t * 9)); n.h.g.quaternion.setFromEuler(EH); } /* 被怪物咬住腳：身體往後仰想掙脫、手亂揮 */ else { E.pose(n.h, { phase: G.t * 5, spd: 0, amp: 0, guard: 1, hit: 0.35 + 0.35 * sin(G.t * 13 + n.x) }); n.h.g.rotation.set(0.08 * sin(G.t * 9), n.yaw + 0.16 * sin(G.t * 11), 0); } n.h.g.position.set(n.x, n.y, n.z); return true; }
   return human(n, dt);
 };
 
 /* ================= 接到現有的函式上 ================= */
 { const h0 = E.hurtNPC; E.hurtNPC = function (n, dmg, by, kind, dx, dz) { if (n && n.und) return UD.hurt(n, dmg, by, kind, dx, dz); if (by && by.und && isReal(n)) return; return h0.apply(this, arguments); }; }
 { const r0 = E.removeNPC; E.removeNPC = function (n) { if (n && n.und) return UD.remove(n); return r0.apply(this, arguments); }; }
-{ const f0 = E.fireRay; E.fireRay = function (ox, oy, oz, dx, dy, dz, range, minT) { const h = f0.apply(this, arguments); if (!UD.list.length) return h; let bt = h.t, bn = null, bh = null; const l = hyp(dx, dy, dz) || 1; for (const n of UD.list) { if (n.hp <= 0) continue; const R0 = n.und.def.H * 1.2, ex = n.x - ox, ey = n.y + R0 * 0.4 - oy, ez = n.z - oz, b = (ex * dx + ey * dy + ez * dz) / l; if (b < -R0 || ex * ex + ey * ey + ez * ez - b * b > R0 * R0) continue; const q = n.und.rig.ray(ox, oy, oz, dx, dy, dz, bt); if (q && q.t > (minT || 0) && q.t < bt) { bt = q.t; bn = n; bh = q; } } if (!bn) return h; bn.und.hit = { part: bh.part, x: ox + dx * bt, y: oy + dy * bt, z: oz + dz * bt }; bn.und.hitTick = G.tickN; return { t: bt, npc: bn, head: bh.part === 'head', part: bh.part }; }; }
+{ const f0 = E.fireRay; E.fireRay = function (ox, oy, oz, dx, dy, dz, range, minT) { const h = f0.apply(this, arguments); if (!UD.list.length) return h; let bt = h.t, bn = null, bh = null; const l = hyp(dx, dy, dz) || 1; for (const n of UD.list) { if (n.hp <= 0) continue; const R0 = n.und.def.rayR || n.und.def.H * 1.2, ex = n.x - ox, ey = n.y + R0 * 0.4 - oy, ez = n.z - oz, b = (ex * dx + ey * dy + ez * dz) / l; if (b < -R0 || ex * ex + ey * ey + ez * ez - b * b > R0 * R0) continue; const q = n.und.rig.ray(ox, oy, oz, dx, dy, dz, bt); if (q && q.t > (minT || 0) && q.t < bt) { bt = q.t; bn = n; bh = q; } } if (!bn) return h; bn.und.hit = { part: bh.part, x: ox + dx * bt, y: oy + dy * bt, z: oz + dz * bt }; bn.und.hitTick = G.tickN; return { t: bt, npc: bn, head: bh.part === 'head', part: bh.part }; }; }
 { const p0 = E.panic; E.panic = function (x, z, r, ex, kind) { if (UD.list.length && (r >= 30 || kind === 'gun')) NOI(x, z, Math.min(90, r * 1.5)); return p0.apply(this, arguments); }; }
 let wrapped = false;
 function wrapLate() { // main.js 比這個檔案晚載入：第一次更新時才包
@@ -472,7 +478,7 @@ function wrapLate() { // main.js 比這個檔案晚載入：第一次更新時�
 
 /* ================= 出沒 ================= */
 UD.count = () => { let c = 0; for (const n of UD.list) if (n.hp > 0 && !n.und.big) c++; return c; };
-UD.boss = () => UD.list.find(n => n.und.big && n.hp > 0) || null;
+UD.boss = () => UD.list.find(n => n.und.big && !n.und.beast && n.hp > 0) || null;
 const hid = (x, z, y) => { const c = G.camera; if (!c) return true; const q = _v1.set(x, (y || 0) + 1, z).project(c); if (q.z > 1 || Math.abs(q.x) > 1.08) return true; return W.segHit(c.position.x, c.position.z, x, z); };
 /* 找一個玩家看不到的街邊（不在水裡、室內、國道、真人 NPC 附近） */
 UD.spot = function (d0, d1, rad, big) {
@@ -495,30 +501,30 @@ function director(dt) {
   if (!q.warn && G.clock >= 20 && G.clock < 21 && !G.busy && !(G.missions && G.missions.active)) { q.warn = true; UI.sub(UD.told ? '天黑了……街上又有東西在走動。' : '天黑了……街上有東西在拖著腳走。那些「人」不太對勁，小心一點。（暫停選單可以關掉夜間怪物）', UD.told ? 3 : 6.5); UD.told = true; }
   // 模型一種一種載入，不要一次全部
   if (!UD.ld) { const id = q.kinds.find(k => !UM.defs[k]) || (q.bosses.some(b => h > b.h - 1.2 && !b.done) ? q.bosses.find(b => h > b.h - 1.2 && !b.done && !UM.defs[b.id]) || {} : {}).id; if (id) { UD.ld = id; UM.load(id).then(() => { UD.ld = null; if (id === 'stilt') acidInit(); }, () => { UD.ld = null; }); } }
-  for (const n of UD.list) { const u = n.und; if (u.big) { if (u.dP > 260) u.lost = true; } else if (u.dP > 95 && !(n.hp > 0 && u.st === 'hold')) u.lost = true; } for (const n of UD.list.slice()) if (n.und.lost) UD.remove(n);
-  const leaving = h > 28.5; if (leaving) { for (const n of UD.list) { const u = n.und; if (u.leave === undefined && n.hp > 0) u.leave = Math.random() < 0.75; if (u.leave && u.dP > 26 && n.hp > 0 && hid(n.x, n.z, n.y)) { UD.remove(n); break; } } return; }
+  for (const n of UD.list) { const u = n.und; if (u.mimic) continue; if (u.big) { if (u.dP > 260) u.lost = true; } else if (u.dP > 95 && !(n.hp > 0 && u.st === 'hold')) u.lost = true; } for (const n of UD.list.slice()) if (n.und.lost) UD.remove(n);
+  const leaving = h > 28.5; if (leaving) { for (const n of UD.list) { const u = n.und; if (u.mimic) continue; if (u.leave === undefined && n.hp > 0) u.leave = Math.random() < 0.75; if (u.leave && u.dP > 26 && n.hp > 0 && hid(n.x, n.z, n.y)) { UD.remove(n); break; } } return; }
   if (p.dead || G.busy && !UD.force) return;
   if (q.horde && h > q.horde && !q.hb) { q.hb = true; UI.banner('屍潮', '街上到處都是牠們……找地方躲，或是殺出一條路', '#c9d27a', 4.5); snd2('broar', 0.5, 0.8); }
-  const hz = q.horde && h > q.horde && h < q.horde + 2.2, C = UD.count(); if ((q.spT -= dt) <= 0) { q.spT = hz ? R(0.5, 1.1) : R(1.2, 3.2); if (C < UD.target() && UD.list.length < UD.max() + 8 && !(p.y > 6 && !p.veh)) { const R1 = p.veh && Math.abs(p.veh.speed) > 6 ? [42, 75] : hz ? [20, 48] : [24, 60], id = pick(q.kinds.filter(k => UM.ready(k))), s = id && UD.spot(R1[0], R1[1], 0.5); if (s) { const c = Math.random(); const z = UD.make(id, s.x, s.z, s.yaw, c < 0.09 ? { crawl: true } : c < 0.2 ? { lie: true } : null); if (z && (hz || Math.random() < 0.5)) z.und.seen = { x: p.x + R(-9, 9), z: p.z + R(-9, 9), t: G.t + (hz ? 40 : 25), heard: true }; } } }
+  const hz = q.horde && h > q.horde && h < q.horde + 2.2, C = UD.count(); if ((q.spT -= dt) <= 0) { q.spT = (hz ? R(0.5, 1.1) : R(1.2, 3.2)) / 3; /* 數量變三倍，出來的速度也快三倍 */ if (C < UD.target() && UD.list.length < UD.max() + 8 && !(p.y > 6 && !p.veh)) { const R1 = p.veh && Math.abs(p.veh.speed) > 6 ? [42, 75] : hz ? [20, 48] : [24, 60], id = pick(q.kinds.filter(k => UM.ready(k))), s = id && UD.spot(R1[0], R1[1], 0.5); if (s) { const c = Math.random(); const z = UD.make(id, s.x, s.z, s.yaw, c < 0.09 ? { crawl: true } : c < 0.2 ? { lie: true } : null); if (z && (hz || Math.random() < 0.5)) z.und.seen = { x: p.x + R(-9, 9), z: p.z + R(-9, 9), t: G.t + (hz ? 40 : 25), heard: true }; } } }
   for (const b of q.bosses) if (!b.done && h > b.h && h < b.h + 3 && !UD.boss() && !(G.missions && G.missions.active) && UM.ready(b.id)) { if ((b.tr = (b.tr || 0) - dt) > 0) continue; b.tr = 1.5; const s = UD.spot(55, 95, 1.1, true); if (s) { b.done = true; const n = UD.make(b.id, s.x, s.z, Math.atan2(p.x - s.x, p.z - s.z)); if (n) UD.warn(n); } }
 }
 const snd2 = (k, v, r) => { const c = G.camera ? G.camera.position : P(); US && US.play(k, c.x + 8, c.z, { v, r, must: true, far: 60 }); };
 /* 警告的大字縮小，才不會蓋到裝備列和怪物；換成別的橫幅就還原 */
 let banT = null, cssOn = false; function css() { if (cssOn || typeof document === 'undefined' || !document.head) return; cssOn = true; const s = document.createElement('style'); s.id = 'undcss'; s.textContent = '#undbar{position:fixed;left:50%;top:66px;transform:translateX(-50%);width:min(340px,38vw);text-align:center;pointer-events:none;display:none;z-index:5;text-shadow:0 1px 3px #000;color:#f1d9d0;font-weight:700;font-size:14px;letter-spacing:2px}body.touch #undbar{top:54px;font-size:12px}'
-  + '#banner.undw{top:112px}#banner.undw #b1{font-size:38px;letter-spacing:4px;-webkit-text-stroke:1.5px rgba(0,0,0,.6)}#banner.undw #b2{font-size:17px}' // 電腦：縮小、移到血條下面，不蓋住怪物
-  + 'body.touch #banner.undw{top:84px}body.touch #banner.undw #b1{font-size:25px;letter-spacing:3px;-webkit-text-stroke:1px rgba(0,0,0,.6)}body.touch #banner.undw #b2{font-size:13px;margin:2px 12px 0}' // 橫拿：在上排按鈕下面
-  + '@media (max-aspect-ratio:1/1){body.touch #undbar{top:252px;width:56vw}body.touch #banner.undw{top:auto;bottom:92px;left:10px;right:122px}body.touch #banner.undw #b1{font-size:21px;letter-spacing:2px}body.touch #banner.undw #b2{margin:2px 0 0}}' // 直拿：血條在小地圖、按鈕、裝備列下面；警告放左下角的空地，不蓋住怪物和右下的按鈕
-  + '#sub.undh{background:linear-gradient(90deg,rgba(190,48,30,.78) var(--k,0%),rgba(0,0,0,.55) var(--k,0%))}body.touch #sub.undh{bottom:13%;max-width:50vw}@media (max-aspect-ratio:1/1){body.touch #sub.undh{bottom:27%;max-width:60vw}}'; document.head.appendChild(s); } // 被抓住那行字放低一點，不擋住臉；紅色越滿表示快掙脫了
+  + '#banner.undw{top:112px;left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:min(620px,80vw);background:rgba(0,0,0,.55);padding:6px 18px 8px;border-radius:8px;word-break:keep-all;overflow-wrap:anywhere}#banner.undw #b1{font-size:34px;letter-spacing:4px;-webkit-text-stroke:0;text-shadow:0 1px 3px #000}#banner.undw #b2{font-size:17px;color:#fff}' /* 跟字幕一樣放在半透明黑底上（晚上也讀得到）；手機上不在詞的中間斷行 */ // 電腦：縮小、移到血條下面，不蓋住怪物
+  + 'body.touch #banner.undw{top:86px;left:50%;right:auto;transform:translateX(-50%);box-sizing:border-box;width:max(220px,min(300px,calc(100vw - 580px)));max-width:none;padding:4px 10px 6px}body.touch #banner.undw #b1{font-size:16px;letter-spacing:0;-webkit-text-stroke:0}body.touch #banner.undw #b2{font-size:12px}body.touch #banner.undw #b2{font-size:13px;margin:2px 12px 0}' // 橫拿：在血條下面，寬度避開左上的裝備列（碰到會被排到畫面中間蓋住主角）
+  + '@media (max-aspect-ratio:1/1){body.touch #undbar{top:50px;left:auto;right:10px;transform:none;width:calc(100vw - 168px);font-size:12px;letter-spacing:1px}body.touch #banner.undw{top:auto!important;bottom:92px;left:10px;right:122px;transform:none;width:auto;max-width:none}body.touch #banner.undw #b1{font-size:17px;letter-spacing:1px}body.touch #banner.undw #b2{margin:2px 0 0}}' // 直拿：血條放在小地圖右邊的空位（不蓋住畫面中間的怪物）；警告放左下角的空地，不蓋住怪物和右下的按鈕
+  + '#sub.undh{background:linear-gradient(90deg,rgba(190,48,30,.78) var(--k,0%),rgba(0,0,0,.55) var(--k,0%))}body.touch #sub.undh{top:auto!important;bottom:13%;max-width:50vw}@media (max-aspect-ratio:1/1){body.touch #sub.undh{bottom:27%;max-width:60vw}}'; document.head.appendChild(s); } // 被抓住那行字放低一點，不擋住臉；紅色越滿表示快掙脫了
 const heldT = () => phone() ? '被抓住了！一直推搖桿或按攻擊鍵掙脫！' : '被抓住了！一直按滑鼠左鍵或方向鍵掙脫！'; let subOn = false;
 function heldSub() { const e = UI.el && UI.el.sub; if (!e || !e.classList) return; const h = UD.hold, on = UI.lastSub === heldT() && (h || UI.subT > 0); if (h && on) { UI.subT = Math.max(UI.subT, 0.3); e.style.opacity = 1; } if (on !== subOn) { subOn = on; css(); e.classList.toggle('undh', !!on); } if (on) e.style.setProperty('--k', Math.round(h ? 100 * sat(h.k) : 100) + '%'); }
 function smallBan() { const b = UI.el && UI.el.banner; if (!b || !b.classList) return; css(); b.classList.add('undw'); banT = UI.lastBanner; }
 UD.warn = function (n) { const u = n.und, b = u.id === 'brute'; UI.banner(b ? '地面在震動……' : '空氣裡有一股酸味……', '大型怪物「' + NAME[u.id] + '」出現在附近（小地圖上的紅色標記）', '#e0563c', phone() ? 3.5 : 5); smallBan(); snd2(b ? 'broar' : 'shriek', 0.7, 0.85); G.shake = Math.max(G.shake, b ? 0.7 : 0.35); u.roarT = 3; };
-UD.dawn = function () { for (const n of UD.list.slice()) { if (n.hp <= 0) continue; if (n.und.dP > 45 || hid(n.x, n.z, n.y)) UD.remove(n); else n.und.burnT = R(0.3, 9); } if (UD.list.length) UI.sub('天亮了。還在街上的那些東西，一隻一隻倒下去，化成了灰。', 4); };
+UD.dawn = function () { for (const n of UD.list.slice()) { if (n.hp <= 0 || n.und.mimic) continue; if (n.und.dP > 45 || hid(n.x, n.z, n.y)) UD.remove(n); else n.und.burnT = R(0.3, 9); } if (UD.list.some(n => !n.und.mimic)) UI.sub('天亮了。還在街上的那些東西，一隻一隻倒下去，化成了灰。', 4); };
 
 /* ---------- 大型怪物的血條 ---------- */
 let bb = null; function bossBar(n) {
   if (typeof document === 'undefined') return; if (!bb) { if (!n) return; css(); const e = document.createElement('div'); e.id = 'undbar'; e.className = 'ui'; e.innerHTML = '<div></div><div style="height:7px;margin-top:4px;background:rgba(0,0,0,.6);border:1px solid rgba(255,220,200,.35);border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:100%;background:linear-gradient(90deg,#7c1410,#d8432c);transition:width .2s"></i></div>'; document.body.appendChild(e); bb = { e, t: e.firstChild, f: e.querySelector('i') }; }
-  if (!n) { if (bb.on) { bb.on = false; bb.e.style.display = 'none'; } return; } if (!bb.on) { bb.on = true; bb.e.style.display = 'block'; } const s = n.name + (n.und.stunT > 0 ? '・暈眩' : ''); if (bb.s !== s) { bb.s = s; bb.t.textContent = s; } const w = Math.round(n.hp / n.hpMax * 100); if (bb.w !== w) { bb.w = w; bb.f.style.width = w + '%'; }
+  if (!n) { if (bb.on) { bb.on = UD.barOn = false; bb.e.style.display = 'none'; } return; } if (!bb.on) { bb.on = UD.barOn = true; bb.e.style.display = 'block'; } const s = n.name + (n.und.stunT > 0 ? '・暈眩' : ''); if (bb.s !== s) { bb.s = s; bb.t.textContent = s; } const w = Math.round(n.hp / n.hpMax * 100); if (bb.w !== w) { bb.w = w; bb.f.style.width = w + '%'; }
 }
 
 /* ================= 每格 ================= */
@@ -526,15 +532,19 @@ UD.tick = function (dt) {
   { const f = (0.3 + 0.7 * (1 - (G.dayF === undefined ? 1 : G.dayF))) * UM.fillK; UM.lift.value = 1 - 0.22 * (1 - (G.dayF === undefined ? 1 : G.dayF)); UM.fill.value.set(0.2 * f, 0.23 * f, 0.27 * f); }
   if (subOn || UD.hold) heldSub();
   if (banT && UI.lastBanner !== banT) { banT = null; UI.el.banner.classList.remove('undw'); }
+  if (banT && UD.hold && UI.banT > 0.4) UI.banT = 0.4; /* 被抓住時，出現的警告先收掉，不要跟「被抓住了！」疊在一起 */
   if (!wrapped) wrapLate(); UD.ms += ((UD.msA || 0) - UD.ms) * 0.05; UD.msA = 0; if (!active()) { if (UD.list.length || UD.globs.length) UD.clear(); UD.night = null; return; } const t0 = performance.now(), p = P();
   director(dt); if (UD.list.length) {
     if ((UD.nT = (UD.nT || 0) - dt) <= 0) { UD.nT = 0.5; if (!p.dead && !p.room) { const v = p.veh, s = v ? Math.abs(v.speed) : hyp(p.vx || 0, p.vz || 0); if (v ? s > 2 : s > 1) NOI(p.x, p.z, v ? (v.spec.turret ? 45 : 28) : p.crouch ? 2.5 : s > 5.5 ? 15 : 7); } }
-    infect(); playerHeld(dt); camBack(dt); const b = UD.boss(); bossBar(b && b.und.dP < 48 && (b.und.woke || b.und.tgt) ? b : null);
+    infect(); playerHeld(dt); camBack(dt); const b = UD.boss(); bossBar(b && b.und.dP < 48 && (b.und.woke || b.und.tgt) ? b : G.beasts ? G.beasts.bar() : null);
   } if (UD.globs.length || UD.pools.length) acidTick(dt); for (const v of G.vehicles) if (v.und) { v.yaw += v.und.w * dt * (v.und.t / 0.7); v.und.t -= dt; if (v.und.t <= 0) v.und = null; } UD.tickMs = (UD.tickMs || 0) * 0.95 + (performance.now() - t0) * 0.05;
 };
 G.onTick.push(UD.tick);
+/* 被觸手捲到半空的人：手腳亂踢亂划，身體以腰（被捲住的地方）為中心往前倒、左右晃，不是直挺挺站著 */
+const QH = new THREE.Quaternion(), EH = new THREE.Euler(0, 0, 0, 'YXZ'), VH = new THREE.Vector3();
+function liftPose(n) { if (!n.h || !n.h.g) return; E.pose(n.h, { phase: G.t * 9 + n.x, spd: 0, amp: 0, swim: 0 }); EH.set(0.55 + 0.2 * sin(G.t * 7 + n.z), n.yaw + 0.3 * sin(G.t * 3 + n.x), 0.25 * sin(G.t * 5)); QH.setFromEuler(EH); n.h.g.quaternion.copy(QH); VH.set(0, 1, 0).applyQuaternion(QH); n.h.g.position.set(n.x - VH.x, n.y + 1 - VH.y, n.z - VH.z); }
 /* 小地圖：大型怪物一直標（出界貼在邊上）；一般殭屍靠近 32 公尺才有小點 */
-G.mapMarks.push((c, toPx, o) => { if (!UD.list.length) return; const p = P(); if (o.mini) for (const n of UD.list) if (!n.und.big && n.hp > 0 && n.und.st !== 'play' && hyp(n.x - p.x, n.z - p.z) < 32) o.mark(n.x, n.z, '#8fb35a', 2.6, null, false); for (const n of UD.list) if (n.und.big && n.hp > 0) o.mark(n.x, n.z, '#ff4a2a', o.mini ? 6.5 + sin(G.t * 5) : 11, '怪', true); });
+G.mapMarks.push((c, toPx, o) => { if (!UD.list.length) return; const p = P(); if (o.mini) for (const n of UD.list) if (!n.und.big && n.hp > 0 && n.und.st !== 'play' && hyp(n.x - p.x, n.z - p.z) < 32) o.mark(n.x, n.z, '#8fb35a', 2.6, null, false); for (const n of UD.list) if (n.und.big && n.hp > 0 && !n.und.hide) { if (o.mini) { const [X, Y] = toPx(n.x, n.z), q = (G.t * 1.2) % 1; if (hyp(X - 105, Y - 105) < 92) { c.beginPath(); c.arc(X, Y, 9 + q * 12, 0, 7); c.strokeStyle = 'rgba(255,70,40,' + (0.85 * (1 - q)).toFixed(2) + ')'; c.lineWidth = 2.5; c.stroke(); } } /* 往外擴散的紅圈：小地圖上一眼看得到 */ o.mark(n.x, n.z, '#ff3a1c', o.mini ? 8.5 : 12, '怪', true); if (o.mini) { const [X, Y] = toPx(n.x, n.z); if (hyp(X - 105, Y - 105) < 96) { c.beginPath(); c.arc(X, Y, 8.5, 0, 7); c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke(); } } } });
 G.saveExt.undead = { get: () => UD.kills || UD.told ? { k: UD.kills, b: UD.big, n: UD.nights || 0, t: UD.told ? 1 : 0 } : undefined, set: v => { UD.clear(); UD.night = null; UD.kills = v && v.k || 0; UD.big = v && v.b || 0; UD.nights = v && v.n || 0; UD.told = !!(v && v.t); } };
-UD._ = { pool, splash, startHold, endHold, knock, die, legless, stun, feed, flee, sense, hid, surf, isReal, human, walk, fight, camSide };
+UD._ = { liftPose, foeOf, pool, splash, startHold, endHold, knock, die, legless, stun, feed, flee, sense, hid, surf, isReal, human, walk, fight, camSide, bleed, wound, near, fling, shoveCar, killed, scare, snd, NOI, vehDist, canHurt, tpos, bossBar, smallBan, drop, apart, bossVeh, SAFE, alive, VF, heldT, snd2, acidFx: (x, y, z, n, v) => acidFx(x, y, z, n, v), blockedAt, dark, active, phone, low };
 })();

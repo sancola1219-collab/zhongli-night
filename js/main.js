@@ -582,7 +582,7 @@ function updateFoot(dt, busy) {
 
   let prompt = '';
   if (!busy) {
-    let bv = null, bd = 3.3;
+    let bv = null, bd = G.undead && G.undead.hold ? 0 : 3.3; /* 被殭屍、觸手抓住時不能上車（也不顯示「[F] 上車」） */
     for (const v of G.vehicles) { if (v.dead) continue; const d = E.reachDist(v, P.x, P.z); if (d < bd) { bd = d; bv = v; } } // 大車量到車身（站在公車前門旁也能上），拖車上不了
     const it = nearestInteract();
     if (it) prompt = '[E] ' + it.label;

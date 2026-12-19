@@ -174,5 +174,5 @@ function build(id) {
   log('完成：頂點', O.kind.length, '三角', O.g.core.length / 3); M.setAtlas(null); return { id, O, tex, D };
 }
 async function save(z) { const { O, D, id, tex } = z, dir = L.path.join(L.ROOT, 'assets/undead'), jj = {}; for (const k in D.J) jj[k] = D.J[k].map(x => +x.toFixed(5)); const b = Z.pack(O, L.path.join(dir, id + '.bin'), { id, J: jj, bones: D.bones, par: D.par }), c = await L.webp(L.path.join(dir, id + '.webp'), W, H, tex.col, { alpha: true, q: 82 }), n = await L.webp(L.path.join(dir, id + '_n.webp'), tex.W2, tex.H2, tex.nrm, { q: 86 }); console.log(id, '網格', b >> 10, 'K 顏色', c >> 10, 'K 法線', n >> 10, 'K'); }
-module.exports = { build, save };
+module.exports = { build, save, blob, lids, veins };
 if (require.main === module) (async () => { for (const id of process.argv.slice(2).length ? process.argv.slice(2) : ['brute', 'stilt']) await save(build(id)); })();

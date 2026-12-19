@@ -164,10 +164,10 @@ const UI = {
   /* 手機：地名放左邊（小地圖、任務文字下面），字幕、大標題放在畫面上方沒有東西的地方（地平線以上）。主角在中間偏下、路人和任務人物在地平線以下、按鈕在右下角，都不會被蓋到。
      上方的按鈕、狀態欄、導航、任務文字、裝備欄各種尺寸排法不同，所以量出它們現在的位置再往下找空位 */
   placeNotes(dt) {
-    this.noteT = (this.noteT || 0) - dt; const e = this.el, on = this.subT > 0 || this.areaT > 0 || this.banT > 0; if (!on) return; const key = e.sub.textContent + '|' + e.b1.textContent + '|' + e.area.textContent + '|' + (this.subT > 0) + (this.areaT > 0) + (this.banT > 0) + innerWidth;
+    this.noteT = (this.noteT || 0) - dt; const e = this.el, on = this.subT > 0 || this.areaT > 0 || this.banT > 0; if (!on) return; const key = e.sub.textContent + '|' + e.b1.textContent + '|' + e.area.textContent + '|' + (this.subT > 0) + (this.areaT > 0) + (this.banT > 0) + innerWidth + (G.undead && G.undead.barOn ? 'b' : '') + e.banner.className;
     if (this.noteT > 0 && key === this._nk) return; this.noteT = 0.25; this._nk = key;
     const box = [], add = el => { if (!el) return; const s = el.style; if (s.display === 'none' || s.opacity === '0') return; const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 4 && r.top < innerHeight * 0.6) box.push(r); };
-    for (const id of ['hud', 'gps', 'mapwrap', 'callhint', 'timer']) add(e[id] || document.getElementById(id)); if (e.objective.textContent) add(e.objective); for (const b of document.querySelectorAll('.tc-top button, #eqbar .eq')) add(b);
+    for (const id of ['hud', 'gps', 'mapwrap', 'callhint', 'timer', 'undbar']) add(e[id] || document.getElementById(id)); if (e.objective.textContent) add(e.objective); for (const b of document.querySelectorAll('.tc-top button, #eqbar .eq')) add(b);
     const put = (el, top, show) => { if (!show) return; const r = el.getBoundingClientRect(), x0 = r.left, x1 = r.right, h = r.height; let y = top; for (let k = 0; k < 12; k++) { const hit = box.find(q => q.left < x1 && q.right > x0 && q.top < y + h + 3 && q.bottom > y - 3); if (!hit) break; y = hit.bottom + 5; } el.style.top = Math.round(y) + 'px'; box.push({ left: x0, right: x1, top: y, bottom: y + h }); };
     put(e.area, 142, this.areaT > 0); put(e.sub, 40, this.subT > 0); put(e.banner, 40, this.banT > 0); // 左邊的地名先，再來字幕，大標題排在字幕下面
   },

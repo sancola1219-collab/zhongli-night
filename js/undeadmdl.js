@@ -314,7 +314,7 @@ UM.make = function (def, v) {
   mesh.bindMode = 'attached'; mesh.skeleton = sk; mesh.bindMatrix.copy(def.bind); mesh.bindMatrixInverse.identity(); mesh.updateMatrixWorld = function (f) { THREE.Mesh.prototype.updateMatrixWorld.call(this, f); }; mesh.castShadow = true; mesh.receiveShadow = false; g.add(mesh); inst.sk = sk; return inst;
 };
 UM.crawlGeo = function (inst, on) { inst.mesh.geometry = on ? inst.def.geoC : inst.def.geo; inst.rig.noLegs = on; };
-UM.sync = function (inst) { const r = inst.rig, g = inst.grp, o = r.mode === 'rag' ? r.p : null, x = o ? o[0] : r.x, z = o ? o[2] : r.z; g.position.set(x, r.y, z); g.updateMatrix(); r.skin(inst.sk.boneMatrices, x, r.y, z); inst.dirty = true; };
-UM.free = function (inst) { inst.sk.dispose(); inst.mat.dispose(); if (inst.grp.parent) inst.grp.parent.remove(inst.grp); };
+UM.sync = function (inst) { const r = inst.rig, g = inst.grp, o = r.mode === 'rag' ? r.p : null, x = o ? o[0] : r.x, z = o ? o[2] : r.z; g.position.set(x, r.y, z); g.updateMatrix(); r.skin(inst.sk.boneMatrices, x, r.y, z); inst.dirty = true; if (inst.post) inst.post(x, z); };
+UM.free = function (inst) { inst.sk.dispose(); inst.mat.dispose(); if (inst.freeX) inst.freeX(); if (inst.grp.parent) inst.grp.parent.remove(inst.grp); };
 if (typeof module !== 'undefined') module.exports = UM;
 })();
