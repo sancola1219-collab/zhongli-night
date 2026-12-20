@@ -2,7 +2,7 @@
 /* 介面：HUD、字幕、對話、商店選單、小遊戲、小地圖 */
 const UI = {
   el: {}, D: null, M: null, T: null, subT: 0, banT: 0, areaT: 0, lastArea: '', hurtA: 0, fadeA: 0, fadeTo: 0, fadeRate: 1, mapOpen: false, _c: {},
-  IDS: ['hud', 'ckD', 'ckT', 'money', 'bank', 'hp', 'armor', 'stars', 'weapon', 'vehhud', 'speed', 'fuel', 'objective', 'timer', 'area', 'sub', 'prompt', 'banner', 'b1', 'b2',
+  IDS: ['hud', 'ckD', 'ckT', 'money', 'bank', 'hp', 'armor', 'stars', 'weapon', 'vehhud', 'speed', 'fuel', 'fuelL', 'objective', 'timer', 'area', 'sub', 'prompt', 'banner', 'b1', 'b2',
     'dialog', 'dname', 'dtext', 'dchoices', 'dhint', 'menu', 'timing', 'ttitle', 'tzone', 'tmark', 'minimap', 'bigmap', 'bigc', 'cross', 'hurt', 'fade', 'food', 'energy', 'clean', 'st_food', 'st_energy', 'st_clean', 'callhint', 'tired', 'overlay', 'ovtitle', 'ovsub', 'go', 'gps', 'gpsI', 'gpsM', 'gpsS'],
   init() {
     for (const id of this.IDS) this.el[id] = document.getElementById(id);
@@ -131,7 +131,7 @@ const UI = {
     const wd = WEAPONS[p.cur];
     this.set('weapon', G.arms ? G.arms.hud() : wd.name + (wd.melee ? '' : '　' + (G.infAmmo ? '∞' : p.ammo[p.cur] + ' 發'))); // 彈匣 / 備用子彈（guns.js）
     const LF = G.life;
-    this.set('ckD', LF.dateStr()); this.set('ckT', LF.tod() + ' ' + LF.hhmm() + ' ' + (G.dayF > 0.4 ? '☀' : '🌙') + (G.rain > 0.3 ? ' ☔' : '')); // 兩段：窄的時候折成兩行，不會被切掉
+    this.set('ckD', LF.dateStr()); this.set('ckT', LF.tod() + ' ' + LF.hhmm() + ' ' + (G.rain > 0.3 ? '☔' : G.dayF > 0.4 ? '☀' : '🌙')); // 兩段：窄的時候折成兩行，不會被切掉
     for (const k of ['food', 'energy', 'clean']) {
       const v = Math.round(p[k] === undefined ? 100 : p[k]); if (this._c['_' + k] !== v) { this._c['_' + k] = v; e[k].style.width = v + '%'; }
       const low = v < 25 ? 'stat low' : 'stat'; if (this._c['_l' + k] !== low) { this._c['_l' + k] = low; e['st_' + k].className = low; }
@@ -146,7 +146,7 @@ const UI = {
     this.show('vehhud', !!p.veh);
     if (p.veh) {
       this.set('speed', String(Math.round(Math.abs(p.veh.speed) * 3.6)));
-      const f = Math.round(p.veh.fuel * 100); if (this._c._fu !== f) { this._c._fu = f; e.fuel.style.width = f + '%'; }
+      this.set('fuelL', p.veh.type === 'ev' ? '電量' : '油量'); const f = Math.round(p.veh.fuel * 100); if (this._c._fu !== f) { this._c._fu = f; e.fuel.style.width = f + '%'; }
     }
     this.show('cross', !(G.arms && G.arms.scoped()) && ((G.fpv && G.fpv.active()) || (!wd.melee && !p.veh && !p.dead) || !!(p.veh && (p.veh.spec.turret || p.veh.spec.heli || p.veh.spec.boat)))); // 狙擊鏡有自己的十字線；開戰車時要看準心
     if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) e.sub.style.opacity = 0; }
