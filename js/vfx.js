@@ -95,6 +95,7 @@ function puff(kind, o) {
   p.C0 = lin(o.c0 === undefined ? 0xffffff : o.c0); p.C1 = lin(o.c1 === undefined ? (o.c0 === undefined ? 0xffffff : o.c0) : o.c1); p.C2 = o.c2 === undefined ? p.C1 : lin(o.c2);
   p.rot = o.rot === undefined ? Math.random() * 6.28 : o.rot; if (p.ground && p.gy === undefined) p.gy = surfY(p.x, p.z) + 0.02;
   if (kind === 'smoke' || kind === 'dust' || kind === 'blood' || kind === 'mist') p.lit = true;
+  if (p.lit && (kind === 'blood' || kind === 'mist') && G.loot && G.loot.inside && G.loot.inside()) { const k = kind === 'mist' ? 0.5 : 0.32; p.s0 *= k; p.s1 *= k; if (kind === 'mist') { p.a0 *= 0.45; p.life *= 0.8; } else { p.stretch = 0.16; if (p.C0[0] < 0.2) p.C0 = p.C1 = p.C2 = lin(0x8c0c0e); } if (p.ground) p.gy = G.loot.floorY(p.x, p.z, p.y) + 0.02; } // 屋子裡離得近：血滴小一點、拉長，不要一顆一顆的大圓球
   sys.list.push(p); return p;
 }
 VF.puff = puff;
@@ -164,6 +165,7 @@ function stepDecals(dt) {
   if (mat) mesh.instanceMatrix.needsUpdate = true; if (alp) DEC.aA.needsUpdate = true;
 }
 function kill(i) { DEC.list[i] = null; DEC.aA.array[i] = 0; M1.makeScale(0, 0, 0); DEC.mesh.setMatrixAt(i, M1); DEC.aA.needsUpdate = true; }
+VF.wipe = f => { if (DEC) for (let i = 0; i < DMAX; i++) if (DEC.list[i] && !DEC.list[i].bone && f(DEC.list[i])) kill(i); }; // 離開屋子：把屋子裡的血跡收掉
 VF.decalList = kind => DEC ? DEC.list.filter(d => d && (!kind || d.kind === kind)) : [];
 VF.decalCount = kind => DEC ? DEC.list.filter(d => d && (!kind || d.kind === kind)).length : 0;
 
@@ -394,7 +396,7 @@ FX.update = function (dt) {
   baseU.call(this, dt);
   if (!init()) return; wrapPlayer();
   const cam = G.camera; cam.updateMatrixWorld(); const e = cam.matrixWorld.elements; CR.set(e[0], e[1], e[2]); CU.set(e[4], e[5], e[6]); CF.set(-e[8], -e[9], -e[10]);
-  VF.lit = 0.22 + 0.78 * (G.dayF === undefined ? 1 : G.dayF); if (DEC) DEC.mesh.material.uniforms.lit.value = 0.35 + 0.65 * VF.lit;
+  VF.lit = G.loot && G.loot.inside && G.loot.inside() ? Math.max(0.3, Math.min(1, (G.loot.cur().br || 0) + G.loot.torch * 0.5)) : 0.22 + 0.78 * (G.dayF === undefined ? 1 : G.dayF); if (DEC) DEC.mesh.material.uniforms.lit.value = 0.35 + 0.65 * VF.lit;
   stepFlames(dt); stepBlood(dt);
   const na = stepSys(SYS.a, dt), nb = stepSys(SYS.b, dt); VF.stats.live = na + nb; VF.stats.peak = Math.max(VF.stats.peak, na + nb); VF.stats.spawned = 0;
   stepDecals(dt); stepDebris(dt); stepLights(dt);

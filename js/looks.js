@@ -761,7 +761,7 @@ function faceTex(A, C, hairC, skinC, st) { // st＝路人用：每 st 格取一�
   const GA = gA ? gainLUT(gA) : null, GC = gainLUT(gC), HLa = T ? hairLUT(T, HA.hair.L) : null, HLc = T ? hairLUT(T, HC.hair.L) : null, HLx = hairLUT(T || HC.hair.rgb, HA.hair.L);
   const cs = HC.skin.rgb.map(v => v | 0), cL = LUM(cs[0], cs[1], cs[2]) * 0.62;
   for (let y = 0, o = 0; y < sA.h; y += st) { const row = Math.floor(y * ky) * HA.W, mr = mk ? (oh - 1 - y / st) * ow * 4 : 0; for (let x = 0; x < sA.w; x += st, o += 4) {
-    const i = (y * sA.w + x) * 4, j = row + xs[x], pa = HA.prob[j]; out[o + 3] = 255; if (pa === 255) { out[o] = a[i]; out[o + 1] = a[i + 1]; out[o + 2] = a[i + 2]; continue; } // 眼睛、牙齒：原樣
+    const i = (y * sA.w + x) * 4, j = row + xs[x], pa = HA.prob[j]; out[o + 3] = 255; if (pa === 255) { out[o] = a[i]; out[o + 1] = a[i + 1]; out[o + 2] = a[i + 2]; if (mk && neckZ(x / sA.w, y / sA.h)) mk[mr + x / st * 4] = 255; continue; } // 眼睛、牙齒：原樣
     const z = Z[j], r = a[i], g = a[i + 1], b = a[i + 2], hA = z === 3 ? pa / 250 : z === 0 ? HA.sc[j] / 250 : 0; // 換色的頭髮：頭皮上連起來的頭髮＋眉毛（臉中間的鬍渣、項鍊不動）
     let R = GA ? GA[r] : r, Gg = GA ? GA[256 + g] : g, Bb = GA ? GA[512 + b] : b; // A 自己的皮膚
     if (HLa && hA > 0.02) { const L = LUM(r, g, b) * 3; R += (HLa[L] - R) * hA; Gg += (HLa[L + 1] - Gg) * hA; Bb += (HLa[L + 2] - Bb) * hA; } // A 自己的頭髮、眉毛換色
@@ -1272,11 +1272,13 @@ function bodyMask(B) { // 身體：皮膚、上衣、褲子（bodyStats 的遮�
   }
   return (B.bodyMask = maskTex(d, W, W));
 }
+/* 眼睛、牙齒那一塊（zones 的 2）裡面其實還有一角是脖子左邊：路人染膚色時也要染，不然脖子上會有一塊四方形顏色不一樣（x、y 從左上角量，0～1） */
+const neckZ = (x, y) => x >= 0.132 && x < 0.36 && y > 0.6 && y < 0.785;
 function headMask(A, dyed) { // 臉（用自己的頭髮時）：頭皮上的頭髮＋眉毛算頭髮，其他算皮膚（眼睛牙齒不動）。dyed：染淺色頭髮的人眉毛、眼窩留原本的深色（不然眼睛周圍一起變黃）
   const mk = dyed ? 'headMaskD' : 'headMask'; if (A[mk]) return A[mk];
   const H = headStats(A), W = H.W, Z = zones(), d = new Uint8Array(W * W * 4);
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
-    const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; if (H.prob[j] === 255) continue;
+    const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; if (H.prob[j] === 255) { if (neckZ(x / W, y / W)) d[o] = 255; continue; }
     const hw = Z[j] === 3 ? (dyed ? 0.12 : 1) * H.prob[j] / 250 : Z[j] === 0 ? H.sc[j] / 250 : 0; d[o] = Math.round((1 - hw) * 255); d[o + 3] = Math.round(hw * 255);
   }
   return (A[mk] = maskTex(d, W, W));

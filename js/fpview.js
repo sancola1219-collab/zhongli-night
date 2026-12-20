@@ -243,7 +243,7 @@ function gunModel(id) {
     B(0.0018, 0.0035, 0.014, steel, -0.0186, -0.006, -0.014);
     info.sightY = 0.0565; info.muzzle.set(0, 0.038, -0.682); info.adsZ = -0.2; info.hip = [0.11, -0.15, -0.23];
   } else if (id === 'bat') {
-    const wood = new THREE.MeshStandardMaterial({ color: 0xa9743a, roughness: 0.5, metalness: 0 });
+    const wood = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xfff0dc, roughness: 0.42, metalness: 0 });
     const bt = M(new THREE.CylinderGeometry(0.034, 0.016, 0.84, 18), wood, 0, 0.42, 0); M(new THREE.SphereGeometry(0.034, 16, 10), wood, 0, 0.84, 0); M(new THREE.CylinderGeometry(0.026, 0.026, 0.014, 16), new THREE.MeshStandardMaterial({ color: 0x5a3a1b, roughness: 0.6 }), 0, -0.004, 0);
     for (let k = 0; k < 6; k++) { const t = M(new THREE.CylinderGeometry(0.0172, 0.0172, 0.018, 14), new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.9 }), 0, 0.03 + k * 0.02, 0); }
   } else if (id === 'knife') {
@@ -611,18 +611,18 @@ FPV.tpHold = function (h, inst, aimW) {
   }
   return true;
 };
-/* 雙手握球棒：平常舉在右肩上方準備；u（0～1）是揮擊：往後拉 → 從右邊掃到前面 → 甩到左邊 → 收回來。
-   每格 [時間, 兩手中間的位置（角色座標，-x 是右手邊）, 棒頭指的方向]，中間平滑接起來 */
-const BATK = [[0, [-0.1, 1.27, 0.36], [-0.4, 0.88, -0.24]], [0.26, [-0.2, 1.31, 0.27], [-0.55, 0.7, -0.45]], [0.4, [-0.14, 1.2, 0.38], [-0.94, 0.2, 0.2]], [0.5, [0.02, 1.12, 0.46], [-0.1, 0.02, 1]], [0.62, [0.18, 1.2, 0.38], [0.9, 0.22, 0.28]], [0.74, [0.2, 1.29, 0.3], [0.7, 0.62, -0.3]], [1, [-0.1, 1.27, 0.36], [-0.4, 0.88, -0.24]]];
-const _bA = new V3(), _bB = new V3(), _bq = new Q4(), _bk = [new Q4(), new Q4(), new Q4(), new Q4(), new Q4(), new Q4()];
+/* 雙手握球棒：平常舉在右肩上方準備；u（0～1）是揮擊：往後拉 → 從右邊掃到前面 → 甩到左邊 → 從面前收回來。
+   每格 [時間, 兩手中間的位置（胸口座標：跟著肩膀轉，-x 是右手邊，高度從肩膀算）, 棒頭指的方向（角色座標）]，中間平滑接起來 */
+const BATK = [[0, [-0.1, -0.13, 0.33], [-0.4, 0.88, -0.24]], [0.24, [-0.1, -0.07, 0.29], [-0.35, 0.72, -0.6]], [0.36, [-0.05, -0.2, 0.38], [-0.95, 0.12, 0.28]], [0.42, [0, -0.24, 0.41], [-0.15, -0.02, 1]], [0.5, [0.02, -0.2, 0.4], [0.85, 0.05, 0.5]], [0.64, [0.06, -0.09, 0.35], [0.6, 0.5, -0.62]], [0.82, [-0.02, -0.15, 0.4], [0.1, 0.95, 0.25]], [1, [-0.1, -0.13, 0.33], [-0.4, 0.88, -0.24]]];
+const _bA = new V3(), _bB = new V3(), _bq = new Q4(), _bk = [new Q4(), new Q4(), new Q4(), new Q4(), new Q4(), new Q4()], _bL = new V3(), _bR = new V3();
 function batHold(inst, w, u, rootQ, spec) {
-  let i = 0; while (i < BATK.length - 2 && u > BATK[i + 1][0]) i++; const a = BATK[i], b = BATK[i + 1], t = (u - a[0]) / (b[0] - a[0]), k = t * t * (3 - 2 * t), hs = (inst.av.headY || 1.6) / 1.6;
-  _bA.set(a[1][0] + (b[1][0] - a[1][0]) * k, (a[1][1] + (b[1][1] - a[1][1]) * k) * hs, a[1][2] + (b[1][2] - a[1][2]) * k); _bB.set(a[2][0] + (b[2][0] - a[2][0]) * k, a[2][1] + (b[2][1] - a[2][1]) * k, a[2][2] + (b[2][2] - a[2][2]) * k).normalize();
+  let i = 0; while (i < BATK.length - 2 && u > BATK[i + 1][0]) i++; const a = BATK[i], b = BATK[i + 1], t = (u - a[0]) / (b[0] - a[0]), k = t * t * (3 - 2 * t), hs = (inst.av.headY || 1.6) / 1.6; inst.bones.armL.getWorldPosition(_bL); inst.root.worldToLocal(_bL); inst.bones.armR.getWorldPosition(_bR); inst.root.worldToLocal(_bR); const ty = Math.atan2(_bR.z - _bL.z, _bL.x - _bR.x), cy = Math.cos(ty), sy = Math.sin(ty), mx = (a[1][0] + (b[1][0] - a[1][0]) * k) * hs, mz = (a[1][2] + (b[1][2] - a[1][2]) * k) * hs; /* 肩膀轉了多少，手就跟著轉 */
+  _bA.set((_bL.x + _bR.x) / 2 + mx * cy + mz * sy, (_bL.y + _bR.y) / 2 + (a[1][1] + (b[1][1] - a[1][1]) * k) * hs, (_bL.z + _bR.z) / 2 - mx * sy + mz * cy); _bB.set(a[2][0] + (b[2][0] - a[2][0]) * k, a[2][1] + (b[2][1] - a[2][1]) * k, a[2][2] + (b[2][2] - a[2][2]) * k).normalize();
   if (w < 1) { const s = w * w * (3 - 2 * w); _bA.lerp(_tv.set(-0.24, 0.86 * hs, 0.2), 1 - s); _bB.lerp(_tv.set(-0.25, -0.5, 0.8), 1 - s).normalize(); } /* 剛拿起來：從下面舉上去 */
   _bq.setFromUnitVectors(_tv.set(0, 1, 0), _bB).multiply(_tq.setFromAxisAngle(_tv.set(0, 1, 0), Math.PI)); inst.tpGun.quaternion.copy(_bq); inst.tpGun.position.copy(_bA).addScaledVector(_bB, -0.08); inst.tpGun.updateMatrixWorld(true);
   const oR = inst.tpR || (inst.tpR = tpArm(inst, 'R')), oL = inst.tpL || (inst.tpL = tpArm(inst, 'L')), part = w < 0.99, all = [oR.up, oR.fore, oR.hand, oL.up, oL.fore, oL.hand]; if (part) all.forEach((q, j) => _bk[j].copy(q.quaternion));
-  const tR = handTarget(oR, spec, inst.tpGun.matrixWorld); solveArm(oR, tR.wrist, tR.q, new V3(-1, -0.6, 0.15).applyQuaternion(rootQ)); const tL = handTarget(oL, GRIPS.bat.L, inst.tpGun.matrixWorld); solveArm(oL, tL.wrist, tL.q, new V3(0.8, -0.55, 0.75).applyQuaternion(rootQ));
-  if (part) { const s = Math.min(1, w * 2.2); all.forEach((q, j) => q.quaternion.copy(_bk[j].slerp(q.quaternion, s))); oR.up.updateMatrixWorld(true); oL.up.updateMatrixWorld(true); } FPV.tpFist(inst, 'L', 1, true);
+  const tR = handTarget(oR, spec, inst.tpGun.matrixWorld); solveArm(oR, tR.wrist, tR.q, new V3(-cy - 0.1 * sy, -0.75, sy - 0.1 * cy).applyQuaternion(rootQ)); const tL = handTarget(oL, GRIPS.bat.L, inst.tpGun.matrixWorld); solveArm(oL, tL.wrist, tL.q, new V3(cy + 0.1 * sy, -0.75, -sy + 0.1 * cy).applyQuaternion(rootQ));
+  if (part) { const s = Math.min(1, w * 2.2); all.forEach((q, j) => q.quaternion.copy(_bk[j].slerp(q.quaternion, s))); oR.up.updateMatrixWorld(true); oL.up.updateMatrixWorld(true); } FPV.tpFist(inst, 'L', 1, true); FPV.tpFist(inst, 'R', 1, true);
 }
 /* 第三人稱：握拳（護架、出拳用），k＝0～1 跟原本的手勢混合；手腕也打直（不然揮拳時手掌是軟的往下垂） */
 FPV.tpFist = function (inst, S, k, keepWrist) {
