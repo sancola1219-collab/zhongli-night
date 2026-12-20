@@ -1003,7 +1003,7 @@ W.areaName = function (x, z) {
     const a = segGrid.get(key(i, j)); if (!a) continue;
     for (const v of a) { const r = R[v >> 12]; if (r.n < 0 || r.c > 9) continue; const si = v & 4095, p = r.p, q = near(x, z, p[2 * si], p[2 * si + 1], p[2 * si + 2], p[2 * si + 3]); const d = q[3] + r.c * 8; if (d < bd) { bd = d; best = NAMES[r.n]; } }
   }
-  if (!best) { const l = W.landAt(x, z); if (l && l.n >= 0) best = BR && (W.districtAt(x, z) || DIST[0]) !== DIST[0] ? BR.sub(NAMES[l.n]) : NAMES[l.n]; else { const d = W.districtAt(x, z); best = d ? d.name : DIST[0].name; } }
+  if (!best) { const l = W.landAt(x, z); if (l && l.n >= 0) best = BR && ((W.districtAt(x, z) || DIST[0]) !== DIST[0] || /乖乖/.test(NAMES[l.n])) ? BR.sub(NAMES[l.n]) : NAMES[l.n]; else { const d = W.districtAt(x, z); best = d ? d.name : DIST[0].name; } }
   if (nameCache.size > 4000) nameCache.clear(); nameCache.set(ck, best);
   return best;
 };

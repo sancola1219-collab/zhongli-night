@@ -152,7 +152,7 @@ HM.labels = function (c, toPx, o) {
   const S = o.S, k = o.fs || 1, v = o.sc, I = HM.bigInfo = { shields: [], ics: [], icons: [], entries: 0, far: null }, P = o.ents || HM.prep(toPx, o); for (const a of P) I.entries += a.qs.length;
   I.icons = P; if (!P.length) farSign(c, toPx, o, I);
   // 交流道名稱（綠底白字，像路上的牌子）。縮到手機看得到整個五區的時候只留圖示；縮小時放不下的就不寫，不要硬疊上去
-  if (!o.far) for (const q of HM.ics) { if (!q.n && v < 0.3) continue; const t = toPx(q.x, q.z); if (t[0] < 0 || t[1] < 0 || t[0] > S || t[1] > S) continue; const l = UI.mapLabel(c, o, t[0], t[1], (v < 0.2 ? 12 : 30) * k, q.name, { size: 13.5 * k, color: '#fff', bg: '#0b6b38', border: '#fff', must: q.n > 0 && v >= 0.12 }); if (l) I.ics.push({ name: q.name, r: l }); }
+  if (!o.far) for (const q of HM.ics) { if (!q.n && v < 0.3) continue; const t = toPx(q.x, q.z); if (t[0] < 0 || t[1] < 0 || t[0] > S || t[1] > S) continue; const l = UI.mapLabel(c, o, t[0], t[1], (v < 0.2 ? 12 : 30) * k, q.name, { size: 13.5 * k, color: '#fff', bg: '#0b6b38', border: '#fff', wide: q.n > 0, must: q.n > 0 && v >= (k > 1.3 ? 0.2 : 0.12) }); if (l) I.ics.push({ name: q.name, r: l }); }
   for (const a of P) HM.icon(c, a.X, a.Y, a.r, G.waypoint && a.qs.includes(G.waypoint.hw));
   if (v >= 0.1) for (const a of P) { const D = []; for (const q of a.qs) for (const d of q.dir.split('、')) if (!D.includes(d)) D.push(d); UI.mapLabel(c, o, a.X, a.Y, a.r + 3, D.join('、') + '入口', { size: 11.5 * k, color: '#0b3d20', bg: '#d8ffe6', border: '#0b7a3f' }); }
   // 盾牌＋路線名稱：沿著線每 20 公尺一個候選點，挑離其他盾牌夠遠、沒有壓到字的

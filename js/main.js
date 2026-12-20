@@ -775,7 +775,7 @@ function updateCamera(dt) {
     if (cam.idle > 1.2 && Math.abs(v.speed) > 2 && !v.spec.turret && !v.spec.heli) { cam.yaw = U.angLerp(cam.yaw, v.speed < -1 ? v.yaw + Math.PI : v.yaw, 2.5 * dt); cam.pitch = U.lerp(cam.pitch, 0.28, Math.min(1, 2 * dt)); } // 戰車：鏡頭不自動轉回車頭（砲塔跟著鏡頭）
   } else {
     const gun = !WEAPONS[P.cur].melee, base = cam.want * (P.room ? 0.54 : 1); td = Math.max(CAM_MIN, gun && Input.mb[2] ? Math.min(3, base) : base); /* 玩家調的距離（室內照比例拉近、舉槍瞄準最遠 3 公尺） */
-    const near = U.clamp((2.4 - cam.dist) / (2.4 - CAM_MIN), 0, 1), sh = gun ? 0.55 : 0.4 * near * near * (3 - 2 * near); /* 拉很近時鏡頭移到右肩後面，人不會擋住正前方 */
+    const near = U.clamp((2.4 - cam.dist) / (2.4 - CAM_MIN), 0, 1), sh = gun ? 0.55 : 0.4 * near * near * (3 - 2 * near) * U.clamp(0.25 + G.camera.aspect * 0.6, 0.45, 1) /* 手機直拿畫面窄：偏少一點，人才不會跑到畫面外 */; /* 拉很近時鏡頭移到右肩後面，人不會擋住正前方 */
     ty = P.y + 1.65 - (P.eyeDrop || 0) * 0.8 - 0.1 * near;
     if (sh) { const rx = -Math.cos(cam.yaw), rz = Math.sin(cam.yaw), s2 = Math.max(0, Math.min(sh, W.rayHit(tx, ty, tz, rx, 0, rz, sh + 0.3, true) - 0.3)); tx += rx * s2; tz += rz * s2; } /* 右手邊貼著牆：肩膀的偏移縮小，鏡頭不會穿到牆的另一邊 */
     if (inH && G.loot.cam) { const T = G.loot.T0 || (G.loot.T0 = {}); T.x = tx; T.y = ty; T.z = tz; T.d = td; G.loot.cam(dt, cam, T); tx = T.x; ty = T.y; tz = T.z; td = T.d; } /* 搜東西：鏡頭轉到側面、靠近抽屜（loot.js） */

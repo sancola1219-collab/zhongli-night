@@ -165,7 +165,7 @@
   body.touch #timer { top: 172px; left: max(10px, env(safe-area-inset-left)); font-size: 20px; }
   body.touch #hud > .bar { max-width: 100%; box-sizing: border-box; } /* 血條不會凸出畫面右邊 */
   body.touch #hud { top: 48px; right: max(8px, env(safe-area-inset-right)); width: 170px; transform: scale(.78); transform-origin: top right; }
-  @media (max-height: 520px) { body.touch #hud { top: 4px; transform: scale(.6); } body.touch #gps { top: 46px; } }
+  @media (max-height: 520px) { body.touch #hud { top: 4px; transform: scale(.6); } body.touch #gps { top: 46px; } html body.touch #b1 { font-size: 20px; } } /* 橫拿：大標題小一點，才放得進裝備欄上面 */
   body.touch #gps { top: 48px; padding: 3px 10px 3px 6px; gap: 6px; } body.touch #gpsI { font-size: 26px; width: 30px; } body.touch #gpsM { font-size: 15px; } body.touch #gpsS { font-size: 11px; }
   body.touch #clock { font-size: 19px; line-height: 1.2; letter-spacing: 0; } /* 日期、時間放不下一行：折成兩行 */
   body.touch #sub { bottom: auto; top: 84px; max-width: 54vw; width: max-content; font-size: 14px; line-height: 1.35; padding: 4px 12px; box-sizing: border-box; } /* 位置由 ui.js 的 placeNotes 算（上方沒有東西的地方） */

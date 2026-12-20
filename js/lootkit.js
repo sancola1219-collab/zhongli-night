@@ -65,7 +65,7 @@ class MB {
   garment(W, D, H, sd, k) {
     const s = Math.max(0.55, Math.min(1.05, (W + D) / 1.15)), S = v => Math.sin(sd * v + v), j = v => 0.06 * S(v) * s, k0 = this.k, dk = m => { this.k = [k0[0] * m, k0[1] * m, k0[2] * m]; };
     if (k) { const a = 0.16 + 0.14 * S(1.3), c = 0.2 + 0.16 * S(2.7), hp = [[-0.0, -0.4], [0.01, -0.3], [0.0, -0.2], [0, -0.1]].map(q => [q[0] * s, q[1] * s]);
-      this.flat2([[0.075 * s, -0.24 * s], [0.1 * s, -0.08 * s], [(0.12 + a * 0.5) * s, 0.12 * s], [(0.06 + a) * s, 0.3 * s + j(3)], [(0.1 + a * 1.25) * s, 0.5 * s]], t => (0.098 - 0.026 * t) * s, () => H * 0.85, sd + 1, { open2: 1, hem: 1 }); this.flat2([[-0.075 * s, -0.24 * s], [-0.1 * s, -0.08 * s], [(-0.13 - c * 0.35) * s, 0.1 * s], [(-0.16 - c * 1.1) * s, 0.2 * s + j(5)], [(-0.1 - c * 1.9) * s, 0.36 * s + j(4)]], t => (0.098 - 0.026 * t) * s, () => H * 0.85, sd + 4, { open2: 1, hem: 1 });
+      /* 一條褲管往下伸直、一條在膝蓋往外彎；兩條不要繞成一圈，不然中間會空一個洞，看不出是褲子 */ this.flat2([[0.08 * s, -0.24 * s], [0.1 * s, -0.08 * s], [(0.1 + a * 0.3) * s, 0.08 * s], [(0.09 + a * 0.5) * s + j(3), 0.23 * s], [(0.1 + a * 0.6) * s, 0.36 * s]], t => (0.098 - 0.026 * t) * s, () => H * 0.85, sd + 1, { open2: 1, hem: 1 }); this.flat2([[-0.08 * s, -0.24 * s], [-0.105 * s, -0.09 * s], [(-0.12 - c * 0.08) * s, 0.06 * s], [(-0.19 - c * 0.12) * s, 0.16 * s + j(5)], [(-0.3 - c * 0.04) * s, (0.2 - c * 0.3) * s + j(4)]], t => (0.098 - 0.026 * t) * s, () => H * 0.85, sd + 4, { open2: 1, hem: 1 });
       this.flat2(hp, t => (0.168 + 0.026 * t) * s, () => H, sd, { open: 1, nx: 20, nt: 12 }); dk(0.72); this.flat2([[-0.0, -0.425 * s], [0.005 * s, -0.385 * s]], () => 0.168 * s, () => H * 1.06, sd, { open: 1, open2: 1, nx: 20, nt: 3 }); dk(0.3); this.flat2([[0, -0.432 * s], [0, -0.42 * s]], () => 0.15 * s, () => H * 0.5, sd, { open: 1, open2: 1, nx: 12, nt: 2 }); }
     else { const b = 0.05 * S(1.9); for (const q of [-1, 1]) this.flat2([[q * 0.15 * s, -0.25 * s], [q * 0.24 * s, (-0.2 + b * q) * s], [q * 0.33 * s, (-0.1 + b * 2 * q) * s]], t => (0.092 - 0.012 * t) * s, () => H * 0.8, sd + q * 2, { open2: 1, hem: 1, nt: 14 }); this.flat2([[0, -0.33 * s], [0.0, -0.2 * s], [0.02 * s + b * s, 0], [0.04 * s + b * 1.6 * s, 0.2 * s], [b * 2 * s, 0.34 * s]], t => (0.13 + 0.1 * Math.min(1, t * 5) - 0.012 * t) * s, () => H, sd, { open2: 1, hem: 1, nx: 20 }); dk(0.6); const r = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI * 2; r.push([Math.cos(a) * 0.068 * s, H * 0.62 + 0.003, (-0.305 + Math.sin(a) * 0.036) * s]); } this.pipe(r, 0.0075 * s, 6); dk(0.28); this.at(0, H * 0.62, -0.305 * s, 0, q => q.soft(0, -0.002, 0, 0.12 * s, 0.006, 0.06 * s, 1, 12)); }
     this.k = k0; return this;
@@ -241,11 +241,12 @@ const ATLAS = LT.ATLAS = {}; const atlas = LT.atlas = (k, begin) => { ATLAS[k] =
 TX.scale = k => PAINT[k] ? PAINT[k][1] : 1;
 /* 一張貼圖拆成很多小步（{ c 畫布, L 每一步 }），在街上每格只畫一點點；進屋時還沒畫完的才一次補完 */
 let job = null; const STOP = {};
+const GR0 = { addColorStop() {}, width: 10, data: new Uint8ClampedArray(4) }, DRY = typeof Proxy === 'undefined' ? null : new Proxy({}, { get: (o, k) => k in o ? o[k] : () => GR0, set: (o, k, v) => { o[k] = v; return true; } }); /* 空的畫筆：第一趟只是要問「一點一點算的那一層」怎麼算，不用真的畫（省一半時間） */
 const begin = k => {
   if (ATLAS[k]) { const j = ATLAS[k].job ? ATLAS[k].job() : null; return j ? { k, c: j.c, L: j.L, i: 0 } : { k, c: ATLAS[k](), L: [], i: 0 }; }
-  const q = PAINT[k], n = q[0], c = cnv(n, n), x = c.getContext('2d'), L = [], J = { k, c, L, i: 0, rep: true }, R = LT.pixRec = { cap: true };
-  try { q[2](x, n); } catch (e) { if (e !== STOP) { LT.pixRec = null; throw e; } } LT.pixRec = null;
-  if (R.fn) { const id = x.createImageData(n, n), st = 4; for (let y = 0; y < n; y += st) L.push(() => R.run(id, n, R.fn, y, Math.min(n, y + st))); L.push(() => { LT.pixRec = { id }; try { q[2](x, n); } finally { LT.pixRec = null; } }); } /* 一點一點算的那一層先分段算好，最後一步再把其他的畫上去 */
+  const q = PAINT[k], n = q[0], c = cnv(n, n), x = c.getContext('2d', { willReadFrequently: true }) /* 髒點要一點一點讀回來改：放在記憶體裡比較快 */, L = [], J = { k, c, L, i: 0, rep: true }, R = LT.pixRec = { cap: true };
+  try { q[2](DRY || x, n); } catch (e) { if (e !== STOP) { LT.pixRec = null; throw e; } } LT.pixRec = null;
+  if (R.fn) { const id = x.createImageData(n, n), st = 4; for (let y = 0; y < n; y += st) L.push(() => R.run(id, n, R.fn, y, Math.min(n, y + st))); L.push(() => { LT.pixRec = { id }; try { q[2](x, n); } finally { LT.pixRec = null; } }); } /* 一點一點算的那一層先分段算好，最後一步再把其他的畫上去 */ else if (DRY) L.push(() => q[2](x, n));
   return J;
 }; LT.STOP = STOP;
 const finish = J => { const t = new THREE.CanvasTexture(J.c); if (J.rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return (made[J.k] = t); };
@@ -257,7 +258,7 @@ const ORDER = LT.ORDER = ['flat', 'plaster', 'grain', 'tile60', 'decal', 'wood',
 let upl = null; const tnow = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
 TX.warm = (ms = 2.5) => {
   const t0 = tnow(); if (LT.noiseStep && LT.noiseStep()) return true;
-  if (upl) { const t = upl; upl = null; if (G.renderer && G.renderer.initTexture) G.renderer.initTexture(t); return true; } /* 送進顯示卡也單獨排一格 */
+  if (upl) { const t = upl; upl = null; if (G.renderer && G.renderer.initTexture && t.image.width <= 1024) G.renderer.initTexture(t); return true; } /* 最大張的送一次要快 0.1 秒：留到進門全黑的那一下再送 */ /* 送進顯示卡也單獨排一格 */
   if (!job) { const pw = LT.photos && LT.photos.wait, k = ORDER.find(q => !made[q] && !(pw && (q === 'decal2' || q === 'decal4'))); if (!k) return !!pw; /* 電視和照片裡的人像還在下載，那兩張晚一點畫 */ job = begin(k); return true; }
   while (job.i < job.L.length) { job.L[job.i++](); if (tnow() - t0 > ms) return true; } const J = job; job = null; upl = finish(J); return true;
 };
@@ -360,7 +361,7 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const FS = `
-uniform sampler2D map; uniform vec3 uDay; uniform vec3 uAmb; uniform vec4 uF; uniform vec3 uFD; uniform vec4 uP; uniform vec3 uEye; uniform sampler2D uNz, uHA, uHB; uniform vec4 uHM; uniform vec4 uMt; uniform float uAge, uInd; uniform vec4 uCh[5];
+uniform sampler2D map; uniform vec3 uDay; uniform vec3 uAmb; uniform vec4 uF; uniform vec3 uFD; uniform vec4 uP; uniform vec3 uEye; uniform sampler2D uNz, uHA, uHB; uniform vec4 uHM; uniform vec4 uMt; uniform float uAge, uInd, uNr; uniform vec4 uCh[5];
 varying vec3 vP; varying vec3 vN; varying vec3 vC; varying vec2 vU; varying vec2 vD; varying vec4 vL; varying vec3 vLC; varying vec3 vB0; varying vec3 vB1; varying vec4 vW; varying vec3 vWN; varying vec4 vS; varying vec3 vSC;
 #ifdef TSH
 uniform sampler2D uTS; uniform mat4 uTM; uniform float uTK;
@@ -383,6 +384,8 @@ void main() {
   float fl = floor((vP.y + 0.02) / 3.1), hy = vP.y - fl * 3.1;
   vec2 wq = aG.y > 0.6 ? vP.xz : aG.x > aG.z ? vP.zy : vP.xy; vec3 n1 = texture2D(uNz, wq * 0.11 + 0.13 * fl).rgb, n2 = texture2D(uNz, wq * 0.47 + 0.37).rgb;
   vec3 e0 = abs(vP - vB0), e1 = abs(vB1 - vP); float nr = aG.y > 0.6 ? min(e0.y, e1.y) : aG.x > aG.z ? min(e0.x, e1.x) : min(e0.z, e1.z), shl = smoothstep(0.03, 0.004, nr), wal = shl * step(aG.y, 0.6); // shl：牆、地板、天花板本身（不是家具）
+  if (uNr > 0.5 && shl < 0.5) { float nd = length(uEye - vP); if (nd < 0.95 && smoothstep(0.5, 0.95, nd) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; } // 貼在鏡頭前面的架子、窗簾：變淡，不要擋住畫面
+  if (vD.y < -5.0) base *= 0.24 + 0.76 * clamp(max(uDay.r, uDay.b) * 1.4, 0.0, 1.0); // 毛玻璃：晚上外面是黑的，不會白白亮亮
   #ifdef BUMP
   { vec2 ux = dFdx(vU), uy = dFdy(vU); float l0 = dot(t.rgb, vec3(0.333)), hx = (dot(texture2D(map, vU + ux).rgb, vec3(0.333)) - l0) * uMt.x, h2 = (dot(texture2D(map, vU + uy).rgb, vec3(0.333)) - l0) * uMt.x; float q = n2.g * 0.0035 * wal * uMt.z; N = bmp(N, hx + dFdx(q), h2 + dFdy(q)); }
   #endif
@@ -403,8 +406,8 @@ void main() {
   if (G.y > 0.7 && hy < 2.0) for (int i = 0; i < 5; i++) { vec4 c = uCh[i]; if (c.w > 0.0 && abs(c.y - vP.y) < 0.3) { vec2 o = vP.xz - c.xz, aw = c.xz - vL.xz; aw /= length(aw) + 0.6; vec2 o2 = o - aw * 0.28; ao *= (1.0 - 0.62 * c.w * exp(-dot(o, o) * 11.0)) * (1.0 - 0.3 * c.w * exp(-dot(o2, o2) * 5.0)); } } // 人腳下
   vec3 ld = vL.xyz - vP; float d2 = dot(ld, ld); vec3 l = ld / sqrt(d2 + 1e-4);
   float sh = 0.0; if (ld.y > 0.3 && hy < 2.4 && G.y > -0.5) { vec3 s0 = vec3(vP.x, hy, vP.z) + G * vec3(0.07, 0.0, 0.07); for (int i = 1; i <= STEPS; i++) { float k = float(i) / float(STEPS), tt = 0.03 + 0.72 * k * k; vec3 q = s0 + ld * tt; sh = max(sh, smoothstep(0.02, 0.3, hs(texture2D(uHA, (q.xz - uHM.xy) * uHM.z), fl) - q.y) * (1.0 - 0.45 * k)); } sh *= (1.0 - 0.85 * ins); }
-  float nl = max(dot(N, l), 0.0), wl = 0.5 + 0.5 * dot(N, l), at = 1.0 / (0.5 + 0.27 * d2);
-  vec3 li = vLC * abs(vL.w) * (nl * at * 1.2 * (1.0 - 0.8 * sh) + wl * at * 0.17 * (1.0 - 0.4 * sh) * (0.5 + 0.5 * ao) + 0.105 * ao);
+  float nl = max(dot(N, l), 0.0), wl = 0.5 + 0.5 * dot(N, l), nk = 1.0 - clamp(max(uDay.r, uDay.b) * 1.3, 0.0, 1.0), at = 1.0 / (0.5 + (0.27 + 0.13 * nk) * d2);
+  vec3 li = vLC * abs(vL.w) * (nl * at * 1.2 * (1.0 - 0.8 * sh) + wl * at * 0.17 * (1.0 - 0.4 * sh) * (0.5 + 0.5 * ao) + (0.105 - 0.04 * nk) * ao);
   { vec3 sd = vS.xyz - vP; float s2 = dot(sd, sd); vec3 sn = sd / sqrt(s2 + 1e-4); li += vSC * vS.w * (0.75 * max(dot(N, sn), 0.0) + 0.25 * (0.5 + 0.5 * dot(N, sn))) / (0.07 + 1.5 * s2) * smoothstep(9.0, 1.0, s2); } // 檯燈、電視、神明燈
   vec3 wd = vW.xyz - vP; float w2 = dot(wd, wd); vec3 wn = wd / sqrt(w2 + 1e-4);
   float fc = max(dot(-wn, vWN), 0.0) * 0.8 + 0.2, dn = max(dot(N, wn), 0.0);
@@ -419,7 +422,7 @@ void main() {
   li += vec3(1.0, 0.97, 0.9) * k * 1.5; sc += vec3(1.0) * k * vD.x * vD.x * 0.25; }
   if (uP.w > 0.0) { vec3 q = uP.xyz - vP; float q2 = dot(q, q); li += vec3(0.86, 0.95, 1.0) * uP.w * (0.3 + 0.7 * max(dot(N, q / sqrt(q2 + 1e-4)), 0.0)) / (0.25 + 2.2 * q2); } // 打開的冰箱照出來的光
   { float m = max(li.r, max(li.g, li.b)); if (m > 0.62) li *= (0.62 + (m - 0.62) / (1.0 + 1.25 * (m - 0.62))) / m; } // 燈下的牆不要白成一片，留得住紋路
-  li *= mix(0.72, 1.0, ao);
+  li *= mix(0.72 - 0.16 * nk, 1.0, ao);
   vec3 col = base * li + sc;
   if (vD.y > 0.0) col += base * vD.y * max(vL.w, 0.0); else if (vD.y < -5.0) col += base * (uDay * 0.95 + 0.012); else col += base * -vD.y;
   #ifdef STAIN
@@ -430,7 +433,7 @@ void main() {
   #include <tonemapping_fragment>
   #include <encodings_fragment>
 }`;
-const mats = {}; UN.uEye = { value: new THREE.Vector3() }; UN.uInv = { value: new THREE.Matrix4() }; UN.uAge = { value: 0 }; UN.uInd = { value: 0 };
+const mats = {}; UN.uEye = { value: new THREE.Vector3() }; UN.uInv = { value: new THREE.Matrix4() }; UN.uAge = { value: 0 }; UN.uInd = { value: 0 }; UN.uNr = { value: 0 };
 /* 每種貼圖一個材質，共用同一組燈光參數；part：會動的門、抽屜（自己有位置，要先算回屋子座標） */
 LT.mat = function (k, part) {
   if (k === 'shadow' || k === 'glass') return mats[k] || (mats[k] = k === 'shadow' ? new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, vertexShader: 'attribute vec3 color; varying vec2 vU; varying float vK; void main() { vU = uv; vK = color.r; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec2 vU; varying float vK; void main() { vec2 q = min(vU, 1.0 - vU); gl_FragColor = vec4(0.02, 0.015, 0.01, 0.42 * vK * smoothstep(0.0, 0.24, q.x) * smoothstep(0.0, 0.24, q.y)); }' }) : new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uDay: UN.uDay, uAmb: UN.uAmb }, vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform vec3 uDay; uniform vec3 uAmb; varying vec2 vU; void main() { float s = smoothstep(0.05, 0.0, abs(vU.x - vU.y * 0.5 - 0.22)) + 0.6 * smoothstep(0.02, 0.0, abs(vU.x - vU.y * 0.5 - 0.32)); gl_FragColor = vec4(vec3(0.62, 0.72, 0.76) * (uDay * 0.6 + uAmb), 0.1 + s * 0.1); }' }));

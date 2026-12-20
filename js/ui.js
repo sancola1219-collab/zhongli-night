@@ -166,10 +166,10 @@ const UI = {
   placeNotes(dt) {
     this.noteT = (this.noteT || 0) - dt; const e = this.el, on = this.subT > 0 || this.areaT > 0 || this.banT > 0; if (!on) return; const key = e.sub.textContent + '|' + e.b1.textContent + '|' + e.area.textContent + '|' + (this.subT > 0) + (this.areaT > 0) + (this.banT > 0) + innerWidth + (G.undead && G.undead.barOn ? 'b' : '') + e.banner.className;
     if (this.noteT > 0 && key === this._nk) return; this.noteT = 0.25; this._nk = key;
-    const box = [], add = el => { if (!el) return; const s = el.style; if (s.display === 'none' || s.opacity === '0') return; const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 4 && r.top < innerHeight * 0.6) box.push(r); };
+    const box = [], add = el => { if (!el || (el.classList.contains('eq') && document.body.classList.contains('ckpit'))) return; /* 駕駛座看不到裝備欄 */ const s = el.style; if (s.display === 'none' || s.opacity === '0') return; const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 4 && r.top < innerHeight * 0.6) box.push(r); };
     for (const id of ['hud', 'gps', 'mapwrap', 'callhint', 'timer', 'undbar']) add(e[id] || document.getElementById(id)); if (e.objective.textContent) add(e.objective); for (const b of document.querySelectorAll('.tc-top button, #eqbar .eq')) add(b);
-    const put = (el, top, show) => { if (!show) return; const r = el.getBoundingClientRect(), x0 = r.left, x1 = r.right, h = r.height; let y = top; for (let k = 0; k < 12; k++) { const hit = box.find(q => q.left < x1 && q.right > x0 && q.top < y + h + 3 && q.bottom > y - 3); if (!hit) break; y = hit.bottom + 5; } el.style.top = Math.round(y) + 'px'; box.push({ left: x0, right: x1, top: y, bottom: y + h }); };
-    put(e.area, 142, this.areaT > 0); put(e.sub, 40, this.subT > 0); put(e.banner, 40, this.banT > 0); // 左邊的地名先，再來字幕，大標題排在字幕下面
+    const put = (el, top, show) => { if (!show) return; const r = el.getBoundingClientRect(), x0 = r.left, x1 = r.right, h = r.height; let y = top; for (let k = 0; k < 12; k++) { const hit = box.find(q => q.left < x1 && q.right > x0 && q.top < y + h + 2 && q.bottom > y - 2); if (!hit) break; y = hit.bottom + 4; } el.style.top = Math.round(y) + 'px'; box.push({ left: x0, right: x1, top: y, bottom: y + h }); };
+    put(e.area, 142, this.areaT > 0 || +getComputedStyle(e.area).opacity > 0.08); /* 淡出中的地名也算，字幕不會疊上去 */ put(e.sub, 40, this.subT > 0); put(e.banner, 40, this.banT > 0); // 左邊的地名先，再來字幕，大標題排在字幕下面
   },
 
   /* ---- 地圖 ---- */
@@ -244,7 +244,7 @@ const UI = {
   /* 在 (X,Y) 旁邊放一個標籤：下、上、右、左、四個角、再遠一點，挑第一個不會壓到別的字的位置；都壓到就不畫（must：還是畫在下面）。回傳位置 */
   mapLabel(c, o, X, Y, gap, text, s) {
     c.save(); c.font = '800 ' + s.size + 'px ' + G.world.FONT; const w = c.measureText(text).width + s.size * 0.8, h = s.size * 1.45, S = o.S; let at = null;
-    for (const k of s.must ? [1, 1.7, 2.6, 3.8, 5.2] : [1, 1.7, 2.6]) { const g = gap * k; for (const q of [[-w / 2, g], [-w / 2, -g - h], [g, -h / 2], [-g - w, -h / 2], [g * 0.7, g * 0.7], [-g * 0.7 - w, g * 0.7], [g * 0.7, -g * 0.7 - h], [-g * 0.7 - w, -g * 0.7 - h]]) { const x = X + q[0], y = Y + q[1]; if (x < 3 || y < 3 || x + w > S - 3 || y + h > S - 3 || this.mapHit(o.occ, x - 1, y - 1, w + 2, h + 2)) continue; at = [x, y, w, h]; break; } if (at) break; }
+    for (const k of s.must || s.wide ? [1, 1.7, 2.6, 3.8, 5.2] : [1, 1.7, 2.6]) { const g = gap * k; for (const q of [[-w / 2, g], [-w / 2, -g - h], [g, -h / 2], [-g - w, -h / 2], [g * 0.7, g * 0.7], [-g * 0.7 - w, g * 0.7], [g * 0.7, -g * 0.7 - h], [-g * 0.7 - w, -g * 0.7 - h]]) { const x = X + q[0], y = Y + q[1]; if (x < 3 || y < 3 || x + w > S - 3 || y + h > S - 3 || this.mapHit(o.occ, x - 1, y - 1, w + 2, h + 2)) continue; at = [x, y, w, h]; break; } if (at) break; }
     if (!at) { if (!s.must) { c.restore(); return null; } at = [U.clamp(X - w / 2, 3, S - w - 3), U.clamp(Y + gap, 3, S - h - 3), w, h]; }
     o.occ.push(at); const [x, y] = at, r = h * 0.28; c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
     c.fillStyle = s.bg; c.fill(); if (s.border) { c.strokeStyle = s.border; c.lineWidth = Math.max(1, s.size * 0.09); c.stroke(); } c.fillStyle = s.color; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, x + w / 2, y + h / 2 + 0.5); c.restore(); return at;

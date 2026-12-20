@@ -895,7 +895,7 @@ function ownShade(I) {
   const t = I.tex.head; if (!t || SHADED.has(I.name)) return; SHADED.add(I.name);
   const s = G.touch && G.touch.on ? 512 : I.img.head.naturalWidth, cv = canvasOf(s, s), x = cv.getContext('2d', { willReadFrequently: true });
   x.drawImage(I.img.head, 0, 0, s, s); const D = x.getImageData(0, 0, s, s); shadePix(D.data, s, s, hairOcc(I, I), headStats(I)); x.putImageData(D, 0, 0);
-  t.image = cv; t.needsUpdate = true;
+  t.dispose(); t.image = cv; t.needsUpdate = true; // 手機版的圖比原圖小：要先把顯示卡裡那張大的丟掉重開，不然小圖只會蓋掉左下角（眼睛全黑、脖子上出現耳朵和頭髮）
 }
 let shadeT = 0;
 function shadeTick() { // 背景一個一個做（每個約幾十毫秒），模型陸續下載完也會補做

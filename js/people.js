@@ -83,15 +83,29 @@ PP.load = function () {
     const L = new THREE.FBXLoader(), TL = new THREE.TextureLoader(), first = PP.first || [], list = first.concat(ALL.filter(n => first.indexOf(n) < 0)); // 可選角色先載
     const next = () => {
       const name = list.shift(); if (!name) return;
-      L.load('assets/people/' + name + '.fbx', fbx => { try { prep(name, fbx, TL); PP.ready = true; } catch (e) { console.warn('avatar', name, e); } setTimeout(next, 30); }, undefined, () => setTimeout(next, 30));
+      L.load('assets/people/' + name + '.fbx', fbx => { try { prep(name, fbx, TL); } catch (e) { console.warn('avatar', name, e); } setTimeout(next, 30); }, undefined, () => setTimeout(next, 30));
     };
     next();
   }).catch(() => {});
 };
+/* 這張臉（阿伯）閉眼時，眼皮裡面那一圈會露出來，貼圖上是一塊咖啡色：改成接著上下眼皮的膚色，下緣留一道睫毛的影子 */
+function sealEyes(img) {
+  const w = img.naturalWidth || img.width, cv = document.createElement('canvas'); cv.width = cv.height = w; const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, w);
+  for (const [u0, u1] of [[0.392, 0.472], [0.534, 0.612]]) {
+    const X0 = Math.round(u0 * w), Y0 = Math.round(0.25 * w), n = Math.round((u1 - u0) * w), m = Math.round(0.065 * w), D = x.getImageData(X0, Y0, n, m), d = D.data, hole = (i, j) => { const k = (j * n + i) * 4; return d[k + 1] < 88 && d[k] - d[k + 1] > 30 && d[k] < 150; }, R = [];
+    for (let i = 0; i < n; i++) { let a = -1, b = -1; for (let j = Math.round(m * 0.2); j < m * 0.85; j++) if (hole(i, j)) { if (a < 0) a = j; b = j; } R.push(b - a > 2 ? [a, b] : null); }
+    const avg = (i, j0, j1) => { let r = 0, g = 0, b = 0, c = 0; for (let q = Math.max(0, i - 2); q <= Math.min(n - 1, i + 2); q++) for (let j = j0; j <= j1; j++) { const k = (j * n + q) * 4; r += d[k]; g += d[k + 1]; b += d[k + 2]; c++; } return [r / c, g / c, b / c]; };
+    const P = R.map((r, i) => r && [avg(i, Math.max(0, r[0] - 9), Math.max(1, r[0] - 6)), avg(i, Math.min(m - 2, r[1] + 6), Math.min(m - 1, r[1] + 9))]);
+    for (let i = 0; i < n; i++) { if (!R[i]) continue; const a = R[i][0] - 3, b = R[i][1] + 2, [p, q] = P[i]; for (let j = Math.max(0, a); j <= Math.min(m - 1, b); j++) { const t = (j - a) / (b - a), s = (t > 0.84 ? 1 - 0.5 * Math.min(1, (t - 0.84) / 0.1) : 1 + 0.05 * Math.sin(t * 3)) * (0.985 + 0.03 * ((i * 7 + j * 13) % 5) / 5), k = (j * n + i) * 4; for (let c = 0; c < 3; c++) d[k + c] = Math.min(255, (p[c] + (q[c] - p[c]) * t * 0.6) * s); } }
+    x.putImageData(D, X0, Y0);
+  }
+  cv.complete = true; cv.naturalWidth = cv.naturalHeight = w; cv.src = img.src; return cv; /* looks.js 會看這幾個欄位 */
+}
 function prep(name, fbx, TL) {
   let mesh = null; fbx.traverse(o => { if (o.isSkinnedMesh) mesh = o; });
   for (const c of fbx.children.slice()) if (c.isLight || c.isCamera) fbx.remove(c); // 檔案裡附的燈不要
-  const tex = k => { const t = TL.load('assets/people/' + name + '_' + k + '.png'); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
+  let left = 1, av = null; const done = () => { if (--left) return; PP.avs[name] = av; PP.pool[name] = []; PP.ready = true; }; // 貼圖下載完才換上真人模型：不然網路慢的時候會看到全黑的人
+  const tex = k => { left++; const t = TL.load('assets/people/' + name + '_' + k + '.png', () => { if (k === 'head' && name === 'Male_Adult_03') { try { t.image = sealEyes(t.image); } catch (e) { /* 畫不了就用原圖 */ } } done(); }, undefined, done); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
   mesh.material = [].concat(mesh.material).map(m => {
     const nm = m.name || '';
     if (/opacity/i.test(nm)) return PP.hairMat(tex('opacity'));
@@ -110,8 +124,7 @@ function prep(name, fbx, TL) {
   for (const s of ['L', 'R']) { const b = fbx.getObjectByName('Bip01_' + s + '_Foot'); if (b) { b.getWorldQuaternion(Q1); ref['foot' + s] = QR.clone().multiply(Q1); } } // 站著時腳掌的方向：蹲下時腳掌照這個放平
   const hp = bones.head.getWorldPosition(new THREE.Vector3()).multiplyScalar(sc), ankH = foot.getWorldPosition(new THREE.Vector3()).y * sc; // ankH：站著時腳踝離地多高
   mixer.stopAllAction(); mixer.uncacheRoot(fbx);
-  PP.avs[name] = { name, fbx, sc, flip, ref, female, headY: hp.y, ankH };
-  PP.pool[name] = [];
+  av = { name, fbx, sc, flip, ref, female, headY: hp.y, ankH }; done();
 }
 function make(av) {
   const root = new THREE.Group(), inner = THREE.SkeletonUtils.clone(av.fbx);
@@ -206,7 +219,7 @@ function turnChar(inst, b, ax, ang) {
 }
 /* 眼皮：上眼皮往下拉、下眼皮往上一點點（眼皮骨頭在頭骨頭座標裡，x 是往上、y 是往前，公分） */
 function lids(inst, want, dt) {
-  if (!inst.lidB) { inst.lidB = []; for (const s of ['L', 'R']) for (const [n, x, y] of [['EyeBlinkTop', -1.3, 0.2], ['EyeBlinkBottom', 0.28, 0.06], ['Eye', 0, -0.28]]) { const b = inst.inner.getObjectByName('Bip01_' + s + n); if (b) inst.lidB.push([b, b.position.clone(), x, y]); } inst.lidK = 0; }
+  if (!inst.lidB) { inst.lidB = []; for (const s of ['L', 'R']) for (const [n, x, y] of [['EyeBlinkTop', -1.3, 0.2], ['EyeBlinkBottom', 0.28, 0.06], ['Eye', 0, -0.55]]) { const b = inst.inner.getObjectByName('Bip01_' + s + n); if (b) inst.lidB.push([b, b.position.clone(), x, y]); } inst.lidK = 0; }
   inst.lidK = want ? Math.min(1, inst.lidK + (dt || 0.016) * 8) : Math.max(0, inst.lidK - (dt || 0.016) * 5); for (const [b, p0, x, y] of inst.lidB) b.position.set(p0.x + x * inst.lidK, p0.y + y * inst.lidK, p0.z);
 }
 /* 兩腳踩實：o.plant 是地板的高度，o.feet＝[[x,z],[x,z]] 指定左、右腳踩哪裡（沒給就在原地往下踩）。

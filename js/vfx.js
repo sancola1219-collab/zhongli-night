@@ -170,7 +170,7 @@ function stepDecals(dt) {
   if (mat) mesh.instanceMatrix.needsUpdate = true; if (alp) DEC.aA.needsUpdate = true;
 }
 function kill(i) { DEC.list[i] = null; DEC.aA.array[i] = 0; M1.makeScale(0, 0, 0); DEC.mesh.setMatrixAt(i, M1); DEC.aA.needsUpdate = true; }
-VF.wipe = f => { if (DEC) for (let i = 0; i < DMAX; i++) if (DEC.list[i] && !DEC.list[i].bone && f(DEC.list[i])) kill(i); }; // 離開屋子：把屋子裡的血跡收掉
+VF.wipe = f => { if (DEC) for (let i = 0; i < DMAX; i++) if (DEC.list[i] && !DEC.list[i].bone && f(DEC.list[i])) kill(i); if (SYS) for (const s of [SYS.a, SYS.b]) for (const p of s.list) if ((p.k === 'blood' || p.k === 'mist') && f(p)) { p.land = null; p.ground = false; p.life = 0; } }; // 離開屋子：把屋子裡的血跡收掉，還在空中的血滴也收掉（不然會掉在下一次進屋的棉被上）
 VF.decalList = kind => DEC ? DEC.list.filter(d => d && (!kind || d.kind === kind)) : [];
 VF.decalCount = kind => DEC ? DEC.list.filter(d => d && (!kind || d.kind === kind)).length : 0;
 

@@ -4,8 +4,10 @@ G.tests.push({ n: 34, name: '進屋搜刮', run({ ok, fresh, clearAround, SG, p,
   const LT = G.loot, D = G.doors, r0 = LT.noPpl, o0 = LT.ppOdds, inf = G.infAmmo, clk = G.clock; LT.noPpl = true; const R = D.rng('st34'), L = W.bldsNear ? W.bldsNear(SG.x, SG.z, 700) : W.blds; LT.leave(); /* 地圖分區載入後 W.blds 只有附近的 */
   const prep = d => { T.tp(d.sx, d.sz, d.yaw + Math.PI); D.flush(d.x, d.z, 40); };
   // 從附近往外找，才不會為了一間少見的房子載入幾百個街區
-  const TY = { home: [2, 3, 0, 1], office: [11, 10, 4], factory: [5, 14], shed: [5, 1, 0], school: [8], clinic: [9], temple: [7], site: [12], shop: [2, 4] }, near0 = L.filter(b => !D.skip(b)).map(b => [Math.hypot(b.cx - SG.x, b.cz - SG.z), b]).sort((a, b) => a[0] - b[0]).map(q => q[1]), cand = {};
-  const pick = (k, f) => { const C = cand[k] = cand[k] || near0.filter(b => TY[k].includes(b.t) && (k !== 'shed' || b.a < 70)).slice(0, { home: 260, shop: 200, office: 30, shed: 200 }[k] || 14); for (let i = 0; i < 400 && C.length; i++) { const b = C[Math.floor(R() * C.length)]; if (f && !f(b)) continue; W.ensure(b.cx, b.cz); const a = D.get(b), d = a && a.find(q => q.kind === k); if (d) return d; } return null; };
+  const TY = { home: [2, 3, 0, 1], office: [11, 10, 4], factory: [5, 14], shed: [5], school: [8], clinic: [9], temple: [7], site: [12], shop: [2, 4] }, near0 = L.filter(b => !D.skip(b)).map(b => [Math.hypot(b.cx - SG.x, b.cz - SG.z), b]).sort((a, b) => a[0] - b[0]).map(q => q[1]), cand = {};
+  // 車站附近沒有的種類（工廠、倉庫）就一圈一圈往外找
+  const nearK = k => { const want = b => TY[k].includes(b.t) && (k !== 'shed' || b.a < 60); let l = near0.filter(want); for (const r of [1500, 3000, 5000]) { if (l.length >= 4 || !W.bldsNear) break; l = W.bldsNear(SG.x, SG.z, r).filter(b => want(b) && !D.skip(b)).sort((a, b) => Math.hypot(a.cx - SG.x, a.cz - SG.z) - Math.hypot(b.cx - SG.x, b.cz - SG.z)); } return l; };
+  const pick = (k, f) => { const C = cand[k] = cand[k] || nearK(k).slice(0, { home: 260, shop: 200, office: 30, shed: 200 }[k] || 14); for (let i = 0; i < 400 && C.length; i++) { const b = C[Math.floor(R() * C.length)]; if (f && !f(b)) continue; W.ensure(b.cx, b.cz); const a = D.get(b), d = a && a.find(q => q.kind === k); if (d) return d; } return null; };
   const face = (I, u, v) => { const w = LT.toW(I, u, v); p.yaw = G.cam.yaw = Math.atan2(w[0] - p.x, w[1] - p.z); };
   const stand = (I, u, v, f) => { const w = LT.toW(I, u, v); p.x = w[0]; p.z = w[1]; p.y = I.base + f * LT.ST; p.vx = p.vz = 0; };
   fresh(); E.clearWanted(); G.clock = 14;
