@@ -1183,7 +1183,7 @@ MD.initWheels = function (scene) {
   MD.wheelMesh = mk(false, NW); MD.wheelHi = mk(true, NH);
   // 車頭燈打在地上的光束（夜間）
   const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');
-  let g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.35, 'rgba(255,255,255,0.4)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  let g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.05, 'rgba(255,255,255,0.28)'); g.addColorStop(0.13, 'rgba(255,255,255,0.9)'); g.addColorStop(0.38, 'rgba(255,255,255,0.38)'); /* 靠車頭那一邊慢慢亮起來，不會有一條直直的切邊 */ g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 64, 128);
   x.globalCompositeOperation = 'destination-in'; g = x.createLinearGradient(0, 0, 64, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = g; x.fillRect(0, 0, 64, 128);

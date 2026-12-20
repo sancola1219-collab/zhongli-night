@@ -231,7 +231,7 @@ const kindOf = (ids, x, z) => { const C = {}; for (const a of L) C[a.id] = (C[a.
 HD.spawn = function (hz) { // 一次一小群，同一個角落出來
   const p = P(), Z = HD.range(), ids = ((UD.night && UD.night.kinds) || UM.KINDS).filter(k => HD.kinds[k] && HD.kinds[k].ok); if (!ids.length) return 0; const fast = p.veh && abs(p.veh.speed) > 6, s = UD.spot(fast ? 55 : Z[0], hz && !fast ? Z[1] * 0.8 : Z[1], 0.5); if (!s) return 0;
   const N = U.randi(3, 8), an = R(0, 6.283), gl = hz || Math.random() < 0.55 ? { x: p.x + R(-12, 12), z: p.z + R(-12, 12) } : null; let k = 0;
-  for (let i = 0; i < N * 2 && k < N; i++) { const a = R(0, 6.283), d = i ? R(0.7, 5) : 0, q = { x: s.x + cos(a) * d, z: s.z + sin(a) * d }; W.collide(q, 0.35); if (hyp(q.x - s.x, q.z - s.z) > 7 || W.hitsSolid(q.x, q.z, 0.3) || UD.roomAt(q.x, q.z) || W.groundY(q.x, q.z) > 0.6 || UD.nearReal(q.x, q.z, X.SAFE.spawn)) continue; const e = hyp(q.x - p.x, q.z - p.z); if (e < Z[0] * 0.7 || (e < 56 && !X.hid(q.x, q.z, 0))) continue;
+  for (let i = 0; i < N * 2 && k < N; i++) { const a = R(0, 6.283), d = i ? R(0.7, 5) : 0, q = { x: s.x + cos(a) * d, z: s.z + sin(a) * d }; W.collide(q, 0.35); if (hyp(q.x - s.x, q.z - s.z) > 7 || W.hitsSolid(q.x, q.z, 0.3) || UD.roomAt(q.x, q.z) || W.groundY(q.x, q.z) > 0.6 || UD.nearReal(q.x, q.z, X.SAFE.spawn)) continue; const e = hyp(q.x - p.x, q.z - p.z); if (e < Math.max(13.5, Z[0] * 0.7) || (e < 56 && !X.hid(q.x, q.z, 0))) continue;
     const c = Math.random(), b = HD.add(kindOf(ids, q.x, q.z), q.x, q.z, an + R(-0.9, 0.9), c < 0.07 ? { crawl: true } : c < 0.13 ? { lie: 1 } : null); if (!b) break; k++; if (gl && b.st === ANIM.walk) b.goal = { x: gl.x + R(-5, 5), z: gl.z + R(-5, 5), t: G.t + R(20, 45) }; }
   return k;
 };

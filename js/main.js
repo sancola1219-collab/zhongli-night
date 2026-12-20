@@ -634,6 +634,7 @@ function updateDriving(dt, busy) {
   if (v.spec.turret && G.tank) prompt = G.tank.drive(v, dt, busy, prompt); // 戰車：砲塔跟著鏡頭轉、左鍵開砲（tank.js）
   if (v.spec.heli && G.heli) prompt = G.heli.drive(v, dt, busy, prompt); // 直升機：飛彈、導彈鎖定（heli.js）
   if (v.spec.boat && G.boat) prompt = G.boat.drive(v, dt, busy, prompt); // 快艇：船頭機槍、導彈、駕駛座視角（boat.js）
+  if (cv && G.cockpit.active() && prompt === '[F] 下車' + cv && !G.cockpit.tip(v)) prompt = '';
   UI.prompt(G.busy ? '' : prompt);
   Sfx.engine(true, Math.abs(v.speed) / v.spec.max, v.type === 'scooter');
   if (v.fuel <= 0 && !v.noFuelMsg) { v.noFuelMsg = true; UI.sub('沒油了！去加油站，或換一台車。', 3); }
