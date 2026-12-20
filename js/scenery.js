@@ -135,7 +135,7 @@
     /* 郊外：離房子遠、地圖上又只寫「住宅區」或什麼都沒寫的地方，原本會是一大片空白的水泥地。改成長草的空地，零星幾棵樹、灌木。鋪在馬路下面（比路面低），所以可以一路鋪到路邊 */
     const WILD = { 1: 1, 2: 1 }, wild = new Uint8Array(NG * NG); let nWild = 0;
     for (let a = 0; a < NG; a += 4) for (let b = 0; b < NG; b += 4) { // 一次看 32 公尺的一格：房子稀疏的地方才往下看 16 個小格
-      const ci = Math.floor((X0 + a * STEP) / 32), cj = Math.floor((Z0 + b * STEP) / 32); if (W.density(ci, cj) >= 1) continue; let d = 0; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) d += W.density(ci + u, cj + v); if (d >= 6) continue;
+      const ci = Math.floor((X0 + a * STEP) / 32), cj = Math.floor((Z0 + b * STEP) / 32); if (W.density(ci, cj) >= 1 || Math.hypot(ci * 32 + 16, cj * 32 + 16) < 350) continue; /* 中壢車站一帶是市中心，空地維持水泥地 */ let d = 0; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) d += W.density(ci + u, cj + v); if (d >= 6) continue;
       const urb = W.urbCell(ci, cj); for (let i = a; i < a + 4; i++) for (let j = b; j < b + 4; j++) { const x = X0 + (i + 0.5) * STEP, z = Z0 + (j + 0.5) * STEP, land = W.landAt(x, z); if ((land ? !WILD[land.t] : !urb) || W.nearBld(x, z, 11) || plaza(x, z, 6) || (W.inMarket && W.inMarket(x, z))) continue; wild[i * NG + j] = 1; nWild++; }
       if (b === 12) yield 'deco-wild';
     }
