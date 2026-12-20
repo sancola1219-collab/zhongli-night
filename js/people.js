@@ -105,6 +105,7 @@ function prep(name, fbx, TL) {
   const flip = toe.getWorldPosition(new THREE.Vector3()).z < foot.getWorldPosition(new THREE.Vector3()).z; // 臉朝 -z 的話要轉半圈
   const ref = {}; QR.setFromAxisAngle(V1.set(0, 1, 0), flip ? Math.PI : 0);
   for (const k in bones) { bones[k].getWorldQuaternion(Q1); ref[k] = QR.clone().multiply(Q1); }
+  for (const s of ['L', 'R']) { const b = fbx.getObjectByName('Bip01_' + s + '_Foot'); if (b) { b.getWorldQuaternion(Q1); ref['foot' + s] = QR.clone().multiply(Q1); } } // 站著時腳掌的方向：蹲下時腳掌照這個放平
   const hp = bones.head.getWorldPosition(new THREE.Vector3()).multiplyScalar(sc);
   mixer.stopAllAction(); mixer.uncacheRoot(fbx);
   PP.avs[name] = { name, fbx, sc, flip, ref, female, headY: hp.y };
@@ -250,6 +251,7 @@ function sync(h, inst, dt) {
   if (wL > 0.01) {
     for (const s of ['L', 'R']) { const i = s === 'L' ? 12 : 13; Q3.setFromEuler(EU.set(p[i], 0, p[i + 4], 'XYZ')); const qt = Q3.clone(); aim(inst, 'leg' + s, Q1.copy(qt).multiply(R['leg' + s]), wL); aim(inst, 'shin' + s, Q1.copy(qt).multiply(Q2.setFromEuler(EU.set(p[i + 2], 0, 0))).multiply(R['shin' + s]), wL); }
   }
+  if (wL > 0.2 && (o.flat || o.rum === 2) && R.footL) { if (!inst.ftJ) inst.ftJ = ['L', 'R'].map(s => inst.inner.getObjectByName('Bip01_' + s + '_Foot')); for (const i of [0, 1]) { const b = inst.ftJ[i]; if (!b) continue; b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(QY); inst.root.getWorldQuaternion(QZ); b.quaternion.slerp(QY.invert().multiply(QZ).multiply(i ? R.footR : R.footL), Math.min(1, wL)); } } // 蹲著翻東西、彎腰抓球棒：腳掌平放在地上，不要腳尖朝下
   if (wU < 0.5 && amp > 0 && Math.abs(o.acc || 0) > 0.03 && inst.bones.spine) { // 起跑：上身往前彎；急停：上身往後頓（疊在走路、跑步的動作上）
     const b = inst.bones.spine; b.parent.updateWorldMatrix(true, false); b.getWorldQuaternion(Q1); inst.root.getWorldQuaternion(Q2);
     Q3.copy(Q2).invert().multiply(Q1); QA.setFromAxisAngle(V1.set(1, 0, 0), o.acc > 0 ? 0.2 * o.acc : 0.12 * o.acc).multiply(Q3); aim(inst, 'spine', QA, 1 - wU);

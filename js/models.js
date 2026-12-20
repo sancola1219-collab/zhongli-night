@@ -1127,6 +1127,7 @@ function scooter(b, paint, o) {
   b.tube([0.12, 0.3, -0.63], [0.14, 0.6, -0.6], 0.02, 0.02, 6, { color: 0xc0392b });
   if (o.box !== undefined && o.box !== null) { P(b, PLASTIC); b.box(0, 1.12, -0.72, 0.4, 0.4, 0.4, { color: o.box, bottom: true }); b.box(0, 1.33, -0.72, 0.41, 0.02, 0.41, { color: shade(o.box, 0.75) }); b.box(0, 0.9, -0.72, 0.3, 0.04, 0.3, { color: 0x1a1a1a }); b.box(0, 1.14, -0.518, 0.2, 0.12, 0.004, { color: 0xffffff }); }
 }
+MD._scooter = scooter; // 給室內（lootfur.js）用同一台的形狀
 const VINFO = {};
 for (const k in CARS) { const C = CARS[k], w = [[C.tx, C.R, C.fa, C.R, C.WW, true], [-C.tx, C.R, C.fa, C.R, C.WW, true], [C.tx, C.R, C.ra, C.R, C.WW, false], [-C.tx, C.R, C.ra, C.R, C.WW, false]]; VINFO[k] = { wheels: w, roof: C.yr, glass: true }; }
 VINFO.scooter = { wheels: [[0, 0.24, 0.62, 0.24, 0.12, true], [0, 0.24, -0.63, 0.24, 0.14, false]], roof: 1.1, glass: false };
