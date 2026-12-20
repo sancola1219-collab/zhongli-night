@@ -2,7 +2,7 @@
 /* 自我測試第 38 段：樓梯怪、地獄三頭犬、惡靈戰馬、超大觸手殭屍（beasts.js、beastmdl.js；模型在 assets/undead/） */
 G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
   const { ok, fresh, clearAround, ST, p, E, W, T } = c, UD = G.undead, BS = G.beasts, BM = G.beastMdl, US = G.undeadSnd, hyp = Math.hypot; if (!UD || !BS || !BM) { ok('新怪物模組有載入', false); return; }
-  const want0 = UD.want, ck = G.clock, inc0 = G.inc ? G.inc.off : false, made = [];
+  const want0 = UD.want, hd0 = G.horde && G.horde.on, ck = G.clock, inc0 = G.inc ? G.inc.off : false, made = [];
   /* 自我測試不能等非同步載入：網格同步讀進來，貼圖先用一個灰點 */
   const load = id => { const L = BM.defs[id]; if (L && L.def) return L.def; const x = new XMLHttpRequest(); x.open('GET', BM.base + id + '.bin?v=' + BM.ver, false); x.overrideMimeType('text/plain; charset=x-user-defined'); x.send(); const s = x.responseText, b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i) & 255; const px = v => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1); t.needsUpdate = true; return t; }; const d = BM.build(b.buffer, px([120, 110, 100, 255]), px([128, 128, 255, 255]), px([0, 0, 0, 255])); BM.defs[id] = { id, def: d, fail: false, p: Promise.resolve(d) }; return d; };
   const until = (sec, f) => { for (let i = 0; i < sec * 60; i++) { G.tick(1 / 60); Input.endFrame(); if (f(i / 60)) return (i + 1) / 60; } return -1; };
@@ -10,7 +10,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
   const heal = () => { p.hp = 100; p.dead = false; p.downT = 0; }, mk = (id, x, z, yaw, o) => { const n = BS.make(id, x, z, yaw, o); if (n) made.push(n); return n; };
   const spotOpen = (r) => { let best = null; for (let k = 0; k < 60; k++) { const a = k * 2.4, d = 40 + k * 7, q = W.curbNear(ST.x + Math.sin(a) * d, ST.z + Math.cos(a) * d, 60, 3); if (!q.road || UD.nearReal(q.x, q.z, 90) || (W.hwAt && W.hwAt(q.x, q.z, undefined, 4))) continue; let free = 0; for (let j = 0; j < 12; j++) if (!W.hitsSolid(q.x + Math.sin(q.yaw) * (j - 3) * 2, q.z + Math.cos(q.yaw) * (j - 3) * 2, r || 1.2)) free++; if (!best || free > best.free) best = { x: q.x, z: q.z, yaw: q.yaw, free }; if (free === 12) break; } return best; };
   const setup = (S) => { fresh(); UD.clear(); G.god = false; T.tp(S.x, S.z, S.yaw); G.clock = 22.5; clearAround(p.x, p.z, 70); heal(); p.armor = 0; G.sim(0.1); };
-  if (G.inc) { G.inc.clear(); G.inc.off = true; } UD.want = true; UD.on = true; UD.manual = true; UD.force = false; UD.errN = 0; UD.err = null; const S = spotOpen(1.6);
+  if (G.inc) { G.inc.clear(); G.inc.off = true; } UD.want = true; UD.on = true; UD.manual = true; UD.force = false; if (G.horde) G.horde.on = false; /* 這一段測單隻的；一大群在第 41 段 */ UD.errN = 0; UD.err = null; const S = spotOpen(1.6);
   try {
     /* 模型 */
     const ids = ['stair', 'hound', 'steed', 'titan'], D = ids.map(load), bad = D.filter(d => { const A = d.A, n = A.pos.length / 4; if (A.idx.length < 9000 || A.sw.length !== n * 4) return true; for (let i = 0; i < n; i += 37) { let s = 0; for (let k = 0; k < 4; k++) { s += A.sw[i * 4 + k]; if (A.si[i * 4 + k] >= d.nb) return true; } if (Math.abs(s - 255) > 3) return true; } for (let i = 0; i < A.idx.length; i += 11) if (A.idx[i] >= n) return true; return false; });
@@ -21,7 +21,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
     if (US) { const ks = ['hgrowl', 'hhowl', 'hbite', 'fire', 'neigh', 'hoof', 'troar', 'slurp', 'crack', 'sshriek'], bads = ks.filter(k => { const q = Sfx.ctx ? US.buf[k] || US.make(k) : US.make(k); if (!q) return true; const a = q.getChannelData ? q.getChannelData(0) : q; let s = 0; for (let i = 0; i < a.length; i += 3) { if (!isFinite(a[i])) return true; s += a[i] * a[i]; } return Math.sqrt(s / (a.length / 3)) < 0.02; }); ok('新聲音（三重低吼、嚎叫、噴火、馬嘶、馬蹄、巨吼、觸手、水泥碎裂、尖叫）都算得出來', !bads.length, bads.join() || ks.length + ' 種'); }
 
     /* 樓梯怪：位置 */
-    { for (let i = 0; i < 400 && !BS.sitesDone; i++) BS.genSites(4000); const L = BS.sites || [], near = L.map(q => ({ q, d: hyp(q.x - ST.x, q.z - ST.z) })).sort((a, b) => a.d - b.d).slice(0, 40); for (const o of near) if (o.q.ok === undefined) BS.validate(o.q); const V = near.filter(o => o.q.ok).map(o => o.q);
+    { for (let i = 0; i < 400 && !BS.sitesDone; i++) BS.genSites(4000); const L = (BS.sites || []).filter(q => !q.night) /* 白天就有的；晚上才有的另外算 */, near = L.map(q => ({ q, d: hyp(q.x - ST.x, q.z - ST.z) })).sort((a, b) => a.d - b.d).slice(0, 40); for (const o of near) if (o.q.ok === undefined) BS.validate(o.q); const V = near.filter(o => o.q.ok).map(o => o.q);
       let badS = V.filter(q => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw); for (const lz of [-1.2, 0, 1]) { const x = q.x + s * lz, z = q.z + c * lz; if (W.onRoad(x, z) || W.roomAt(x, z) || W.waterBlock(x, z, 0.3)) return true; } return UD.nearReal(q.x, q.z, 45); }).length, gap = 1e9; for (let i = 0; i < V.length; i++) for (let j = i + 1; j < V.length; j++) gap = Math.min(gap, hyp(V[i].x - V[j].x, V[i].z - V[j].z));
       ok('城裡很多處有樓梯怪：靠著房子的牆、在人行道上（不在車道、水裡、室內，離真人 NPC 遠），彼此隔開', L.length >= 300 && V.length >= 15 && !badS && gap >= 100, '全地圖 ' + L.length + ' 處候選、車站附近 40 處有 ' + V.length + ' 處放得下、不合格 ' + badS + '、最近兩處隔 ' + gap.toFixed(0) + ' 公尺');
       c.site = V.find(q => hyp(q.x - ST.x, q.z - ST.z) > 30 && !G.vehicles.some(v => hyp(v.x - q.x, v.z - q.z) < 6)) || V[0]; }
@@ -29,7 +29,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
     if (site) {
       const fx = Math.sin(site.yaw), fz = Math.cos(site.yaw), at = d => ({ x: site.x + fx * d, z: site.z + fz * d }), tpAt = d => { const q = at(d); T.tp(q.x, q.z, site.yaw + Math.PI); };
       fresh(); UD.clear(); G.god = false; tpAt(14); G.clock = 13; clearAround(site.x, site.z, 40); heal(); G.sim(0.1); UD.manual = true;
-      st = mk('stair', site.x, site.z, site.yaw, { site }); site.n = st; const u = st.und, r = u.rig; until(1, () => false);
+      if (site.n && !site.n.removed) UD.remove(site.n); /* 遊戲自己剛好先放了一隻：拿掉，不然兩隻疊在一起 */ st = mk('stair', site.x, site.z, site.yaw, { site }); site.n = st; const u = st.und, r = u.rig; until(1, () => false);
       let pe = 0, re = 0; { const J = u.def.J, b = u.def.bones; for (let i = 0; i < u.def.nb; i++) { if (/^(fem|tib)/.test(b[i])) continue; const w = r.pt(b[i], {}), c0 = Math.cos(site.yaw), s0 = Math.sin(site.yaw), lx = J[i * 3], ly = J[i * 3 + 1], lz = J[i * 3 + 2]; pe = Math.max(pe, hyp(w.x - (site.x + c0 * lx + s0 * lz), w.y - (r.y + ly), w.z - (site.z - s0 * lx + c0 * lz))); } }
       const m = u.inst.mat.userData.u, marks = []; { const mk0 = { mini: true, mark: (x, z, col, rad, txt) => marks.push(txt) }; for (const f of G.mapMarks || []) try { f(null, () => [0, 0], mk0); } catch (e) { /* 別的標記要畫布，不管 */ } }
       ok('平常就是一座水泥樓梯：姿勢跟樓梯一模一樣、不發光、沒有怪物的補光，小地圖上沒有標記，白天也在', u.hide && pe < 0.01 && m.uFillK.value === 0 && m.uEmK.value === 0 && !marks.includes('怪') && (u.cols || []).length >= 3, '骨頭最大偏差 ' + pe.toFixed(4) + ' 公尺、碰撞盒 ' + (u.cols || []).length);
@@ -99,7 +99,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
 
     /* 晚上：每晚抽、出現前警告、小地圖紅色標記；天亮化成灰，樓梯怪不受影響 */
     { setup(S); UD.manual = false; UD.night = null; BS.night = null; G.clock = 22; const q = BS.newNight(); q.ev = [{ id: 'hound', h: 22.05 }, { id: 'titan', h: 22.1 }]; const b0 = UI.lastBanner; let marks = [];
-      until(20, () => list().length >= 2); const L = list(); { const mk0 = { mini: true, mark: (x, z, col, rad, txt) => marks.push(txt) }; for (const f of G.mapMarks || []) try { f(null, () => [0, 0], mk0); } catch (e) { /* 別的標記要畫布 */ } }
+      const big = () => list().filter(n => !n.und.mimic); /* 晚上樓梯怪變多了：這裡只數街上的大型怪物 */ until(20, () => big().length >= 2); const L = big(); { const mk0 = { mini: true, mark: (x, z, col, rad, txt) => marks.push(txt) }; for (const f of G.mapMarks || []) try { f(null, () => [0, 0], mk0); } catch (e) { /* 別的標記要畫布 */ } }
       ok('晚上會出現（出現前有警告，小地圖上有紅色「怪」）', L.length >= 2 && UI.lastBanner !== b0 && marks.filter(t => t === '怪').length >= 2 && L.every(n => hyp(n.x - p.x, n.z - p.z) > 50), L.map(n => n.und.id + ' ' + hyp(n.x - p.x, n.z - p.z).toFixed(0) + ' 公尺').join('、'));
       const s2 = { x: p.x + Math.sin(p.yaw + 1.6) * 16, z: p.z + Math.cos(p.yaw + 1.6) * 16, yaw: p.yaw, n: null, dead: -1e9, ok: true }, sm = mk('stair', s2.x, s2.z, s2.yaw, { site: s2 }); s2.n = sm; /* 放在玩家旁邊：離太遠的樓梯本來就會收起來，這裡只看天亮 */ G.clock = 4.99; until(1.2, () => G.clock >= 5); until(25, () => !list().some(n => !n.und.mimic));
       ok('天亮時三種大型怪物化成灰，樓梯怪還在（白天也會出現）', !list().some(n => !n.und.mimic) && (!sm || !sm.removed), '剩 ' + list().map(n => n.und.id).join('、')); UD.manual = true; }
@@ -111,7 +111,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
     { setup(S); G.god = true; const ms = []; mk('hound', p.x + 25, p.z, 0); mk('steed', p.x - 25, p.z, 0); mk('titan', p.x, p.z + 30, 0); if (site) mk('stair', site.x, site.z, site.yaw, { site }); until(2, () => false); const u0 = E.update; E.update = function () { UD.msA = 0; const r = u0.apply(this, arguments); ms.push(UD.msA); return r; }; until(3, () => false); E.update = u0; ms.sort((a, b) => a - b);
       ok('效能：四種新怪物同時在場，每格計算不到 2 毫秒', ms[ms.length >> 1] < 2, '中位數 ' + ms[ms.length >> 1].toFixed(2) + ' 毫秒、樓梯位置和晚上的安排 ' + (BS.ms || 0).toFixed(3) + ' 毫秒'); }
     ok('過程中沒有錯誤', !UD.errN, UD.err ? String(UD.err).split('\n').slice(0, 2).join(' ') : '');
-  } finally {
+  } finally { if (G.horde) G.horde.on = hd0;
     for (const n of made) if (!n.removed) UD.remove(n); UD.clear(); Input.keys.KeyW = false; UD.want = want0; UD.manual = false; UD.force = false; G.clock = ck; G.god = false; if (G.inc) G.inc.off = inc0; BS.night = null;
   }
   function list() { return UD.list.filter(n => n.und.beast && n.hp > 0); }

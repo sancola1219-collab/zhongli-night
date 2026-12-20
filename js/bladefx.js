@@ -176,26 +176,30 @@ const _bq = new THREE.Quaternion(), _sv2 = new THREE.Vector3();
 /* ---------- 傷害 ---------- */
 function npcR(n) { return n.und && n.und.big ? Math.max(1.3, n.und.rad || 0) : 0.45; } /* 觸手巨怪比其他大型怪物粗 */
 function npcH(n) { const u = n.und; return u && u.big ? Math.max(1.7, u.beast && u.def && u.def.H && u.rig ? u.def.H * (u.rig.s || 1) / 2 : 0) : 0.95; } /* 身高的一半 */
+const spare = o => !!(G.prey && G.prey.spare && G.prey.spare(o)); // 正在打怪物：無關的路人、員警、車子不會被掃到（prey.js）
 function hurtN(n, dmg, dx, dz, o) { // 打一個人／殭屍／怪物（照遊戲本來的受傷流程：E.hurtNPC，殭屍會轉到 undead.js）
-  o = o || {}; if (n.hp <= 0 || n.removed) return false;
+  o = o || {}; if (n.hp <= 0 || n.removed || spare(n)) return false;
   const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
   if (n.type !== 'giver' && o.toss !== 0 && !(n.und && n.und.big)) { const t = o.toss || 1; n.vx = dx * 4.5 * t; n.vz = dz * 4.5 * t; n.vy = (o.lift || 2.4) * t; n.air = true; n.y += 0.05; }
   const hp0 = n.hp; E.hurtNPC(n, dmg, 'player', 'blade', dx, dz);
   if (n.hp < hp0) { BX.stats.hitN++; BX.lastHit = { n, dmg: hp0 - Math.max(0, n.hp), raw: dmg, t: G.t, und: !!n.und, big: !!(n.und && n.und.big), el: o.el }; return true; } return false;
 }
 function hurtV(v, dmg, sx, sz, o) {
-  o = o || {}; if (v.dead || v.removed) return false; const arm = v.spec.armor || 1, own = v.tow || v, hp0 = v.hp;
+  o = o || {}; if (v.dead || v.removed || spare(v)) return false; const arm = v.spec.armor || 1, own = v.tow || v, hp0 = v.hp;
   E.damageVeh(v, dmg * 1.15 / arm, true); BX.stats.hitV++; BX.lastVeh = { v, dmg: dmg * 1.15 / arm, t: G.t, hp0 };
   if (v.hp <= 0 && !v.dead && !v.tow && arm === 1) { E.explode(v); if (A() && A().toss) A().toss(v, sx, sz, o.k || 0.8); }
   else if (!own.ai && own.driver !== 'player' && !v.spec.big && arm === 1 && !v.dead) { v.vdir = Math.atan2(v.x - sx, v.z - sz); v.speed = 5 * (o.k || 0.7); v.slideT = 0.5; }
   const V = VF(); if (V && V.puff) for (let i = 0; i < 6; i++) V.puff('spark', { x: v.x + rnd(-0.8, 0.8), y: v.y + 1 + rnd(-0.3, 0.5), z: v.z + rnd(-0.8, 0.8), vx: rnd(-5, 5), vy: rnd(1, 6), vz: rnd(-5, 5), life: rnd(0.15, 0.35), s0: 0.1, s1: 0.03, a0: 1, a1: 0, c0: 0xfff0c0, c1: 0xff9030, stretch: 1, drag: 1.5 });
   return true;
 }
+/* 遠處那一大群殭屍（horde.js）不在 G.npcs 裡：先叫掃到的那幾隻出來 */
+const herd = (f, dx, dz, pow) => { if (G.horde && G.horde.list.length) G.horde.cut(f, dx, dz, pow); };
 /* 範圍傷害：照導彈的算法（距離衰減 0.22＋0.78k、牆後面擋住、人飛起來、車爆炸翻起來），不傷到自己 */
 function area(x, y, z, R, o) {
   o = o || {}; const D = o.D || BX.D; let hn = 0, hv = 0; BX.stats.area++;
+  herd(a => Math.hypot(a.x - x, a.z - z) < R && Math.abs(a.y + 1 - y) < R && !W.segHit(x, z, a.x, a.z), 0, 0, 8);
   for (const n of G.npcs.slice()) {
-    if (n.hp <= 0 || n.removed || (o.hits && o.hits.has(n))) continue;
+    if (n.hp <= 0 || n.removed || (o.hits && o.hits.has(n)) || spare(n)) continue;
     const dx = n.x - x, dz = n.z - z, dy = (n.y + 1) - y, d = Math.max(0, Math.hypot(dx, dy * 0.8, dz) - (n.und && n.und.big ? 1 : 0)); if (d > R) continue;
     if (d > R * 0.35 && W.segHit(x, z, n.x, n.z)) continue;
     const k = 1 - d / R, dd = Math.hypot(dx, dz) + 0.15;
@@ -203,7 +207,7 @@ function area(x, y, z, R, o) {
     const hp0 = n.hp; E.hurtNPC(n, D * (0.22 + 0.78 * k), 'player', 'blade', dx / dd, dz / dd); if (o.hits) o.hits.add(n); if (n.hp < hp0) { hn++; BX.stats.hitN++; BX.lastHit = { n, dmg: hp0 - Math.max(0, n.hp), raw: D * (0.22 + 0.78 * k), t: G.t, und: !!n.und, big: !!(n.und && n.und.big), el: o.el }; }
   }
   for (const v of G.vehicles.slice()) {
-    if (v.dead || v.removed || (o.hits && o.hits.has(v))) continue;
+    if (v.dead || v.removed || (o.hits && o.hits.has(v)) || spare(v)) continue;
     const d0 = Math.max(0, U.dist(v.x, v.z, x, z) - v.spec.r * 0.9), dyv = Math.max(0, y - (v.y + 2.2)), d = Math.hypot(d0, dyv); if (d > R + 1) continue;
     const k = 1 - d / (R + 1), arm = v.spec.armor || 1; if (o.hits) o.hits.add(v);
     E.damageVeh(v, D * 1.15 * (0.28 + 0.72 * k) / arm, true); hv++; BX.stats.hitV++; BX.lastVeh = { v, dmg: D * 1.15 * (0.28 + 0.72 * k) / arm, t: G.t };
@@ -240,6 +244,7 @@ function stepQi(dt) {
     { const wd = W.rayHit(q.pos.x, q.pos.y, q.pos.z, q.f.x, 0, q.f.z, step + 0.25, true); if (wd < step + 0.25) { wallAt = wd; end = true; } } // 撞牆
     const mv = wallAt >= 0 ? Math.max(0, wallAt - 0.1) : step, x0 = q.pos.x, z0 = q.pos.z; q.pos.addScaledVector(q.f, mv); q.dist += mv;
     const side = _l.set(q.f.z, 0, -q.f.x), latK = Math.abs(q.l.dot(side)), upK = Math.abs(q.l.y);
+    herd(a => { const dx = a.x - q.pos.x, dz = a.z - q.pos.z, al = dx * q.f.x + dz * q.f.z; return al < 0.6 && al > -(mv + 0.7) && Math.abs(dx * side.x + dz * side.z) < Lc * latK + q.w * 0.5 + 0.55 && Math.abs(a.y + 1 - q.pos.y) < Lc * upK + q.h * 0.5 + 1.3; }, q.f.x, q.f.z);
     for (const n of G.npcs) { // 掃過這一段的人
       if (n.hp <= 0 || n.removed || q.hits.has(n)) continue; const dx = n.x - q.pos.x, dz = n.z - q.pos.z; if (dx * dx + dz * dz > (Lc + 3) * (Lc + 3) + step * step * 4) continue;
       const along = dx * q.f.x + dz * q.f.z, lat = dx * side.x + dz * side.z, rN = npcR(n), cd = q.R * (1 - Math.cos(q.span * DEG / 2)) * sc * Math.min(1, (lat * lat) / (Lc * Lc + 1e-6));
@@ -447,6 +452,7 @@ function waterRing(m) { // 迴潮輪：轉一圈，水環往外擴散，環經�
   { const uni = { uA: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } }, mat = shaderMat(RINGW_FS, VS, uni, false), mesh = new THREE.Mesh(ringWallGeo(), mat); mat.side = THREE.DoubleSide; mesh.frustumCulled = false; mesh.renderOrder = 9; mesh.position.set(cx, cy - 0.05, cz);
     addFx({ mesh, dur: 0.78, up: (dt, k) => { const r = lerp(0.8, R, easeOut(sat(k / 0.8))), h = 1.35 * easeOut(sat(k / 0.18)) * (1 - 0.75 * smooth(0.35, 1, k)); mesh.scale.set(r, Math.max(0.03, h), r); uni.uA.value = 0.9 * sat(k / 0.05) * (1 - smooth(0.7, 1, k)); uni.uT.value += dt; uni.uL.value = 0.45 + 0.55 * (G.vfx ? G.vfx.lit : 1); } }); }
   ring(cx, cy + 0.9, cz, { c: 0x2a80e8, k: 0xd8f4ff, r0: 0.8, r1: R, dur: 0.62, wr: 0.07, a: 0.55, m: 0.5, up: (r, k) => {
+    herd(a => { const d = Math.hypot(a.x - cx, a.z - cz); return d < r && d < R && !W.segHit(cx, cz, a.x, a.z); }, 0, 0, 5);
     for (const n of G.npcs) { if (n.hp <= 0 || hits.has(n) || n.removed) continue; const d = Math.hypot(n.x - cx, n.z - cz); if (d > r || d > R) continue; hits.add(n); if (W.segHit(cx, cz, n.x, n.z)) continue; hurtN(n, BX.D * (0.22 + 0.78 * (1 - d / R)), n.x - cx, n.z - cz, { el: '水', toss: 0.9, lift: 3 }); puffs('水', n.x, n.y + 1, n.z, 2, { n: 3 }); }
     for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const d = Math.max(0, Math.hypot(v.x - cx, v.z - cz) - v.spec.r * 0.8); if (d > r || d > R) continue; hits.add(v); hurtV(v, BX.D * (0.22 + 0.78 * (1 - d / R)), cx, cz, { k: 0.7 }); }
     for (let i = 0; i < 8; i++) { const a = rnd(0, TW); puffs('水', cx + Math.cos(a) * r * 1.08, cy + 0.6 + rnd(0, 0.6), cz + Math.sin(a) * r * 1.08, 1.2, { n: 1, r: 0.25 }); } } }); /* 水牆頂端被甩出去的水花 */
@@ -461,6 +467,7 @@ function tidalWave(m) { // 萬頃潮：一道浪牆往前推 40 公尺，經過�
     pos.addScaledVector(f, spd * dt); const gy = gyAt(pos.x, pos.z, p.y + 2); mesh.position.set(pos.x, Math.min(gy, p.y + 1) - 0.1, pos.z); const rise = easeOut(sat(k / 0.14)) * (1 - smooth(0.82, 1, k)); mesh.scale.set(1, Math.max(0.02, rise), 1);
     uni.uA.value = 0.92 * sat(k / 0.06) * (1 - smooth(0.85, 1, k)); uni.uT.value += dt; uni.uL.value = 0.45 + 0.55 * (G.vfx ? G.vfx.lit : 1);
     const side = new V3(f.z, 0, -f.x);
+    herd(a => { const dx = a.x - pos.x, dz = a.z - pos.z, al = dx * f.x + dz * f.z; return al < 1 && al > -1.6 && Math.abs(dx * side.x + dz * side.z) < Wd / 2 + 0.3; }, f.x, f.z, 9);
     for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hits.has(n)) continue; const dx = n.x - pos.x, dz = n.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > 1.0 || al < -1.6 || Math.abs(lt) > Wd / 2 + 0.3) continue; hits.add(n); hurtN(n, BX.D, f.x, f.z, { el: '水', toss: 1.6, lift: 5 }); puffs('水', n.x, n.y + 1.2, n.z, 2, { n: 4 }); }
     for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const dx = v.x - pos.x, dz = v.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > v.spec.r || al < -v.spec.r - 1.5 || Math.abs(lt) > Wd / 2 + v.spec.r * 0.6) continue; hits.add(v); hurtV(v, BX.D, pos.x - f.x * 4, pos.z - f.z * 4, { k: 1 }); }
     for (let i = 0; i < 4; i++) { const s = rnd(-0.5, 0.5) * Wd, x = pos.x + side.x * s, z = pos.z + side.z * s; puffs('水', x + f.x * 0.8, mesh.position.y + Hh * rise * rnd(0.75, 1.05), z + f.z * 0.8, 0.7, { n: 1, r: 0.3 }); }
@@ -487,6 +494,7 @@ function phoenix(m) { // 鳳翼焚空：一隻火鳥（兩片翅膀＋身體）�
   addFx({ mesh: g, dur: 1.9, up: (dt, k) => {
     const step = 24 * dt; if (W.rayHit(pos.x, pos.y, pos.z, f.x, 0, f.z, step + 0.5, true) < step + 0.5) { boomAt(pos.x, pos.y, pos.z); return false; }
     pos.addScaledVector(f, step); g.position.copy(pos); const fl = Math.sin(k * 30) * 0.22; wl.rotation.z = 0.55 + fl; wr.rotation.z = -0.55 - fl; const a = sat(k / 0.08) * (1 - smooth(0.9, 1, k)); for (const mm of mats) { mm.uniforms.uA.value = a * 1.2; mm.uniforms.uT.value += dt * 2; }
+    herd(a => { const dx = a.x - pos.x, dz = a.z - pos.z, al = dx * f.x + dz * f.z; return al < 1.5 && al > -2.5 && Math.abs(dx * side.x + dz * side.z) < 4.2 && Math.abs(a.y + 1 - pos.y) < 3; }, f.x, f.z, 8);
     for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hits.has(n)) continue; const dx = n.x - pos.x, dz = n.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > 1.5 || al < -2.5 || Math.abs(lt) > 4.2 || n.y + 1 - pos.y > 3 || n.y + 1 - pos.y < -3) continue; hits.add(n); hurtN(n, BX.D, f.x, f.z, { el: '炎', toss: 1.2, lift: 4 }); }
     for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const dx = v.x - pos.x, dz = v.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > v.spec.r + 1 || al < -v.spec.r - 2 || Math.abs(lt) > 4.2 + v.spec.r * 0.5) continue; hits.add(v); hurtV(v, BX.D, pos.x - f.x * 3, pos.z - f.z * 3, { k: 1 }); }
     for (let i = 0; i < 4; i++) puffs('炎', pos.x + side.x * rnd(-3, 3) - f.x * rnd(0, 2), pos.y + rnd(-0.5, 1.2), pos.z + side.z * rnd(-3, 3) - f.z * rnd(0, 2), 0.6, { n: 1, r: 0.2 });
@@ -498,6 +506,7 @@ function dash(m, L) { // 閃步斬：一瞬間衝出去 12 公尺，路線上 1.
   const p = P(), f = fwd(), wd = W.rayHit(p.x, p.y + 1, p.z, f.x, 0, f.z, L + 0.6, true), d = Math.max(0, Math.min(L, wd - 0.6)), x0 = p.x, z0 = p.z, x1 = x0 + f.x * d, z1 = z0 + f.z * d;
   m.dash = { x0, z0, x1, z1, t: 0, dur: 0.1 }; SND.crack(0.8); flash(x0, p.y + 1, z0, 2.5, 18, 0.35);
   const side = new V3(f.z, 0, -f.x);
+  herd(a => { const dx = a.x - x0, dz = a.z - z0, al = dx * f.x + dz * f.z; return al > -0.5 && al < d + 1.2 && Math.abs(dx * side.x + dz * side.z) < 1.9 && Math.abs(a.y - p.y) < 2.5; }, f.x, f.z);
   for (const n of G.npcs) { if (n.hp <= 0 || n.removed) continue; const dx = n.x - x0, dz = n.z - z0, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al < -0.5 || al > d + 1.2 || Math.abs(lt) > 1.6 + npcR(n)) continue; if (Math.abs(n.y - p.y) > 2.5) continue; hurtN(n, BX.D, side.x * Math.sign(lt || 1), side.z * Math.sign(lt || 1), { el: '雷', toss: 0.9, lift: 2.5 }); puffs('雷', n.x, n.y + 1.1, n.z, 2, { n: 4 }); }
   for (const v of G.vehicles) { if (v.dead) continue; const dx = v.x - x0, dz = v.z - z0, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al < -v.spec.r || al > d + v.spec.r || Math.abs(lt) > 1.6 + v.spec.r * 0.7) continue; hurtV(v, BX.D, x0, z0, { k: 0.8 }); }
   for (let i = 0; i < 3; i++) bolt(new V3(x0, p.y + rnd(0.5, 1.6), z0), new V3(x1, p.y + rnd(0.5, 1.6), z1), { w: 0.14, dur: 0.3, lv: 5, amp: 0.12, branch: 2 });
@@ -507,18 +516,18 @@ function dash(m, L) { // 閃步斬：一瞬間衝出去 12 公尺，路線上 1.
 function chainLightning(q, n0, v0) { // 連環雷：打中第一個之後，雷往附近 12 公尺內的人、車跳，最多再跳 4 個
   if (q.chained) return; q.chained = true; let last = n0 || v0, hops = 0; const hit = new Set([last]);
   const lp = o => new V3(o.x, (o.y || 0) + 1.1, o.z);
-  const hop = () => { if (hops >= 4) return; let best = null, bd = 12;
-    for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hit.has(n) || q.hits.has(n) || n.type === 'giver') continue; const d = Math.hypot(n.x - last.x, n.z - last.z); if (d < bd && !W.segHit(last.x, last.z, n.x, n.z)) { bd = d; best = n; } }
-    if (!best) for (const v of G.vehicles) { if (v.dead || hit.has(v) || q.hits.has(v)) continue; const d = Math.hypot(v.x - last.x, v.z - last.z); if (d < bd) { bd = d; best = v; } }
+  const hop = () => { if (hops >= 4) return; let best = null, bd = 12; if (G.horde && G.horde.list.length) G.horde.foe(last, 12, true);
+    for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hit.has(n) || q.hits.has(n) || n.type === 'giver' || spare(n)) continue; const d = Math.hypot(n.x - last.x, n.z - last.z); if (d < bd && !W.segHit(last.x, last.z, n.x, n.z)) { bd = d; best = n; } }
+    if (!best) for (const v of G.vehicles) { if (v.dead || hit.has(v) || q.hits.has(v) || spare(v)) continue; const d = Math.hypot(v.x - last.x, v.z - last.z); if (d < bd) { bd = d; best = v; } }
     if (!best) return; hit.add(best); q.hits.add(best); hops++; bolt(lp(last), lp(best), { w: 0.12, dur: 0.25, lv: 5, amp: 0.25, branch: 1 }); SND.crack(0.4 * vol(best.x, best.z));
     if (best.spec) hurtV(best, BX.D, last.x, last.z, { k: 0.6 }); else hurtN(best, BX.D, best.x - last.x, best.z - last.z, { el: '雷', toss: 0.6 });
     puffs('雷', best.x, (best.y || 0) + 1.1, best.z, 2, { n: 3 }); last = best; BX.stats.chain = (BX.stats.chain || 0) + 1; setTimeout(hop, 70); };
   setTimeout(hop, 60);
 }
 function skyStrike(m, i) { // 九天鼓：七道雷從天上打下來，先打前面的敵人，沒有就打前方
-  const p = P(), f = fwd(); m.used = m.used || new Set(); let tgt = null, bd = 28;
-  for (const n of G.npcs) { if (n.hp <= 0 || n.removed || m.used.has(n) || n.type === 'giver') continue; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz); if (d > bd || (dx * f.x + dz * f.z) < -2) continue; const hostile = n.und || n.type === 'cop' || n.gang || n.aggr || n.state === 'fight'; const sc = d - (hostile ? 12 : 0); if (!tgt || sc < tgt.sc) tgt = { n, sc }; }
-  let x, z; if (tgt) { m.used.add(tgt.n); x = tgt.n.x; z = tgt.n.z; } else { let vb = null; for (const v of G.vehicles) { if (v.dead || m.used.has(v)) continue; const dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz); if (d < 24 && dx * f.x + dz * f.z > 0 && (!vb || d < vb.d)) vb = { v, d }; } if (vb) { m.used.add(vb.v); x = vb.v.x; z = vb.v.z; } else { const a = S.yaw + rnd(-0.6, 0.6), r = rnd(6, 20); x = p.x + Math.sin(a) * r; z = p.z + Math.cos(a) * r; } }
+  const p = P(), f = fwd(); m.used = m.used || new Set(); let tgt = null, bd = 28; if (G.horde && G.horde.list.length) G.horde.foe({ x: p.x + f.x * 13, z: p.z + f.z * 13 }, 13, true);
+  for (const n of G.npcs) { if (n.hp <= 0 || n.removed || m.used.has(n) || n.type === 'giver' || spare(n)) continue; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz); if (d > bd || (dx * f.x + dz * f.z) < -2) continue; const hostile = n.und || n.type === 'cop' || n.gang || n.aggr || n.state === 'fight'; const sc = d - (hostile ? 12 : 0); if (!tgt || sc < tgt.sc) tgt = { n, sc }; }
+  let x, z; if (tgt) { m.used.add(tgt.n); x = tgt.n.x; z = tgt.n.z; } else { let vb = null; for (const v of G.vehicles) { if (v.dead || m.used.has(v) || spare(v)) continue; const dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz); if (d < 24 && dx * f.x + dz * f.z > 0 && (!vb || d < vb.d)) vb = { v, d }; } if (vb) { m.used.add(vb.v); x = vb.v.x; z = vb.v.z; } else { const a = S.yaw + rnd(-0.6, 0.6), r = rnd(6, 20); x = p.x + Math.sin(a) * r; z = p.z + Math.cos(a) * r; } }
   const gy = gyAt(x, z, p.y + 2); bolt(new V3(x + rnd(-3, 3), gy + 45, z + rnd(-3, 3)), new V3(x, gy + 0.05, z), { w: 0.34, dur: 0.34, lv: 6, amp: 0.2, branch: 4 }); flash(x, gy + 4, z, 4, 30, 0.35);
   ring(x, gy + 0.1, z, { c: 0xffd21a, k: 0xffffff, r0: 0.3, r1: 4.5, dur: 0.4, wr: 0.3, a: 1.2, m: 0.2 }); const V = VF(); if (V && V.decal) V.decal('scorch', x, gy, z, { size: 2.4, life: 40, alpha: 0.75 });
   for (let k = 0; k < 10; k++) puffs('雷', x, gy + 0.3, z, 0.6, { n: 1, r: 0.6 }); area(x, gy + 0.8, z, 4.2, { el: '雷', toss: 0.7, lift: 4 }); SND.crack(0.9 * vol(x, z) + 0.3); shake(0.3);
@@ -529,9 +538,10 @@ function tornado(m) { // 旋風捲：前面 5 公尺生出龍捲風，慢慢往�
   g.position.copy(pos); SND.qi('風', 1.3, true); E.panic(pos.x, pos.z, 50, null, 'gun');
   addFx({ mesh: g, dur: 2.6, up: (dt, k) => {
     pos.addScaledVector(f, 4 * dt); g.position.set(pos.x, gyAt(pos.x, pos.z, p.y + 1), pos.z); const a = sat(k / 0.1) * (1 - smooth(0.82, 1, k)); for (const q of mats) { q.uni.uA.value = a * 0.85; q.uni.uT.value += dt; q.me.rotation.y += q.sp * dt; }
-    for (const n of G.npcs) { if (n.hp <= 0 || n.removed) continue; const dx = pos.x - n.x, dz = pos.z - n.z, d = Math.hypot(dx, dz); if (d > 5) continue;
+    herd(a => Math.hypot(pos.x - a.x, pos.z - a.z) < 5, f.z, -f.x, 8);
+    for (const n of G.npcs) { if (n.hp <= 0 || n.removed || spare(n)) continue; const dx = pos.x - n.x, dz = pos.z - n.z, d = Math.hypot(dx, dz); if (d > 5) continue;
       if (!hits.has(n)) { hits.add(n); if (n.type !== 'giver' && !(n.und && n.und.big)) { n.vx = dx / (d + 0.1) * 3 + f.z * 6; n.vz = dz / (d + 0.1) * 3 - f.x * 6; n.vy = 9; n.air = true; n.y += 0.1; } E.hurtNPC(n, BX.D, 'player', 'blade', -dx / (d + 0.1), -dz / (d + 0.1)); BX.stats.hitN++; BX.lastHit = { n, dmg: BX.D, raw: BX.D, t: G.t, und: !!n.und, el: '風' }; } }
-    for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const d = Math.max(0, Math.hypot(pos.x - v.x, pos.z - v.z) - v.spec.r * 0.6); if (d > 4.5) continue; hits.add(v); hurtV(v, BX.D, pos.x, pos.z, { k: 1 }); if (!v.dead && A() && A().toss && !(v.spec.armor > 1) && !v.spec.big) A().toss(v, pos.x - f.x, pos.z - f.z, 0.9); }
+    for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const d = Math.max(0, Math.hypot(pos.x - v.x, pos.z - v.z) - v.spec.r * 0.6); if (d > 4.5 || spare(v)) continue; hits.add(v); hurtV(v, BX.D, pos.x, pos.z, { k: 1 }); if (!v.dead && A() && A().toss && !(v.spec.armor > 1) && !v.spec.big) A().toss(v, pos.x - f.x, pos.z - f.z, 0.9); }
     for (let i = 0; i < 4; i++) { const an = rnd(0, TW), r = rnd(0.5, 3.5), y = rnd(0, 8); const V = VF(); if (V && V.puff) V.puff(i ? 'mist' : 'dust', { x: pos.x + Math.cos(an) * r, y: g.position.y + y, z: pos.z + Math.sin(an) * r, vx: -Math.sin(an) * 8, vy: 3, vz: Math.cos(an) * 8, life: 0.5, s0: 0.4, s1: 1.4, a0: i ? 0.3 : 0.45, a1: 0, c0: i ? 0xeafff2 : 0xb0a080, drag: 1, unlit: true }); }
   } });
 }
@@ -542,6 +552,7 @@ function quakeLine(m) { // 裂地斬：一條裂縫往前跑 22 公尺，岩石�
     const step = 24 * dt; if (dist > 22) return false; if (W.rayHit(pos.x, p.y + 0.6, pos.z, f.x, 0, f.z, step + 0.4, true) < step + 0.4) { for (let i = 0; i < 4; i++) spike(pos.x + rnd(-0.8, 0.8), pos.z + rnd(-0.8, 0.8), rnd(1.2, 2.2), rnd(0.6, 1), 0, 1.4); return false; }
     pos.addScaledVector(f, step); dist += step;
     while (next <= dist) { const s = flip * rnd(0.2, 1.0); flip = -flip; spike(pos.x + side.x * s, pos.z + side.z * s, rnd(1.3, 2.6) * (1 - next / 40), rnd(0.65, 1.1), 0, 1.5); puffs('岩', pos.x, gyAt(pos.x, pos.z) + 0.3, pos.z, 0.8, { n: 1, r: 0.4 }); next += 1.3; }
+    herd(a => { const dx = a.x - pos.x, dz = a.z - pos.z, al = dx * f.x + dz * f.z; return al < 1 && al > -step - 1 && Math.abs(dx * side.x + dz * side.z) < 2.5; }, f.x, f.z, 6);
     for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hits.has(n)) continue; const dx = n.x - pos.x, dz = n.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > 1 || al < -step - 1 || Math.abs(lt) > 2.2 + npcR(n)) continue; hits.add(n); hurtN(n, BX.D, f.x * 0.3, f.z * 0.3, { el: '岩', toss: 1, lift: 7 }); }
     for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const dx = v.x - pos.x, dz = v.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > v.spec.r || al < -v.spec.r - step || Math.abs(lt) > 2.2 + v.spec.r * 0.6) continue; hits.add(v); hurtV(v, BX.D, v.x - f.x * 0.5, v.z - f.z * 0.5, { k: 0.9 }); }
   } });
@@ -567,7 +578,7 @@ function crater(m) { // 崩山墜：從空中砸下來，地面炸出大坑，�
 function flameLand(m) { flameSlam(m); }
 function vanish(m) { // 朧影：化成霧消失，出現在最近的敵人背後
   const p = P(), f = fwd(); let tgt = null, bd = 16;
-  for (const n of G.npcs) { if (n.hp <= 0 || n.removed || n.type === 'giver' || n.realNpc) continue; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz); if (d > bd || d < 1) continue; if ((dx * f.x + dz * f.z) / d < 0.2) continue; if (W.segHit(p.x, p.z, n.x, n.z)) continue; bd = d; tgt = n; }
+  for (const n of G.npcs) { if (n.hp <= 0 || n.removed || n.type === 'giver' || n.realNpc || spare(n)) continue; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz); if (d > bd || d < 1) continue; if ((dx * f.x + dz * f.z) / d < 0.2) continue; if (W.segHit(p.x, p.z, n.x, n.z)) continue; bd = d; tgt = n; }
   for (let i = 0; i < 14; i++) puffs('霞', p.x, p.y + rnd(0.2, 1.8), p.z, 0.8, { n: 1, r: 0.5 });
   let x, z; if (tgt) { const dx = tgt.x - p.x, dz = tgt.z - p.z, d = Math.hypot(dx, dz); x = tgt.x + dx / d * 1.3; z = tgt.z + dz / d * 1.3; S.yaw = Math.atan2(-dx, -dz); }
   else { const wd = W.rayHit(p.x, p.y + 1, p.z, f.x, 0, f.z, 9, true), d = Math.max(0, Math.min(8, wd - 0.6)); x = p.x + f.x * d; z = p.z + f.z * d; }
@@ -612,7 +623,7 @@ BX.press = function () {
 function start(i) {
   const p = P(), d = WEAPONS[p.cur].blade, list = movesOf(d), def = list[i];
   const from = curPose();
-  S.id = p.cur; S.yaw = G.cam ? G.cam.yaw : p.yaw; p.yaw = S.yaw; S.queued = false; S.lx = p.x; S.lz = p.z; S.rec = 0;
+  S.id = p.cur; S.yaw = G.cam ? G.cam.yaw : p.yaw; if (G.prey && G.prey.blade) S.yaw = G.prey.blade(S.yaw); /* 附近有怪物：先砍牠（prey.js） */ p.yaw = S.yaw; S.queued = false; S.lx = p.x; S.lz = p.z; S.rec = 0;
   const m = S.mv = { def, d, i, t: 0, dur: def.dur, fired: new Set(), from, ends: null };
   p.atkT = def.dur; p.atkDur = def.dur; p.atkKind = 'blade'; p.lastAtk = G.t;
   if (def.form) { banner(d, def.form, def.name); BX.stats.forms[def.name] = (BX.stats.forms[def.name] || 0) + 1; E.panic(p.x, p.z, 30, null, 'gun'); }

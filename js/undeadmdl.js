@@ -308,13 +308,17 @@ UM.Rig = Rig; UM.I = I; UM.rayCap = rayCap;
 
 /* ---------- 畫在場景裡的一隻 ---------- */
 const bone = (inst, i) => { const o = new THREE.Object3D(); o.matrixAutoUpdate = false; o.updateWorldMatrix = function () { const R = inst.rig.R, p = inst.rig.p, r = i * 9; this.matrixWorld.set(R[r], R[r + 1], R[r + 2], p[i * 3], R[r + 3], R[r + 4], R[r + 5], p[i * 3 + 1], R[r + 6], R[r + 7], R[r + 8], p[i * 3 + 2], 0, 0, 0, 1); }; return o; };
+/* 用過的收起來重用：晚上一大群殭屍走近、走遠一直在換，每次重做材質會頓一下 */
+const POOL = {}; UM.pool = POOL;
+function reuse(def, v) { const L = POOL[def.id]; if (!L || !L.length) return null; const inst = L.pop(), u = inst.mat.userData.u; inst.v = v; inst.rig = new Rig(def, { scale: v.scale, gait: v.gait, gy: v.gy }); u.uSkin.value.set(...v.skin); u.uCloth.value.set(...v.cloth); u.uBlood.value.set(v.seed * 17.3 % 31, v.seed * 7.7 % 29, v.blood); u.uGlow.value.set(...(v.glow || [0, 0, 0])); u.uGone.value = 0; u.uHot.value = 0; inst.mesh.geometry = def.geo; inst.mesh.castShadow = true; inst.grp.visible = true; inst.cars = null; inst.dirty = true; return inst; }
 UM.make = function (def, v) {
+  if (!def.big) { const q = reuse(def, v); if (q) return q; }
   const inst = { def, v, rig: new Rig(def, { scale: v.scale, gait: v.gait, gy: v.gy }), bones: {}, av: { name: 'undead_' + def.id }, inner: null, root: null }, g = inst.grp = new THREE.Group(), m = inst.mat = UM.material(def, v), mesh = inst.mesh = new THREE.SkinnedMesh(def.geo, m), BO = def.bones.map((n, i) => inst.bones[n] = bone(inst, i)), sk = new THREE.Skeleton(BO, BO.map(() => new THREE.Matrix4()));
   inst.bones.legL = inst.bones.thighL; inst.bones.legR = inst.bones.thighR; inst.bones.shinL = inst.bones.calfL; inst.bones.shinR = inst.bones.calfR; inst.root = inst.inner = g; sk.computeBoneTexture(); inst.dirty = true; sk.update = function () { if (inst.dirty) { inst.dirty = false; if (this.boneTexture) this.boneTexture.needsUpdate = true; } };
   mesh.bindMode = 'attached'; mesh.skeleton = sk; mesh.bindMatrix.copy(def.bind); mesh.bindMatrixInverse.identity(); mesh.updateMatrixWorld = function (f) { THREE.Mesh.prototype.updateMatrixWorld.call(this, f); }; mesh.castShadow = true; mesh.receiveShadow = false; g.add(mesh); inst.sk = sk; return inst;
 };
 UM.crawlGeo = function (inst, on) { inst.mesh.geometry = on ? inst.def.geoC : inst.def.geo; inst.rig.noLegs = on; };
 UM.sync = function (inst) { const r = inst.rig, g = inst.grp, o = r.mode === 'rag' ? r.p : null, x = o ? o[0] : r.x, z = o ? o[2] : r.z; g.position.set(x, r.y, z); g.updateMatrix(); r.skin(inst.sk.boneMatrices, x, r.y, z); inst.dirty = true; if (inst.post) inst.post(x, z); };
-UM.free = function (inst) { inst.sk.dispose(); inst.mat.dispose(); if (inst.freeX) inst.freeX(); if (inst.grp.parent) inst.grp.parent.remove(inst.grp); };
+UM.free = function (inst) { const d = inst.def, g = inst.mesh.geometry, L = POOL[d.id] || (POOL[d.id] = []); if (!d.big && !inst.post && !inst.freeX && (g === d.geo || g === d.geoC || g === d.geoM) && L.length < 40 && !L.includes(inst)) { if (inst.grp.parent) inst.grp.parent.remove(inst.grp); L.push(inst); return; } inst.sk.dispose(); inst.mat.dispose(); if (inst.freeX) inst.freeX(); if (inst.grp.parent) inst.grp.parent.remove(inst.grp); };
 if (typeof module !== 'undefined') module.exports = UM;
 })();

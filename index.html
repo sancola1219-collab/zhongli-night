@@ -154,6 +154,7 @@
   }
   #tc .tc-top button { position: static; }
   .tc-s { border-radius: 16px; height: 34px; padding: 0 11px; font-size: 13px; }
+  @media (min-aspect-ratio: 1/1) and (min-width: 800px) { .tc-top { flex-wrap: nowrap; gap: 5px; } #tc .tc-top .tc-s { padding: 0 8px; flex: none; } #tc .tc-top #tcWpn { flex: 0 1 auto; min-width: 46px; overflow: hidden; text-overflow: ellipsis; } } /* 橫拿：武器名字再長也排成一行，不會掉到第二行蓋住怪物的名字 */
   .tc-stick { position: fixed; width: 116px; height: 116px; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); background: rgba(255,255,255,.08); display: none; pointer-events: none; }
   .tc-stick.on { display: block; }
   .tc-knob { position: absolute; left: 33px; top: 33px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 0 8px rgba(0,0,0,.6); }
@@ -336,6 +337,8 @@
 <script src="js/beastmdl.js"></script>
 <script src="js/beasts.js"></script>
 <script src="js/bladefx.js"></script>
+<script src="js/horde.js"></script>
+<script src="js/prey.js"></script>
 <script src="js/touch.js"></script>
 <script src="js/chars.js"></script>
 <script src="js/cast.js"></script>
@@ -350,5 +353,7 @@
 <script src="js/tests/st36.js"></script>
 <script src="js/tests/st38.js"></script>
 <script src="js/tests/st39.js"></script>
+<script src="js/tests/st40.js"></script>
+<script src="js/tests/st41.js"></script>
 </body>
 </html>

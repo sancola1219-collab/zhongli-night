@@ -364,7 +364,8 @@ BS.snd = function (n, u, dt, d) {
 };
 
 /* ================= 樓梯怪的位置：靠牆、旁邊是人行道（不在車道、水裡、別的東西上面），彼此隔開 ================= */
-const SITE = { gap: 105, maxM: () => phone() ? 1 : 2, near: 85, far: 125, back: ST_BACK() };
+/* 晚上十倍（使用者要的）：再多一批「只有晚上才有」的位置，隔 24 公尺以上，同時最多電腦 20、省電 10、手機 5；白天維持原本的 2 座（手機 1 座），不然到處都是樓梯 */
+const SITE = { gap: 105, gapN: 24, maxM: () => X.dark() ? (phone() ? 5 : low() ? 10 : 20) : phone() ? 1 : 2, near: 85, far: 125, back: ST_BACK() };
 function ST_BACK() { return 1.58 + 0.04; }
 function siteOk(x, z, yaw) { // 這個位置放得下一座樓梯：平的人行道、不在車道或水裡、不壓到東西、離真人 NPC 和夜市遠
   const c = cos(yaw), s = sin(yaw), at = (lx, lz) => [x + c * lx + s * lz, z - s * lx + c * lz], g0 = W.groundY(x, z); if (g0 > 0.35 || g0 < -0.2) return false;
@@ -372,7 +373,7 @@ function siteOk(x, z, yaw) { // 這個位置放得下一座樓梯：平的人行
   for (const lz of [-2.3, -3.6]) for (const lx of [-1.6, 0, 1.6]) { const [px, pz] = at(lx, lz); if (UD.roomAt(px, pz)) return false; } // 牆後面是店面（玻璃門、櫥窗）就不放：樓梯不會擋在店門口
   if (UD.nearReal(x, z, 50)) return false; if (W.inMarket && W.inMarket(x, z)) return false; return true;
 }
-let genI = 0; const SG = new Map(), sgk = (x, z) => Math.floor(x / SITE.gap) + ',' + Math.floor(z / SITE.gap);
+let genI = 0, genJ = 0; const SG = new Map(), SG2 = new Map();
 /* 先只用幾何挑「候選位置」（很便宜，一格看 1500 棟）：每棟抽籤、取最長那面牆、彼此隔 105 公尺。真的能不能放（人行道、不擋東西）等玩家走近才檢查 */
 function genSites(budget) {
   const B = W.blds || [], S = BS.sites || (BS.sites = []); let k = 0;
@@ -381,36 +382,46 @@ function genSites(budget) {
     const c = E2[0], j = (c.i + 2) % p.length, mx = (p[c.i] + p[j]) / 2, mz = (p[c.i + 1] + p[j + 1]) / 2, gx = Math.floor(mx / SITE.gap), gz = Math.floor(mz / SITE.gap); let near = false;
     for (let ox = -1; ox <= 1 && !near; ox++) for (let oz = -1; oz <= 1 && !near; oz++) { const L = SG.get((gx + ox) + ',' + (gz + oz)); if (L) for (const q of L) if (hyp(q.x - mx, q.z - mz) < SITE.gap) { near = true; break; } }
     if (near) continue; const q = { x: mx, z: mz, yaw: 0, i: S.length, b: b.i, E: E2.slice(0, 3), ok: undefined, dead: -1e9, n: null }; S.push(q); const key = gx + ',' + gz; if (!SG.has(key)) SG.set(key, []); SG.get(key).push(q); }
-  BS.sitesDone = genI >= B.length; return BS.sitesDone;
+  if (genI >= B.length) while (genJ < B.length && k < budget) { const b = B[genJ++]; k++; if (!b.p || b.p.length < 6) continue; const key = Math.floor(b.p[0] / SITE.gapN) + ',' + Math.floor(b.p[1] / SITE.gapN); if (!SG2.has(key)) SG2.set(key, []); SG2.get(key).push(b); } // 第二輪：把房子照位置排好，晚上在玩家附近現找（nightSites）
+  BS.sitesDone = genI >= B.length && genJ >= B.length; return BS.sitesDone;
 }
 /* 走近才檢查：最長的三面牆、每面試三個位置，第一個合格的就是樓梯的位置（之後都固定在那裡） */
 function validate(q) {
   const b = W.blds[q.b], p = b.p; for (const e of q.E) { const j = (e.i + 2) % p.length, dx = (p[j] - p[e.i]) / e.l, dz = (p[j + 1] - p[e.i + 1]) / e.l, nx = dz, nz = -dx, yaw = atan2(nx, nz);
-    for (const f of [0.5, 0.3, 0.7]) { if (e.l * min(f, 1 - f) < 0.9) continue; const x = p[e.i] + dx * e.l * f + nx * SITE.back, z = p[e.i + 1] + dz * e.l * f + nz * SITE.back; if (siteOk(x, z, yaw)) { q.x = x; q.z = z; q.yaw = yaw; return q.ok = true; } } }
+    for (const f of q.night ? [0.5, 0.3, 0.7, 0.15, 0.85] : [0.5, 0.3, 0.7]) { if (e.l * min(f, 1 - f) < 0.9) continue; const x = p[e.i] + dx * e.l * f + nx * SITE.back, z = p[e.i + 1] + dz * e.l * f + nz * SITE.back; if (siteOk(x, z, yaw)) { q.x = x; q.z = z; q.yaw = yaw; return q.ok = true; } } }
   return q.ok = false;
 }
 BS.validate = validate;
-BS.genSites = genSites;
+/* 晚上才有的樓梯怪：玩家附近的房子一棟一棟試，放得下、離其他的 24 公尺以上就收。一次最多試 n 棟（每半秒一次） */
+function nightSites(p, n) {
+  const S = BS.sites, D = SITE.gapN, r = Math.ceil((SITE.near + 5) / D), gx = Math.floor(p.x / D), gz = Math.floor(p.z / D);
+  for (let t = 0; t <= r; t++) for (let i = gx - t; i <= gx + t; i++) for (let j = gz - t; j <= gz + t; j++) { if (Math.max(abs(i - gx), abs(j - gz)) !== t) continue; const L = SG2.get(i + ',' + j); if (!L) continue;
+    for (const b of L) { if (n <= 0) return; if (b.stT) continue; const P0 = b.p, x = P0[0], z = P0[1]; if (hyp(x - p.x, z - p.z) > SITE.near + 10) continue; const E2 = []; for (let a = 0; a < P0.length; a += 2) { const c = (a + 2) % P0.length, l = hyp(P0[c] - P0[a], P0[c + 1] - P0[a + 1]); if (l >= 3.6) E2.push({ i: a, l }); } b.stT = true; if (!E2.length) continue; E2.sort((u, v) => v.l - u.l);
+      const c = E2[0], e = (c.i + 2) % P0.length, q = { x: (P0[c.i] + P0[e]) / 2, z: (P0[c.i + 1] + P0[e + 1]) / 2, yaw: 0, i: S.length, b: b.i, E: E2.slice(0, 5), ok: undefined, dead: -1e9, n: null, night: true }, near = () => S.some(o => o.ok !== false && abs(o.x - q.x) < D && abs(o.z - q.z) < D && hyp(o.x - q.x, o.z - q.z) < D); if (near()) continue; n--; if (validate(q) && !near()) S.push(q); } }
+}
+BS.genSites = genSites; BS.nightSites = (p, n) => nightSites(p, n);
 function mimics(dt) {
   if ((BS.mT = (BS.mT || 0) - dt) > 0) return; BS.mT = 0.5; const p = P(), S = BS.sites; if (!S) return;
-  for (const n of UD.list.slice()) { const u = n.und; if (!u.mimic) continue; if (u.hide && u.dP > SITE.far) { if (u.site) u.site.n = null; UD.remove(n); } else if (!u.hide && n.hp > 0 && u.dP > 160) { u.home = true; } }
+  for (const n of UD.list.slice()) { const u = n.und; if (!u.mimic) continue; if (u.hide && (u.dP > SITE.far || (u.site && u.site.night && !X.dark() && (u.dP > 60 || X.hid(n.x, n.z, 0.6))))) { if (u.site) u.site.n = null; UD.remove(n); } else if (!u.hide && n.hp > 0 && u.dP > 160) { u.home = true; } }
   if (!BM.ready('stair')) { if (!BS.ld.stair && S.some(q => q.ok !== false && hyp(q.x - p.x, q.z - p.z) < SITE.near + 60)) { BS.ld.stair = true; BM.load('stair').catch(() => { }); } return; }
   let cnt = UD.list.filter(n => n.und.mimic).length; if (cnt >= SITE.maxM() || p.dead) return;
-  let vb = phone() ? 1 : 2; for (const q of S) { if (cnt >= SITE.maxM()) break; if (q.n && !q.n.removed) continue; q.n = null; if (G.t - q.dead < 480) continue; const d = hyp(q.x - p.x, q.z - p.z); if (d > SITE.near + 20) continue; if (q.ok === undefined) { if (vb-- <= 0) continue; validate(q); } if (!q.ok || hyp(q.x - p.x, q.z - p.z) > SITE.near) continue; if (d < 40 && !X.hid(q.x, q.z, 0.6)) continue; if (G.vehicles.some(v => hyp(v.x - q.x, v.z - q.z) < 3.5) || G.npcs.some(o => !o.und && hyp(o.x - q.x, o.z - q.z) < 3.2)) continue; const n = BS.make('stair', q.x, q.z, q.yaw, { site: q }); if (n) { q.n = n; cnt++; } }
+  const dk = X.dark(), mx = SITE.maxM(); if (dk && BS.sitesDone) nightSites(p, phone() ? 3 : 6); let vb = phone() ? 1 : dk ? 3 : 2; for (const q of S) { if (cnt >= mx) break; if (q.night && !dk) continue; if (abs(q.x - p.x) > SITE.near + 20 || abs(q.z - p.z) > SITE.near + 20) continue; if (q.n && !q.n.removed) continue; q.n = null; if (G.t - q.dead < 480) continue; const d = hyp(q.x - p.x, q.z - p.z); if (d > SITE.near + 20) continue; if (q.ok === undefined) { if (vb-- <= 0) continue; validate(q); } if (!q.ok || hyp(q.x - p.x, q.z - p.z) > SITE.near) continue; if (d < 40 && !X.hid(q.x, q.z, 0.6)) continue; if (G.vehicles.some(v => hyp(v.x - q.x, v.z - q.z) < 3.5) || G.npcs.some(o => !o.und && hyp(o.x - q.x, o.z - q.z) < 3.2)) continue; const n = BS.make('stair', q.x, q.z, q.yaw, { site: q }); if (n) { q.n = n; cnt++; } }
 }
 
 /* ================= 晚上的三種：每晚抽、出現前警告 ================= */
 const nh = () => G.clock < 12 ? G.clock + 24 : G.clock;
-function newNight() { const day = G.clock < 12 ? G.day - 1 : G.day, ev = [], horde = UD.night && UD.night.horde; if (Math.random() < 0.7) ev.push({ id: 'hound', h: R(21, 26.5) }); if (Math.random() < 0.55) ev.push({ id: 'steed', h: R(21.5, 27) }); if (Math.random() < (horde ? 0.75 : 0.4)) ev.push({ id: 'titan', h: R(22, 26.8) }); return BS.night = { day, ev }; }
+/* 十倍：以前平均一晚三頭犬 0.7、戰馬 0.55、觸手巨怪 0.4 隻；現在 7、5～6、4 隻，整晚分散著來 */
+function newNight() { const day = G.clock < 12 ? G.day - 1 : G.day, ev = [], horde = UD.night && UD.night.horde, add = (id, n, a, b) => { for (let i = 0; i < n; i++) ev.push({ id, h: a + (i + R(0, 0.9)) * (b - a) / n }); }; add('hound', U.randi(6, 8), 20.6, 27.4); add('steed', U.randi(5, 6), 21, 27.4); add('titan', U.randi(3, horde ? 7 : 5), 21.6, 27.2); ev.sort((a, b) => a.h - b.h); return BS.night = { day, ev }; }
+const BMAX = () => phone() ? 2 : low() ? 3 : 5; // 同時最多幾隻
 BS.newNight = newNight;
 const WARN = { hound: ['遠處傳來三重的嚎叫……', '大型怪物「地獄三頭犬」出現在附近（小地圖上的紅色標記）'], steed: ['馬蹄聲越來越近……', '大型怪物「惡靈戰馬」出現在附近（小地圖上的紅色標記）'], titan: ['地面在震動……有個巨大的影子', '「超大觸手殭屍」出現了！觸手會捲人、砸車（小地圖上的紅色標記）'] };
-BS.warn = function (n) { const id = n.und.id, w = WARN[id]; if (!w) return; UI.banner(w[0], w[1], '#e0563c', phone() ? 3.5 : 5); X.smallBan(); X.snd2(id === 'hound' ? 'hhowl' : id === 'steed' ? 'neigh' : 'troar', 0.75, id === 'titan' ? 0.8 : 1); G.shake = max(G.shake, id === 'titan' ? 0.8 : 0.3); };
+BS.warn = function (n, again) { const id = n.und.id, w = WARN[id]; if (!w) return; if (again) { X.snd2(id === 'hound' ? 'hhowl' : id === 'steed' ? 'neigh' : 'troar', 0.6, id === 'titan' ? 0.8 : 1); return; } UI.banner(w[0], w[1], '#e0563c', phone() ? 3.5 : 5); X.smallBan(); X.snd2(id === 'hound' ? 'hhowl' : id === 'steed' ? 'neigh' : 'troar', 0.75, id === 'titan' ? 0.8 : 1); G.shake = max(G.shake, id === 'titan' ? 0.8 : 0.3); };
 function night(dt) {
   const p = P(); if (UD.manual || !X.dark()) { if (BS.night) BS.night = null; return; } const h = nh(); let q = BS.night; const day = G.clock < 12 ? G.day - 1 : G.day; if (!q || q.day !== day) q = newNight();
   if (p.dead || (G.busy && !UD.force)) return;
   for (const e of q.ev) { if (e.done) continue; if (h > e.h - 1.2 && !BM.ready(e.id) && !BS.ld[e.id]) { BS.ld[e.id] = true; BM.load(e.id).catch(() => { }); }
-    if (h < e.h || h > e.h + 3 || !BM.ready(e.id)) continue; const alive = list().filter(n => !n.und.mimic && n.hp > 0).length; if (alive >= (phone() ? 1 : 2)) continue; if ((e.tr = (e.tr || 0) - dt) > 0) continue; e.tr = 1.5;
-    const s = UD.spot(e.id === 'titan' ? 70 : 58, e.id === 'titan' ? 115 : 100, e.id === 'titan' ? 2.6 : 1.3, true); if (!s) continue; e.done = true; const n = BS.make(e.id, s.x, s.z, atan2(p.x - s.x, p.z - s.z)); if (n) BS.warn(n); }
+    if (h < e.h || h > e.h + 3 || !BM.ready(e.id)) continue; const al = list().filter(n => !n.und.mimic && n.hp > 0); if (al.length >= BMAX()) break; if (e.id === 'titan' && al.filter(n => n.und.id === 'titan').length >= (low() ? 1 : 2)) continue; if ((e.tr = (e.tr || 0) - dt) > 0) continue; e.tr = 1.5;
+    const s = UD.spot(e.id === 'titan' ? 70 : 58, e.id === 'titan' ? 115 : 100, e.id === 'titan' ? 2.6 : 1.3, true); if (!s) continue; e.done = true; const n = BS.make(e.id, s.x, s.z, atan2(p.x - s.x, p.z - s.z)); if (n) { BS.warn(n, (q.wk = q.wk || {})[e.id]); q.wk[e.id] = true; } break; }
 }
 /* ================= 血條：沒有其他大型怪物在打的時候，顯示最近那隻醒著的 ================= */
 BS.bar = function () { let best = null, bd = 48; for (const n of UD.list) { const u = n.und; if (!u.beast || n.hp <= 0 || u.hide || !(u.woke || u.tgt) || (u.id === 'stair' && !(u.rig.st.wake > 0.35))) continue; /* 樓梯怪要看得出在變身了才出血條（剛裂開那一下還像樓梯，不先說破） */ if (u.dP < bd) { bd = u.dP; best = n; } } return best; };

@@ -104,9 +104,9 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   }
 
   // 7. 警察
-  fresh(); T.tp(ST.x, ST.z, Math.PI); G.crime(1, p.x, p.z, { alarm: true }); let t = 0; for (; t < 200 && !p.dead; t += 0.25) G.sim(0.25);
+  let t = 0; for (let k = 0; k < 3 && !p.dead; k++) { fresh(); T.tp(ST.x, ST.z, Math.PI); G.crime(1, p.x, p.z, { alarm: true }); for (t = 0; t < 320 && !p.dead && p.wanted; t += 0.25) G.sim(0.25); } /* 警察 45～90 秒才出發、一次只來一批（2026-12-20）：偶爾會找不到人，最多試三次 */
   ok('一顆星站著不動 → 被逮捕', p.deadKind === 'busted' && p.dead, t + 's'); G.sim(5); ok('在中壢分局重生、槍被沒收', W.areaName(p.x, p.z) === '中壢分局' && !p.weapons.pistol && p.wanted === 0, W.areaName(p.x, p.z));
-  fresh(); T.tp(ST.x, ST.z, Math.PI); p.heat = 12; G.crime(1, p.x, p.z, { alarm: true }); for (t = 0; t < 220 && !p.dead; t += 0.25) G.sim(0.25);
+  fresh(); T.tp(ST.x, ST.z, Math.PI); p.heat = 12; G.crime(1, p.x, p.z, { alarm: true }); for (t = 0; t < 320 && !p.dead; t += 0.25) G.sim(0.25);
   ok('三顆星站著不動 → 被擊斃', p.deadKind === 'wasted' && p.dead, t + 's'); G.sim(5); ok('在' + A.hospital.label + '重生', W.areaName(p.x, p.z) === A.hospital.label && p.hp === 100, W.areaName(p.x, p.z));
   fresh(); T.tp(ST.x, ST.z); p.heat = 4; G.crime(1, p.x, p.z, { alarm: true }); E.polT = 999; E.dispatched = true; G.god = true;
   T.tp(Q.x, Q.z); for (t = 0; t < 40 && p.wanted > 0; t++) G.sim(1);
@@ -1294,7 +1294,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
       fresh(); E.clearWanted(); E.clearPolice(); const ST = W.spot('station'); T.tp(ST.x, ST.z, ST.yaw); G.sim(0.5);
       AR.launch = function (id, x, y, z, dx, dy, dz, cp, owner, o) { if (owner === 'police') rec.push({ kind: o.kind, D: o.D, R: o.R, vel: o.vel }); return L0.apply(this, arguments); };
       CH.on = true; G.god = true; p.wanted = 5; p.seen = true; E.polT = 0; const s0 = Object.assign({}, CH.stats);
-      const hold5 = (sec, x, z) => { for (let t = 0; t < sec; t += 0.25) { p.wanted = 5; p.evadeT = 0; p.seen = true; p.x = x === undefined ? ST.x : x; p.z = z === undefined ? ST.z : z; p.hp = Math.max(p.hp, 60); G.sim(0.25); } };
+      const hold5 = (sec, x, z) => { for (let t = 0; t < sec; t += 0.25) { E.wave.over = 0; /* 測試裡一直是五星 */ p.wanted = 5; p.evadeT = 0; p.seen = true; p.x = x === undefined ? ST.x : x; p.z = z === undefined ? ST.z : z; p.hp = Math.max(p.hp, 60); G.sim(0.25); } };
       // 32-1 五星：出動戰車和直升機、警方塗裝、沿路開過來、不穿房子、一直叫也最多各 1 台
       let tIn = -1, hIn = -1, bad = 0, maxT = 0, maxH = 0, minTD = 1e9, tk = null, hl = null;
       for (let t = 0; t < 60; t += 0.25) {

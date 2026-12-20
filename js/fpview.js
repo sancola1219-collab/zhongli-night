@@ -9,7 +9,9 @@ let vmScene, vmCam, hemi, sun, fill, root, rig = null, curKey = '', kick = 0, ad
 const P = () => G.player;
 FPV.active = () => FPV.on && !P().veh && !P().dead && !P().skip && !P().roofTp && !P().pray;
 FPV.toggle = function () {
-  FPV.on = !FPV.on;
+  const v = P().veh, ck = G.cockpit && G.cockpit.can(v); if (v && !ck && !v.spec.boat) { UI.sub(v.spec.heli ? '直升機只有第三人稱。' : '這台車只有第三人稱。', 1.6); return; } // 戰車、直升機沒有駕駛座視角
+  FPV.on = !FPV.on; if (ck) { G.cam.yaw = v.yaw; G.cam.pitch = FPV.on ? 0.1 : 0.28; G.cam.idle = 2; UI.sub(FPV.on ? (G.touch && G.touch.on ? '駕駛座視角（按「第三人稱」切回來）。滑動畫面可以左右看。' : '駕駛座視角（按 V 切回來）。移動滑鼠可以左右看。') : '第三人稱視角', 2.2); return; }
+  if (v) return; // 快艇：自己會切（boat.js）
   const tc = G.touch && G.touch.on;
   UI.sub(FPV.on ? (tc ? '第一人稱視角（再按上方「第三人稱」切回來）。按「瞄準」放大、「開槍」射擊。' : '第一人稱視角（再按 V 切回第三人稱）。右鍵瞄準、左鍵開槍。') : '第三人稱視角', 2.5);
   if (!FPV.on && G.camera) { G.camera.fov = 62; G.camera.updateProjectionMatrix(); }
@@ -671,7 +673,7 @@ FPV.vm = () => ({ scene: vmScene, root, cam: vmCam, rig, AV });
 FPV.inspect = function (mode) { FPV.view = mode || null; };
 FPV.update = function (dt) {
   const act = FPV.active(), p = P();
-  if (act !== lastVis) { lastVis = act; if (p.h) p.h.g.visible = !act; }
+  if (act !== lastVis) { lastVis = act; if (p.h) p.h.g.visible = !act && (!p.veh || p.veh.type === 'scooter' || !!p.veh.spec.boat || !!(G.cockpit && G.cockpit.active())); } // 上了車（第一人稱因此關掉）時不可以把身體叫出來：以前人會站在原地、車自己開走
   if (!act) return;
   if (!root) init(); build();
   const w = WEAPONS[p.cur], gun = !w.melee, aim = gun && Input.mb[2] && !G.busy, kz = w.kz || 1, rk = G.arms ? G.arms.reloadK() : 0; // kz：每把槍後座力不同；rk：換彈匣中

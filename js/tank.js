@@ -245,7 +245,7 @@ TK.drive = function (v, dt, busy, prompt) {
   if (busy) return prompt;
   // 準心那條線打到的點 → 砲塔要轉的方向、主砲要抬多高（含彈道下墜）
   const cam = G.camera; cam.getWorldDirection(_d); _c.copy(cam.position);
-  const h = E.fireRay(_c.x, _c.y, _c.z, _d.x, _d.y, _d.z, 420, (G.cam.cur || 12) * 0.95, v), t = Math.min(h.t, 420), tx = _c.x + _d.x * t, ty = _c.y + _d.y * t, tz = _c.z + _d.z * t;
+  const h = E.fireRay(_c.x, _c.y, _c.z, _d.x, _d.y, _d.z, 420, (G.cam.cur || 12) * 0.95, v), t = Math.min(h.t, 420), pq = G.prey && !(h.npc && h.npc.und) ? G.prey.pick(_c, _d, 260, _m.set(v.x, v.y + 2.2, v.z)) : null, tx = pq ? pq.q.x : _c.x + _d.x * t, ty = pq ? pq.q.y : _c.y + _d.y * t, tz = pq ? pq.q.z : _c.z + _d.z * t; // 準心附近有怪物：砲塔先對準牠（prey.js）
   v.g.updateMatrixWorld(true); _m.set(0, TRN.y, TRN.z).applyMatrix4(T.tur.matrixWorld);
   const hd = Math.hypot(tx - _m.x, tz - _m.z), wantY = U.angDiff(v.yaw, Math.atan2(tx - _m.x, tz - _m.z)), drop = 0.5 * 3.2 * Math.pow(hd / 170, 2);
   const wantE = U.clamp(Math.atan2(ty - _m.y + drop, hd), -0.11, 0.33);

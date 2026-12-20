@@ -1253,7 +1253,7 @@ I.update = function (dt) {
   if (live >= (p.veh ? 1 : I.MAX)) return;
   I.nextT -= dt; if (I.nextT > 0) return;
   const inc = I.start(pickKind());
-  I.nextT = inc ? U.rand(110, 190) : 12;
+  I.nextT = (inc ? U.rand(110, 190) : 12) * (E.isNight && E.isNight() ? 5 : 1); // 晚上街上沒什麼人：事件也少
 };
 /* [E] 處理事件（main.js 的 nearestInteract 呼叫） */
 I.interact = function () {

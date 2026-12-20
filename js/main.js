@@ -22,9 +22,9 @@ cam.want = U.clamp(+((() => { try { return localStorage.getItem('zn_camDist'); }
 G.camZoom = function (f) { /* f > 1 拉遠、< 1 拉近 */
   if (!(f > 0) || Math.abs(f - 1) < 1e-4 || G.busy || P.dead) return;
   const lf = Math.log(f); if (Math.sign(lf) !== cam.pushDir || G.t - cam.pushAt > 0.8) cam.push = 0; cam.pushAt = G.t; cam.pushDir = Math.sign(lf); /* 換方向、停了一下就重新算 */
-  if (G.fpv && G.fpv.on && !P.veh) { if (lf > 0 && (cam.push += lf) > 0.12) { cam.push = 0; G.fpv.toggle(); cam.want = CAM_MIN; cam.dist = cam.cur = CAM_MIN; cam.saveT = 0.6; } return; } /* 第一人稱往後滾：回到最近的第三人稱 */
+  if (G.fpv && G.fpv.on && (!P.veh || (G.cockpit && G.cockpit.active()))) { if (lf > 0 && (cam.push += lf) > 0.12) { cam.push = 0; G.fpv.toggle(); cam.want = CAM_MIN; cam.dist = cam.cur = CAM_MIN; cam.saveT = 0.6; } return; } /* 第一人稱往後滾：回到最近的第三人稱 */
   const w = cam.want * f;
-  if (w < CAM_MIN && cam.want <= CAM_MIN + 1e-3 && !P.veh && G.fpv && !(G.arms && G.arms.scoped && G.arms.scoped())) { if ((cam.push += -lf) > 0.3) { cam.push = 0; G.fpv.toggle(); } return; } /* 已經最近還往前：多滾兩格進第一人稱 */
+  if (w < CAM_MIN && cam.want <= CAM_MIN + 1e-3 && (!P.veh || (G.cockpit && G.cockpit.can(P.veh))) && G.fpv && !(G.arms && G.arms.scoped && G.arms.scoped())) { if ((cam.push += -lf) > 0.3) { cam.push = 0; G.fpv.toggle(); } return; } /* 已經最近還往前：多滾兩格進第一人稱 */
   cam.want = U.clamp(w, CAM_MIN, CAM_MAX); cam.saveT = 0.6;
 };
 G.rain = 0; G.raining = false; G.dayF = 1; G.tickN = 0;
@@ -46,7 +46,7 @@ G.report = function (inc, by) {
   const was = P.wanted;
   raiseHeat(inc.pts, inc.x, inc.z, inc.t); if (P.lastSeen && P.lastSeen.t === inc.t) P.seenVeh = inc.veh;
   if (was === 0) {
-    const ps = W.anchors.police || { x: 0, z: 0 }, d = U.dist(inc.x, inc.z, ps.x, ps.z), delay = U.clamp(14 + d / 11, 18, 48);
+    const ps = W.anchors.police || { x: 0, z: 0 }, d = U.dist(inc.x, inc.z, ps.x, ps.z), delay = U.clamp(38 + d / 7, 45, 90); // 2026-12-20 使用者說警察來得太快、來不及跑：從 18～48 秒放慢成 45～90 秒
     E.polT = Math.max(E.polT, delay); E.eta = G.t + delay; E.dispatched = false;
     UI.sub(by && by.type === 'cop' ? '被員警看到了！' : inc.alarm ? '警報響了，警方已經接獲通報，正從分局出發！' : (by ? by.name : '目擊者') + '報警了！警察正從中壢分局出發。', 3.5);
   }
@@ -61,8 +61,8 @@ G.crime = function (pts, x, z, o) {
   if (o.alarm) { G.report({ pts, x, z, kind, veh: P.veh, alarm: true }, null); G.lastCrime.seen = true; return true; }
   for (const n of G.npcs) { // 員警親眼看到
     if (n.type !== 'cop' || n.hp <= 0 || n.air) continue;
-    if (Math.abs(n.x - x) > 50 || Math.abs(n.z - z) > 50 || U.dist(n.x, n.z, x, z) > 50 || W.segHit(n.x, n.z, x, z)) continue;
-    G.report({ pts, x, z, kind, veh: P.veh }, n); n.state = 'fight'; n.losT = 0; G.lastCrime.seen = true; return true;
+    const sr = o.loud ? 45 : 30; /* 開槍聲傳得遠；徒手打人要近一點才看得清楚 */ if (Math.abs(n.x - x) > sr || Math.abs(n.z - z) > sr || U.dist(n.x, n.z, x, z) > sr || W.segHit(n.x, n.z, x, z)) continue;
+    G.report({ pts, x, z, kind, veh: P.veh }, n); n.state = 'fight'; n.losT = 0; n.chaseAt = G.t + 4; /* 先喊站住、拿無線電，4 秒後才追上來 */ G.lastCrime.seen = true; return true;
   }
   const range = o.loud ? 55 : 28, cands = [];
   for (const n of G.npcs) {
@@ -77,7 +77,7 @@ G.crime = function (pts, x, z, o) {
   for (const c of cands) if (c.n.report && !c.n.report.inc.done) { c.n.report.inc.pts += pts; return true; } // 已經有人在打電話：一起講
   cands.sort((a, b) => a.d - b.d);
   const inc = { id: ++incN, pts, x, z, kind, veh: P.veh, t: G.t, callers: 0, done: false };
-  for (const c of cands) { if (inc.callers >= 2) break; c.n.report = { inc, t: 0, ft: 0, need: U.rand(7, 11) * (c.n.trait === 'timid' ? 1.3 : 1) }; inc.callers++; }
+  for (const c of cands) { if (inc.callers >= 2) break; c.n.report = { inc, t: 0, ft: 0, need: U.rand(12, 18) * (c.n.trait === 'timid' ? 1.3 : 1) }; inc.callers++; }
   return true;
 };
 /* 被車撞飛：倒在地上一下才爬得起來 */
@@ -136,14 +136,14 @@ function cycleWeapon(d) { const own = WORDER.filter(w => P.weapons[w]); const i 
 /* 近戰打中的那一刻（attack 排進 P.pendHit，拳頭伸到最長時由 updatePlayer 呼叫）：用這時候的位置和面向找打到誰 */
 const FISTS = ['jab', 'cross', 'hook', 'hookR'];
 function meleeHit(ph) {
-  const wd = WEAPONS[ph.w], fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), mul = ph.mul, kd = ph.kd, cand = []; let hit = false;
+  const wd = WEAPONS[ph.w], m = ph.prey && G.prey && G.prey.ok(ph.prey) ? ph.prey : null, yaw = m ? Math.atan2(m.x - P.x, m.z - P.z) : P.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw), mul = ph.mul, kd = ph.kd, cand = []; let hit = false; // 揮的時候鎖定了怪物：朝牠打
   for (const n of G.npcs) {
-    if (n.hp <= 0 || n.air) continue;
-    const dx = n.x - P.x, dz = n.z - P.z, d = Math.hypot(dx, dz);
-    if (d > wd.range || d < 0.01 || (dx * fx + dz * fz) / d < 0.3) continue;
+    if (n.hp <= 0 || n.air || (m && !n.und && !G.prey.foe(n))) continue; /* 正在打怪物：旁邊的路人不會被掃到 */
+    const dx = n.x - P.x, dz = n.z - P.z, d = Math.max(0.02, Math.hypot(dx, dz) - (n.und && G.prey ? G.prey.rad(n) : 0)); // 大型怪物量到身體邊緣
+    if (d > wd.range || d < 0.01 || (dx * fx + dz * fz) / Math.hypot(dx, dz) < 0.3) continue;
     cand.push({ n, d });
   }
-  cand.sort((a, b) => a.d - b.d);
+  cand.sort((a, b) => (b.n.und ? 1 : 0) - (a.n.und ? 1 : 0) || a.d - b.d); // 怪物優先
   for (let k = 0; k < cand.length && k < (wd.cleave || 1); k++) { // 一次揮擊最多打到幾個人
     const n = cand[k].n;
     E.hurtNPC(n, wd.dmg * mul * U.rand(0.85, 1.15), 'player', ph.w, fx, fz); hit = true;
@@ -162,6 +162,7 @@ function attack() {
   const wd = WEAPONS[P.cur];
   if (wd.blade && G.bladefx) { P.atkCd = 0.02; G.bladefx.press(); return; } /* 日輪刀：連段、劍氣、招式都在 bladefx.js */
   P.atkCd = wd.cd; P.yaw = cam.yaw;
+  const prey = wd.melee && G.prey ? G.prey.melee(wd.range) : null; if (prey) P.yaw = prey.yaw; // 附近有怪物：轉過去先打牠（prey.js）
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
   if (wd.melee) {
     // 空手：左刺拳 → 右直拳 → 左勾拳 → 右擺拳 連段（動作在 models.js 的 fistPose，左右拳輪流）；球棒與刀是揮擊
@@ -170,7 +171,7 @@ function attack() {
     if (P.cur === 'fist') { const combo = G.t - (P.lastAtk || -9) < 1.5 ? ((P.combo || 0) + 1) % 4 : 0, k = FISTS[combo], A = MD.ATK[k]; P.combo = combo; P.atkKind = k; P.atkDur = A.dur; P.atkCd = A.cd; mul = [0.8, 1.1, 1.2, 1.6][combo]; kd = combo === 3 ? 0.4 : 0; }
     else { P.atkKind = 'swing'; P.atkDur = 0.72; P.atkCd = Math.max(P.atkCd, 0.6); }
     P.lastAtk = G.t; P.atkT = P.atkDur; Sfx.swing();
-    P.pendHit = { t: G.t + P.atkDur * (MD.ATK[P.atkKind] || MD.ATK.swing).hit, w: P.cur, mul, kd };
+    P.pendHit = { t: G.t + P.atkDur * (MD.ATK[P.atkKind] || MD.ATK.swing).hit, w: P.cur, mul, kd, prey: prey && prey.n };
     return;
   }
   G.fillAmmo(); if ((P.ammo[P.cur] | 0) <= 0) { Sfx.click(); UI.sub('沒子彈了！（醫院旁的黑市可以補）', 1.5); P.atkCd = 0.4; return; }
@@ -179,6 +180,7 @@ function attack() {
   G.crime(P.wanted === 0 ? 1 : 0.2, P.x, P.z, { loud: !wd.quiet, kind: 'gun' }); // 滅音槍：只有附近的人聽得到
   E.panic(P.x, P.z, wd.quiet ? 12 : wd.proj ? 45 : 34);
   camera.getWorldDirection(TMP);
+  const lk = G.prey ? G.prey.aim(camera.position, TMP, wd.range, cam.cur * 0.9) : null; // 準心附近有怪物：先瞄準牠
   const o = camera.position, fpS = G.fpv && G.fpv.active(), mx = fpS ? o.x + TMP.x * 0.6 + Math.cos(cam.yaw) * -0.12 : P.x + fx * 0.6, my = fpS ? o.y + TMP.y * 0.6 - 0.12 : P.y + 1.35, mz = fpS ? o.z + TMP.z * 0.6 - Math.sin(cam.yaw) * -0.12 : P.z + fz * 0.6, n = wd.pellets || 1;
   if (G.arms) G.arms.recoil(wd, fpS);
   if (wd.proj && G.arms) { G.arms.launch(P.cur, mx, my, mz, TMP.x, TMP.y, TMP.z, o, 'player'); G.shake = Math.max(G.shake, 0.3); if (fpS) G.fpv.kick(); return; } // 火箭、榴彈：會飛的彈體
@@ -186,7 +188,7 @@ function attack() {
   for (let k = 0; k < n; k++) {
     let dx = TMP.x + U.rand(-1, 1) * wd.spread * bloom, dy = TMP.y + U.rand(-1, 1) * wd.spread * bloom, dz = TMP.z + U.rand(-1, 1) * wd.spread * bloom;
     const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
-    const h = E.fireRay(o.x, o.y, o.z, dx, dy, dz, wd.range, cam.cur * 0.9, null);
+    const h = G.prey ? G.prey.ray(o, dx, dy, dz, wd.range, cam.cur * 0.9, null, lk) : E.fireRay(o.x, o.y, o.z, dx, dy, dz, wd.range, cam.cur * 0.9, null);
     const hx = o.x + dx * h.t, hy = o.y + dy * h.t, hz = o.z + dz * h.t;
     FX.tracer(mx, my, mz, hx, hy, hz);
     if (h.npc) E.hurtNPC(h.npc, wd.dmg * (h.head ? 2.5 : 1), 'player', 'gun', dx, dz);
@@ -607,10 +609,10 @@ function updateDriving(dt, busy) {
     i.hb = K('Space');
     if (Input.hit('KeyH')) { if (v.spec.big && Sfx.airHorn) Sfx.airHorn(1); else Sfx.horn(1); E.notice('horn', v.x + Math.sin(v.yaw) * 7, v.z + Math.cos(v.yaw) * 7, 10); E.panic(v.x + Math.sin(v.yaw) * 6, v.z + Math.cos(v.yaw) * 6, 6, null, 'gun'); }
   }
-  let prompt = '[F] 下車';
+  const cv = !(G.touch && G.touch.on) && G.cockpit && G.cockpit.can(v) ? '　[V] ' + (G.fpv.on ? '第三人稱' : '駕駛座視角') : ''; let prompt = '[F] 下車' + cv;
   if (!busy) {
     for (const s of W.shops) if (s.veh && U.dist(s.x, s.z, v.x, v.z) < s.r) {
-      prompt = '[E] ' + s.name + '　　[F] 下車';
+      prompt = '[E] ' + s.name + '　　[F] 下車' + cv;
       if (Input.hit('KeyE')) { if (Math.abs(v.speed) < 4 && !v.spec.heli) openShop(s); else UI.sub('先把車停好。', 1.5); }
     }
     if (Input.hit('KeyF')) { G.exitVehicle(false); UI.prompt(''); return; }
@@ -671,7 +673,7 @@ function syncPlayer(dt) {
     if (v.type === 'scooter') { // 騎機車：坐姿、戴安全帽
       g.position.set(v.x + Math.sin(v.yaw) * MD.SEAT.z, v.y + MD.SEAT.y, v.z + Math.cos(v.yaw) * MD.SEAT.z);
       g.rotation.set(0, v.yaw, v.g.rotation.z); E.pose(P.h, { sit: true, helmet: true });
-    }
+    } else if (G.cockpit && G.cockpit.seat(v, dt)) { /* 第一人稱開車：身體坐在駕駛座裡（cockpit.js） */ } else if (!v.spec.boat) g.visible = false; // 坐在車裡：外面不可以再站著一個自己（每格確認一次）
     return;
   }
   g.visible = !((G.fpv && G.fpv.active()) || (G.arms && G.arms.scoped && G.arms.scoped())); // 走路時每格照現況決定身體要不要畫（第一人稱、狙擊鏡才藏）：洗澡、洗衣服、打電動、上班、搭公車快轉時畫面暗下來會把人藏起來，以前結束後沒有放回來，要切一次第一人稱才看得到
@@ -737,6 +739,7 @@ function updateCamera(dt) {
   cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * sens, fp ? -1.3 : P.veh && P.veh.spec.boat ? -0.85 : -0.3, fp ? 1.3 : 1.25);
   if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
   if (G.boat && G.boat.cam(camera, dt)) return; // 開快艇：水面比地面低，鏡頭有自己的算法（boat.js）
+  if (G.cockpit && G.cockpit.cam(camera, dt)) return; // 第一人稱開車、騎機車：鏡頭在駕駛的眼睛（cockpit.js）
   if (G.boutique && G.boutique.cam(camera, dt)) return; // 服飾店試穿：鏡頭對著人（boutique.js）
   if (fp) { // 第一人稱：鏡頭在眼睛，身體跟著轉；右鍵瞄準時視野縮小（放大）
     if (!G.busy) P.yaw = cam.yaw;
@@ -902,7 +905,7 @@ function frame(now) {
     } else { cam.yaw += dt * 0.06; cam.pitch = 0.34; cam.dist = 9; updateCamera(dt); GX.update(dt, P); }
   }
   UI.drawMaps(); if (G.touch && G.touch.on) G.touch.update();
-  renderer.render(scene, camera);
+  if (!(G.cockpit && G.cockpit.render(renderer, scene, camera))) renderer.render(scene, camera); // 坐在駕駛座裡：車內和街道分開畫（cockpit.js）
   if (G.fpv) G.fpv.render(renderer, camera);
   Input.endFrame();
 }

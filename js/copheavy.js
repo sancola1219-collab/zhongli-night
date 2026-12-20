@@ -8,7 +8,7 @@
 (function () {
 const W = G.world, E = G.ent, A = G.arms, TK = G.tank, HL = G.heli; if (!W || !W.ready || !E || !A || !TK || !HL) return;
 const K = 0.2, KR = 0.3, KM = 0.25; // 威力（玩家版的幾倍）：戰車主砲、直升機飛彈、直升機導彈
-const CH = G.copHeavy = { K, KR, KM, on: true, tank: null, heli: null, cdT: 0, cdH: 0, t5: 0, delayT: 6, delayH: 12, CD: 60, MAXT: 1, MAXH: 1,
+const CH = G.copHeavy = { K, KR, KM, on: true, tank: null, heli: null, cdT: 0, cdH: 0, t5: 0, came: { tank: 0, heli: 0 }, delayT: 25, delayH: 45, CD: 80, /* 五星之後 25 秒才出動戰車、45 秒才出動直升機 */ MAXT: 1, MAXH: 1,
   dmg: { shell: 430 * K, rocket: 170 * KR, missile: 520 * KM }, rad: { shell: 8.5 * 0.6, rocket: 5.5 * 0.7, missile: 7.5 * 0.6 }, stats: { shells: 0, rockets: 0, missiles: 0, spawnT: 0, spawnH: 0 } };
 const P = () => G.player, V3 = THREE.Vector3, rgb = Batch.rgb;
 const low = () => !!(G.touch && G.touch.on) || G.quality === 0; // 手機、省電：少一點彈、少一點煙
@@ -118,8 +118,10 @@ let RUN = false;
 const basePhys = E.physDrive; E.physDrive = function (v) { if (v.copAI && v.copUnit === 'tank' && !RUN) return; return basePhys.apply(this, arguments); }; // 只有這裡開得動它
 const _m = new V3(), _d = new V3();
 function los(ox, oy, oz, tx, ty, tz) { const dx = tx - ox, dy = ty - oy, dz = tz - oz, d = Math.hypot(dx, dy, dz) || 1; return W.rayHit(ox, oy, oz, dx / d, dy / d, dz / d, d, true) > d - 2.5; }
+/* 附近有怪物：警方的戰車、直升機也先打怪物（prey.js） */
+function prey(v, c, dt, x, z, R) { if (!G.prey) return null; c.monT = (c.monT || 0) - dt; if (c.monT <= 0) { c.monT = 0.5; c.mon = G.prey.near(x, z, R); } return G.prey.ok(c.mon) ? c.mon : null; }
 function tankAI(v, dt) {
-  const T = v.tk, c = v.copAI, p = P(), tg = p.veh || p, ty = (tg.y || 0) + (p.veh ? (p.veh.spec.heli ? 1.5 : 1.0) : 1.1), d = U.dist(v.x, v.z, tg.x, tg.z);
+  const T = v.tk, c = v.copAI, p = P(), mon = c.leave ? null : prey(v, c, dt, v.x, v.z, 70), tg = mon || p.veh || p, ty = (tg.y || 0) + (mon ? 1.2 : p.veh ? (p.veh.spec.heli ? 1.5 : 1.0) : 1.1), d = U.dist(v.x, v.z, tg.x, tg.z);
   if (c.leave) c.leaveT += dt;
   v.g.updateMatrixWorld(true); _m.set(0, 0.42, 1.42).applyMatrix4(T.tur.matrixWorld); // 砲耳
   c.losT -= dt; if (c.losT <= 0) { c.losT = 0.3; c.los = !p.dead && d < 170 && los(_m.x, _m.y + 0.3, _m.z, tg.x, ty, tg.z); }
@@ -159,7 +161,7 @@ function fireShell(v) {
 /* ================= 直升機：繞著人飛、比房子高；飛彈一串、導彈一枚 ================= */
 function muzzle(v, x, y, z) { const T = v.hl; v.g.position.set(v.x, v.y, v.z); v.g.rotation.set(T.pitch, v.yaw, T.roll); v.g.updateMatrixWorld(true); return _m.set(x, y, z).applyMatrix4(v.g.matrixWorld); }
 function heliAI(v, dt) {
-  const T = v.hl, c = v.copAI, p = P(), tg = p.veh || p, ty = (tg.y || 0) + (p.veh ? 1.2 : 1.1), d = U.dist(v.x, v.z, tg.x, tg.z);
+  const T = v.hl, c = v.copAI, p = P(), mon = c.leave ? null : prey(v, c, dt, p.x, p.z, 60), tg = mon || p.veh || p, ty = (tg.y || 0) + (mon || p.veh ? 1.2 : 1.1), d = U.dist(v.x, v.z, tg.x, tg.z);
   if (c.leave) c.leaveT += dt;
   // 目標點：繞著人轉（撤退：往外飛、爬高）
   c.ang += dt * 0.16 * c.dir; let gx = tg.x + Math.cos(c.ang) * c.R, gz = tg.z + Math.sin(c.ang) * c.R;
@@ -198,6 +200,7 @@ function fireMissile(v, r, tg, ty) {
   G.scene.remove(pj.mesh); pj.mesh = HL.missileMesh(pj.mesh); G.scene.add(pj.mesh); pj.mesh.position.set(pj.x, pj.y, pj.z);
   Object.assign(pj, { home: tg, heli: true, life: 7, sp: 30, turn: 0.85, spMax: 48, blindD: 32 }); // 轉彎慢、最後 32 公尺不再修正：跑起來就閃得掉
   CH.stats.missiles++; CH.lastMissile = pj; Sfx.shot('rpg', Math.min(1, Sfx.vol(v.x, v.z) * 2.5));
+  if (tg.und) return; // 打的是怪物，不用叫玩家跑
   UI.sub('警方直升機發射導彈！快跑、或躲到房子後面！', 2.5); let k = 0; const beep = () => { if (k++ < 5 && A.pj.includes(pj)) { Sfx.tone(1250, 0.07, 0.12, 'square'); setTimeout(beep, 260); } }; beep();
 }
 
@@ -207,7 +210,7 @@ function units() { return G.vehicles.filter(v => v.copUnit && !v.removed); }
 CH.units = units;
 CH.update = function (dt) {
   const p = P(); if (!p) return;
-  const want = CH.on && G.started && p.wanted >= 5 && !p.dead;
+  const want = CH.on && G.started && p.wanted >= 5 && !p.dead && !(E.wave && E.wave.over); if (!p.wanted) CH.came = { tank: 0, heli: 0 }; // 一次通緝：戰車、直升機各只來一次
   CH.t5 = want ? CH.t5 + dt : 0; CH.cdT = Math.max(0, CH.cdT - dt); CH.cdH = Math.max(0, CH.cdH - dt);
   for (const v of units()) {
     const c = v.copAI;
@@ -229,11 +232,11 @@ CH.update = function (dt) {
   if (CH.heli && (CH.heli.removed || CH.heli.dead)) CH.heli = null;
   if (want) {
     const nt = units().filter(v => v.copUnit === 'tank' && alive(v)).length, nh = units().filter(v => v.copUnit === 'heli' && alive(v)).length;
-    if (nt < CH.MAXT && CH.cdT <= 0 && CH.t5 > CH.delayT && CH.spawnTank()) UI.sub('警方出動戰車了！', 2.5);
-    if (nh < CH.MAXH && CH.cdH <= 0 && CH.t5 > CH.delayH && CH.spawnHeli()) UI.sub('警方直升機正在趕來！', 2.5);
+    if (nt < CH.MAXT && !CH.came.tank && CH.cdT <= 0 && CH.t5 > CH.delayT && CH.spawnTank()) { CH.came.tank = 1; UI.sub('警方出動戰車了！', 2.5); }
+    if (nh < CH.MAXH && !CH.came.heli && CH.cdH <= 0 && CH.t5 > CH.delayH && CH.spawnHeli()) { CH.came.heli = 1; UI.sub('警方直升機正在趕來！', 2.5); }
   }
 };
-CH.clear = function () { for (const v of units()) if (P().veh !== v) E.removeVeh(v); CH.tank = CH.heli = null; CH.t5 = 0; CH.cdT = CH.cdH = 0; };
+CH.clear = function () { for (const v of units()) if (P().veh !== v) E.removeVeh(v); CH.tank = CH.heli = null; CH.t5 = 0; CH.cdT = CH.cdH = 0; CH.came = { tank: 0, heli: 0 }; };
 /* 包住：清警察時一起收；警方的戰車、直升機不能上 */
 const baseClear = E.clearPolice; E.clearPolice = function () { baseClear.apply(this, arguments); CH.clear(); };
 const baseReach = E.reachDist; E.reachDist = function (v) { if (v.copUnit && !v.dead) return 1e9; return baseReach.apply(this, arguments); };

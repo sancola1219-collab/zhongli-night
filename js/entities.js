@@ -322,7 +322,7 @@ function roomTick() {
     if (d < 75 && !r.npc && G.t > (r.cd || 0)) {
       const ps = KEEP[r.type], look = E.randLook(); look.carry = null; look.bag = null; if (r.type === 'eatery' || r.type === 'drinks') { look.top = 'apron'; look.inner = U.pick([0xfff3d6, 0xe84393, 0x2e7d5a]); }
       r.npc = E.spawnNPC({ type: 'civ', persona: ps, name: r.type === 'home' ? U.pick(ps.names) : U.pick(ps.names), look, x: r.kx, z: r.kz, yaw: r.kyaw, homeYaw: r.kyaw, state: 'idle', indoor: true, keeper: r.type !== 'home', room: r, umb: false, trait: U.pick(r.type === 'home' ? ['timid', 'grumpy', 'brave', 'friendly'] : ['friendly', 'chill', 'grumpy', 'nosy']) });
-      if (r.type !== 'home' && Math.random() < 0.45) { const c = mkCiv({ x: r.x + U.rand(-0.8, 0.8), z: r.z + U.rand(-0.8, 0.8), yaw: U.rand(0, 6), state: 'idle', indoor: true, room: r, umb: false, cust: true }); c.homeYaw = c.yaw; r.cust = c; }
+      if (r.type !== 'home' && Math.random() < (E.isNight() ? 0.05 : 0.45)) { const c = mkCiv({ x: r.x + U.rand(-0.8, 0.8), z: r.z + U.rand(-0.8, 0.8), yaw: U.rand(0, 6), state: 'idle', indoor: true, room: r, umb: false, cust: true }); c.homeYaw = c.yaw; r.cust = c; }
     } else if (d > 105 && r.npc) { if (!r.npc.removed) E.removeNPC(r.npc); r.npc = null; if (r.cust && !r.cust.removed) E.removeNPC(r.cust); r.cust = null; }
   }
 }
@@ -508,6 +508,12 @@ function updateNPC(n, dt) {
     case 'fight': {
       const isCop = n.type === 'cop';
       if (p.dead || (isCop && p.wanted === 0)) { n.state = 'return'; n.rt = null; n.aggr = false; break; }
+      if (n.hitT > 0) n.chaseAt = 0;
+      if (isCop && n.chaseAt > G.t) { // 剛發現你：轉過來喊站住、用無線電回報，過幾秒才追（被打到就馬上還手）
+        n.losT -= dt; if (n.losT <= 0) { n.losT = 0.3; n.sees = dP < 60 && !W.segHit(n.x, n.z, p.x, p.z); }
+        n.yaw = U.angLerp(n.yaw, Math.atan2(p.x - n.x, p.z - n.z), 6 * dt); if (n.yellT === undefined || G.t - n.yellT > 12) { n.yellT = G.t; E.say(n, U.pick(['站住！不要動！', '前面那個，停下來！', '呼叫分局，這裡有狀況！', '喂！你在做什麼！']), 2.6); }
+        break;
+      }
       const rg = ((n.weapon && E.NPCGUN && E.NPCGUN[n.weapon] && E.NPCGUN[n.weapon].rng) || 34) * (isCop && E.COPK ? E.COPK.rng : 1); // 開火距離：步槍、狙擊槍比較遠（police.js）
       n.losT -= dt; if (n.losT <= 0) { n.losT = 0.3; n.sees = dP < Math.max(60, rg + 10) && !W.segHit(n.x, n.z, p.x, p.z); }
       let tx = p.x, tz = p.z, dT = dP;
@@ -1306,6 +1312,7 @@ function explode(v) {
   FX.explosion(v.x, v.z);
   // 機車油箱小，爆炸威力與範圍都比汽車小（不然一整排機車會連環爆）
   const sm = v.type === 'scooter', K = v.type === 'tanker' ? 1.8 : v.spec.big ? 1.25 : 1, R = (sm ? 5 : 9) * K, hd = sm ? 90 : 170 * K, pd = sm ? 60 : 110 * K, vd = sm ? 40 : 80 * K; // 油罐車爆炸範圍大很多
+  if (G.horde) G.horde.blast(v.x, v.z, R, hd, !!v.blame); // 一大群殭屍（horde.js）
   if (p.veh === v) { G.exitVehicle(true); G.hurtPlayer(500, null); }
   else if (!p.dead) { const d = U.dist(v.x, v.z, p.x, p.z); if (d < R) G.hurtPlayer((1 - d / R) * pd, null); }
   for (const n of G.npcs.slice()) {
@@ -1339,8 +1346,9 @@ function policeDrive(v, dt) {
   if (ai.losT <= 0) { ai.losT = 0.3; ai.sees = d < 75 && !W.segHit(v.x, v.z, p.x, p.z); }
   const tg = ai.sees ? p : (p.lastSeen || p), dT = U.dist(v.x, v.z, tg.x, tg.z);
   if (ai.mode !== 'free') {
-    ai.cruise = 21; laneDrive(v, dt);
+    ai.cruise = E.POL.cruise[p.wanted] || 21; laneDrive(v, dt);
     if (v.removed) return;
+    ai.jamT = Math.abs(v.speed) < 1 && dT > 75 ? (ai.jamT || 0) + dt : 0; ai.enT = (ai.enT || 0) + dt; /* 塞住，或在附近的路上繞了四十幾秒還到不了 */ if (d > 75 && (ai.jamT > 12 || (ai.enT > 45 && dT > 75 && E.wave.redone < 3 && (d > 150 || unseen(v.x, v.y, v.z, 0.1))))) { E.wave.redone++; E.removeVeh(v); E.polT = Math.min(E.polT, 2); E.wave.redo++; return; } // 在很遠的地方塞車塞住了：改派另一台，從別條路過來
     if (dT < 42 && (ai.sees || dT < 20)) { ai.mode = 'free'; ai.stuckT = 0; ai.rev = 0; }
     else if (!ai.sees && dT < 75) { // 到了報案地點附近卻沒看到人：停車、下車徒步搜索
       ai.nearT = (ai.nearT || 0) + dt;
@@ -1361,13 +1369,16 @@ function policeDrive(v, dt) {
   else ai.stuckT = 0;
   E.physDrive(v, thr, st, false, dt);
 }
+/* 警察來得多快（照星數 0～5）：cruise 警車趕來的速度、gap 兩台警車隔幾秒、join 多遠以內的巡邏員警會加入。2026-12-20 使用者說警察來得太快、來不及跑，全部放慢 */
+E.POL = { cruise: [11, 13, 14.5, 17, 20, 21], gap: [40, 40, 32, 22, 14, 10], join: [0, 24, 28, 38, 45, 45] };
 function spawnPoliceCar() {
   // 警方只知道「最後目擊地點」：沒看到人的時候，增援是往那裡派，而不是憑空出現在玩家身邊
   const p = G.player, tg = p.seen ? p : (p.lastSeen || p);
-  for (let t = 0; t < 6; t++) {
-    const ne = randomEdgeNear(tg.x, tg.z, 80, 150, e => e.c <= 7); if (!ne) continue;
+  const rd = E.wave.redo > 0; // 前一台一直繞路到不了：換的這台從近一點、鏡頭看不到的路口過來
+  for (let t = 0; t < (rd ? 14 : 6); t++) {
+    const hot = p.wanted >= 3, ne = randomEdgeNear(tg.x, tg.z, rd ? 70 : hot ? 110 : 140, rd ? 115 : hot ? 190 : 230, e => e.c <= 7); if (!ne) continue; // 從比較遠的地方開過來（一兩顆星更遠）
     if (ne.e.mw && ((p.veh || p).y || 0) < 1.5 && W.edgeY(ne.e, ne.s) > 1) continue; /* 玩家在地面：警車不要派到高架的國道上 */
-    if (U.dist(ne.x, ne.z, p.x, p.z) < 65) continue;
+    if (U.dist(ne.x, ne.z, p.x, p.z) < (rd ? 68 : hot ? 90 : 115) || (rd && t < 11 && !unseen(ne.x, 0, ne.z, 0.1))) continue;
     const d0 = W.edgePt(ne.e, ne.s, 0); let fwd = (d0.dx * (tg.x - ne.x) + d0.dz * (tg.z - ne.z)) >= 0; if (!allowed(ne.e, fwd)) fwd = !fwd;
     const v = makeAIOn('police', ne.e, fwd, ne.s); if (!v) continue;
     v.ai.police = true; v.ai.cruise = 21;
@@ -1619,7 +1630,10 @@ E.reachDist = function (v, x, z) {
 E.bigPlace = bigPlace;
 
 /* ================= 警察系統 ================= */
-E.clearWanted = function () { const p = G.player; p.wanted = 0; p.heat = 0; p.evadeT = 0; p.seen = false; p.lastSeen = null; E.dispatched = false; };
+/* 2026-12-20 使用者說「警察只出現一次」：每次被通緝只來一批（wave）。n 已派幾台、t0 第一台出發的時間、over 這一批都沒了（不會再有人來，過幾秒通緝就解除） */
+E.wave = { n: 0, t0: 0, redo: 0, redone: 0, over: 0 };
+E.waveOpen = () => { const w = E.wave; return !w.over && (!w.n || w.redo > 0 || G.t - w.t0 < 26); };
+E.clearWanted = function () { const p = G.player; p.wanted = 0; p.heat = 0; p.evadeT = 0; p.seen = false; p.lastSeen = null; E.dispatched = false; E.carSent = 0; E.wave = { n: 0, t0: 0, redo: 0, redone: 0, over: 0 }; };
 E.clearPolice = function () {
   for (const n of G.npcs) if (n.report) { n.report = null; if (n.state === 'call') { n.state = 'return'; n.rt = null; } }
   for (const v of G.vehicles.slice()) if (v.police && (v.ai || v.derelict)) E.removeVeh(v);
@@ -1627,21 +1641,21 @@ E.clearPolice = function () {
 };
 E.updatePolice = function (dt) {
   const p = G.player;
-  let seen = false, sirenD = 1e9, cars = 0, cops = 0;
+  let seen = false, sirenD = 1e9, cars = 0, cops = 0, here = false; const L0 = p.lastSeen || p; // here：有警察已經到了最後看到你的地方
   for (const v of G.vehicles.slice()) {
     if (!v.police || v.dead) continue;
     const d = U.dist(v.x, v.z, p.x, p.z), act = !!(v.ai && v.ai.police && p.wanted > 0);
-    if (act) { cars++; if (d < sirenD) sirenD = d; if (v.ai.sees) seen = true; }
+    if (act) { cars++; if (d < sirenD) sirenD = d; if (v.ai.sees) seen = true; if (U.dist(v.x, v.z, L0.x, L0.z) < 45) here = true; }
     if (v.lights) { const on = act || (v.flash && p.wanted > 0), ph = Math.floor(G.t * 6) % 2; v.lights[0].visible = on && ph === 0; v.lights[1].visible = on && ph === 1; }
     if (v.derelict && d > 130) E.removeVeh(v);
   }
-  for (const n of G.npcs) if (n.type === 'cop' && n.hp > 0 && n.state === 'fight') { cops++; if (n.sees) seen = true; }
+  for (const n of G.npcs) if (n.type === 'cop' && n.hp > 0 && n.state === 'fight') { cops++; if (n.sees) seen = true; if (U.dist(n.x, n.z, L0.x, L0.z) < 45) here = true; }
   if (p.wanted > 0 && !p.dead) {
-    for (const n of G.npcs) // 附近巡邏員警加入
-      if (n.type === 'cop' && n.hp > 0 && !n.air && (n.state === 'walk' || n.state === 'return') && U.dist(n.x, n.z, p.x, p.z) < 45 && !W.segHit(n.x, n.z, p.x, p.z)) { n.state = 'fight'; n.losT = 0; }
+    const WV = E.wave; if (E.waveOpen()) for (const n of G.npcs) // 附近巡邏員警加入（只有這一批還在路上的時候）
+      if (n.type === 'cop' && n.hp > 0 && !n.air && (n.state === 'walk' || n.state === 'return') && U.dist(n.x, n.z, p.x, p.z) < E.POL.join[p.wanted] && !W.segHit(n.x, n.z, p.x, p.z)) { n.state = 'fight'; n.losT = 0; n.chaseAt = G.t + U.rand(2.5, 4); }
     p.seen = seen;
     if (seen) { p.lastSeen = { x: p.x, z: p.z, t: G.t }; p.seenVeh = p.veh; p.evadeT = 0; }
-    else if (E.dispatched || cops > 0) { // 警察到了才開始找人；還在路上的時候不會「甩掉」
+    else if (here || (E.carSent && G.t - E.carSent > 100) || U.dist(p.x, p.z, (p.lastSeen || p).x, (p.lastSeen || p).z) > (E.dispatched ? 30 : E.searchRadius())) { // 警察到了才開始找人。還在路上的時候：站在現場不動不會自己沒事，跑出搜索圈才算在甩掉
       const ls = p.lastSeen || p, R = E.searchRadius();
       let rate = 1;
       const dl = U.dist(p.x, p.z, ls.x, ls.z);
@@ -1652,8 +1666,12 @@ E.updatePolice = function (dt) {
       if (p.evadeT > E.evadeNeed()) { E.clearWanted(); UI.sub('你甩掉警察了。', 3); }
     }
     E.polT -= dt;
-    if (E.polT <= 0 && cars < [0, 1, 1, 2, 2, 3][p.wanted] && cops < [0, 2, 3, 5, 6, 8][p.wanted]) /* 警車、警察人數比以前少（一兩顆星有逃跑的空間） */ { E.polT = p.wanted >= 3 ? 7 : 11; if (spawnPoliceCar()) E.dispatched = true; }
+    const quota = [0, 1, 1, 2, 2, 3][p.wanted]; // 這一批幾台車：照出發時的星數
+    if (E.polT <= 0 && E.waveOpen() && (WV.n < quota || WV.redo > 0)) { E.polT = 5; if (spawnPoliceCar()) { E.dispatched = true; E.carSent = E.carSent || G.t; if (WV.redo > 0) WV.redo--; else { if (!WV.n) WV.t0 = G.t; WV.n++; } } }
     if (cops > 0) E.dispatched = true;
+    /* 這一批都倒下或離開了：不會再有人來，十秒後通緝解除 */
+    if (!WV.over && WV.n && !E.waveOpen() && cars + cops === 0 && !(G.copHeavy && G.copHeavy.units().some(v => v.copAI))) { WV.over = G.t; UI.sub('這一批警察都沒了，不會再有人來。', 3); }
+    if (WV.over && cars + cops === 0 && !seen && G.t - WV.over > 10) E.clearWanted();
   } else p.seen = false;
   Sfx.siren(p.wanted > 0 && sirenD < 120, 1 / (1 + sirenD / 45));
 };
@@ -1734,9 +1752,9 @@ function parkTick(max) {
 E.parkTick = parkTick;
 function populateLocal() {
   for (let k = 0; k < 15; k++) parkTick(40);
-  for (let i = 0; i < E.N_TRAFFIC; i++) E.spawnTraffic(0);
-  for (let i = 0; i < E.N_CIV; i++) E.spawnCiv(0);
-  for (let i = 0; i < 9; i++) E.spawnPatrolCop(0);
+  const [pk, tk] = E.isNight() ? E.popK() : [1, 1]; for (let i = 0; i < E.N_TRAFFIC * tk; i++) E.spawnTraffic(0);
+  for (let i = 0; i < E.N_CIV * pk; i++) E.spawnCiv(0);
+  for (let i = 0; i < (pk < 1 ? 1 : 9); i++) E.spawnPatrolCop(0);
 }
 /* 傳送（讀檔、坐車、重生）之後：把原地的路人、車流收掉，在新位置附近重新安排 */
 E.repopulate = function () {
@@ -1746,8 +1764,8 @@ E.repopulate = function () {
   for (const s of PARK) if (s.v && s.v.removed) s.v = null;
   let civ = 0, tr = 0; for (const n of G.npcs) if (n.type === 'civ' && !n.indoor) civ++; for (const v of G.vehicles) if (v.ai && !v.ai.police) tr++;
   for (let k = 0; k < 15; k++) parkTick(40);
-  for (let i = tr; i < E.N_TRAFFIC; i++) E.spawnTraffic(0);
-  for (let i = civ; i < E.N_CIV; i++) E.spawnCiv(0);
+  const [pk, tk] = E.isNight() ? E.popK() : [1, 1]; for (let i = tr; i < E.N_TRAFFIC * tk; i++) E.spawnTraffic(0);
+  for (let i = civ; i < E.N_CIV * pk; i++) E.spawnCiv(0);
 };
 E.populate = function () {
   populateLocal();
@@ -1756,6 +1774,9 @@ E.populate = function () {
   for (const s of W.shops) if (!s.noMarker) s.marker = FX.marker(s.x, s.z, new THREE.Color(s.color).getHex(), s.veh ? 3.4 : 1.1, false);
 };
 /* 熱鬧的地方人特別多：車站前、SOGO、夜市（晚上）、廟口。玩家在附近時，在那一帶多放幾群人（一樣走人行道、結伴、圍著聊天）；手機版 N_CIV 少，跟著按比例少 */
+/* 2026-12-20 使用者要的：晚上（8 點到早上 5 點，怪物出沒的時間）街上的人只剩白天的十分之一：路人、熱鬧地點、開車的、巡邏員警都算 */
+E.NIGHTK = 0.1; E.isNight = h => { h = h === undefined ? G.clock : h; return h >= 20 || h < 5; };
+E.popK = () => { const h = G.clock; return E.isNight(h) ? [E.NIGHTK, E.NIGHTK] : [h < 7 ? 0.55 : h < 10 ? 0.85 : h < 17 ? 0.8 : 1, h < 7 ? 0.65 : 1]; };
 const HOT = [{ id: 'station', n: 34, h: [6, 24.5], r: 75 }, { id: 'sogo', n: 22, h: [10, 23], r: 60 }, { id: 'market', n: 28, h: [16.5, 25.5], r: 60 }, { id: 'market2', n: 18, h: [16.5, 25.5], r: 55 }, { id: 'temple', n: 14, h: [6, 21.5], r: 45 }];
 E.HOT = HOT; E.hotOn = true;
 function hotTick(popF) {
@@ -1763,12 +1784,25 @@ function hotTick(popF) {
   for (const s of HOT) {
     const a = A[s.id]; if (!a) continue; const x = a.cx !== undefined ? a.cx : a.x, z = a.cz !== undefined ? a.cz : a.z;
     const open = (h >= s.h[0] && h < s.h[1]) || (h + 24 >= s.h[0] && h + 24 < s.h[1]);
-    const want = open && U.dist(x, z, p.x, p.z) < 260 ? Math.round(s.n * k0 * Math.max(popF, 0.5)) : 0;
+    const want = open && U.dist(x, z, p.x, p.z) < 260 ? Math.round(s.n * k0 * (E.isNight() ? E.NIGHTK : Math.max(popF, 0.5))) : 0;
     let have = 0; for (const n of G.npcs) if (n.hp > 0 && (n.hot === s.id || (n.leader && n.leader.hot === s.id))) have++;
+    if (E.isNight() && have > want) for (const n of G.npcs) if (n.hot === s.id) n.hot = null; // 晚上收攤了：這些人也跟著回家
     for (let k = 0; k < 2 && have < want; k++) { const n = E.spawnCiv(48, { x, z, r: s.r, id: s.id }); if (!n) break; have++; for (const m of G.npcs) if (m.leader === n) have++; }
   }
 }
 E.hotTick = hotTick;
+/* 天黑了：大家趕著回家。鏡頭看不到的直接收掉，看得到的用跑的離開，跑出視線才收。車子也一樣，慢慢開走 */
+const HOMEW = ['天黑了，快回家！', '不要再逛了，快走！', '晚上外面不安全啦！', '快點，門要鎖了！'];
+const unseen = (x, y, z, r) => { const c = G.camera; if (!c) return true; const q = GHV.set(x, (y || 0) + 1, z).project(c); if (q.z > 1 || Math.abs(q.x) > 1.06 + (r || 0)) return true; return W.segHit(c.position.x, c.position.z, x, z); }, GHV = new THREE.Vector3();
+function goHome(nc, nt) {
+  const p = G.player; let rm = 0, run = 0;
+  if (nc > 0) for (const n of G.npcs.slice()) {
+    if (nc <= 0 || rm >= 14) break; if (n.removed || n.type !== 'civ' || n.temp || n.indoor || n.mission || n.leader || n.report || n.inc || n.real || n.air || n.keep || n.hp <= 0) continue; const d = U.dist(n.x, n.z, p.x, p.z);
+    if (d > 16 && (d > 185 || unseen(n.x, n.y, n.z))) { for (const f of G.npcs.slice()) if (f.leader === n) { E.removeNPC(f); nc--; } E.removeNPC(n); nc--; rm++; }
+    else if (run < 5 && !(n.homeT > G.t) && (n.state === 'walk' || n.state === 'chat' || n.state === 'idle' || n.state === 'return')) { n.homeT = G.t + 14; run++; n.state = 'flee'; n.fleeT = U.rand(9, 13); n.fast = U.rand(2.6, 3.8); n.fx = p.x + U.rand(-6, 6); n.fz = p.z + U.rand(-6, 6); for (const f of G.npcs) if (f.leader === n) { f.state = 'flee'; f.fleeT = n.fleeT; f.fast = n.fast; f.fx = n.fx; f.fz = n.fz; } if (Math.random() < 0.25 && d < 24) E.say(n, U.pick(HOMEW), 2.4); }
+  }
+  if (nt > 0) { let k = 0; for (const v of G.vehicles.slice()) { if (k >= Math.min(4, nt)) break; if (!v.ai || v.ai.police || v.mission || v.keep || v.unit || v === p.veh) continue; const d = U.dist(v.x, v.z, p.x, p.z); if (d < 45 || (d < 170 && !unseen(v.x, v.y, v.z, 0.1))) continue; E.removeVeh(v); k++; } }
+}
 function spawnerTick() {
   const p = G.player;
   let civ = 0, traffic = 0, patrol = 0;
@@ -1791,15 +1825,16 @@ function spawnerTick() {
     if (v.ai && !v.ai.police) traffic++;
   }
   // 深夜街上人車少、傍晚最熱鬧；多出來的人在看不到的地方慢慢散去
-  const hr = G.clock, popF = hr < 1 ? 0.6 : hr < 5 ? 0.3 : hr < 7 ? 0.55 : hr < 10 ? 0.85 : hr < 17 ? 0.8 : hr < 22 ? 1 : 0.75, trF = hr < 5 ? 0.4 : hr < 7 ? 0.65 : 1;
+  const night = E.isNight(), [popF, trF] = E.popK();
   const cT = Math.round(E.N_CIV * popF), tT = Math.round(E.N_TRAFFIC * trF);
   for (let k = 0; k < 3 && civ < cT; k++) { E.spawnCiv(70); civ += 2; }
   for (let k = 0; k < 3 && traffic < tT; k++) { E.spawnTraffic(85); traffic++; }
   hotTick(popF);
-  if (civ > cT + 8) { let rm = 0; for (const n of G.npcs.slice()) { if (rm >= 4) break; if (n.type !== 'civ' || n.temp || n.indoor || n.mission || n.leader || n.report || n.state !== 'walk' || n.h.g.visible) continue; if (U.dist(n.x, n.z, p.x, p.z) < 60) continue; for (const f of G.npcs.slice()) if (f.leader === n) E.removeNPC(f); E.removeNPC(n); rm++; } }
-  if (traffic > tT + 4) { let rm = 0; for (const v of G.vehicles.slice()) { if (rm >= 2) break; if (!v.ai || v.ai.police || v.g.visible || U.dist(v.x, v.z, p.x, p.z) < 90) continue; E.removeVeh(v); rm++; } }
+  if (night) { goHome(civ - cT, traffic - tT); if (patrol > 1) for (const n of G.npcs.slice()) if (patrol > 1 && n.type === 'cop' && n.patrol && !n.temp && n.hp > 0 && (n.state === 'walk' || n.state === 'return') && U.dist(n.x, n.z, p.x, p.z) > 16 && (U.dist(n.x, n.z, p.x, p.z) > 185 || unseen(n.x, n.y, n.z))) { E.removeNPC(n); patrol--; } } // 巡邏員警晚上也只留一個
+  else if (civ > cT + 8) { let rm = 0; for (const n of G.npcs.slice()) { if (rm >= 4) break; if (n.type !== 'civ' || n.temp || n.indoor || n.mission || n.leader || n.report || n.state !== 'walk' || n.h.g.visible) continue; if (U.dist(n.x, n.z, p.x, p.z) < 60) continue; for (const f of G.npcs.slice()) if (f.leader === n) E.removeNPC(f); E.removeNPC(n); rm++; } }
+  if (!night && traffic > tT + 4) { let rm = 0; for (const v of G.vehicles.slice()) { if (rm >= 2) break; if (!v.ai || v.ai.police || v.g.visible || U.dist(v.x, v.z, p.x, p.z) < 90) continue; E.removeVeh(v); rm++; } }
   roomTick();
-  if (patrol < 9) E.spawnPatrolCop(90);
+  if (patrol < (night ? 1 : 9)) E.spawnPatrolCop(90);
   E.respawnQ.length = 0;
   for (let i = E.respawnQ.length - 1; i >= 0; i--) {
     const q = E.respawnQ[i]; if (G.t < q.t) continue;
@@ -1863,7 +1898,7 @@ function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {
 E.fireRay = function (ox, oy, oz, dx, dy, dz, range, minT, ignoreVeh) {
   let hit = { t: W.rayHit(ox, oy, oz, dx, dy, dz, range, false) };
   for (const n of G.npcs) {
-    if (n.hp <= 0 || n.und) continue; // 殭屍照身體每一段判定（undead.js 包在外面）
+    if (n.hp <= 0 || n.und || E.rayUnd) continue; // 殭屍照身體每一段判定（undead.js 包在外面）；rayUnd：瞄著怪物時擋在中間的路人不算（prey.js）
     const ex = n.x - ox, ez = n.z - oz; if (ex * dx + ez * dz < -2) continue;
     for (let k = 0; k < 3; k++) {
       const t = raySphere(ox, oy, oz, dx, dy, dz, n.x, n.y + (k === 0 ? 0.5 : k === 1 ? 1.05 : 1.55), n.z, k === 2 ? 0.24 : 0.45);

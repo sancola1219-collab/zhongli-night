@@ -106,7 +106,7 @@ TC.update = function () {
   show(btn.tcJump, true); label(btn.tcJump, boat ? '急停' : heli ? '上升' : veh ? '手煞車' : p.swim ? '上岸' : '跳'); // 游泳時：游到矮岸邊按這個爬上去
   show(btn.tcHorn, veh && !heli); show(btn.tcWpn, !veh); label(btn.tcWpn, w.name); show(btn.tcTaxi, !veh); show(btn.tcSleep, !veh);
   show(btn.tcEat, !veh && !!(G.meal && G.meal.carry && !p.sit && !p.eatWalk)); label(btn.tcEat, G.meal && G.meal.carry && /cup|can/.test(G.meal.carry.kind) ? '喝' : '吃');
-  show(btn.tcView, !veh || boat); label(btn.tcView, (boat ? G.boat.fp : G.fpv && G.fpv.on) ? '第三人稱' : '第一人稱'); // 按一下切換第一人稱（開車時不能切）
+  show(btn.tcView, !veh || boat || (G.cockpit && G.cockpit.can(p.veh))); label(btn.tcView, (boat ? G.boat.fp : G.fpv && G.fpv.on) ? '第三人稱' : '第一人稱'); // 按一下切換第一人稱（開車、騎車時是駕駛座視角；戰車、直升機沒有）
   show(btn.tcCrouch, !veh && !p.act && !p.sit); label(btn.tcCrouch, p.crouch ? '站起來' : '蹲下'); show(btn.tcAct, !veh && !p.sit); label(btn.tcAct, p.act ? '起來' : '動作'); // 蹲下、動作選單（坐地上、躺、跳舞）
 };
 })();

@@ -614,12 +614,14 @@ function wearGear(n, dt) { // 一個人的金項鍊、香菸跟著骨架（任�
     }
   }
 }
+/* 晚上（怪物出沒的時間）街上的人只剩十分之一：十個堂口只有一個還有人站著，其他的趁沒人看到時散掉 */
+const home = s => !!(E.isNight && E.isNight()) && W.hash(Math.round(s.x) + 5, Math.round(s.z) - 3) > (E.NIGHTK || 0.1);
 function spawnTick() {
   const S = ensureSites(); if (!S) return; const p = P(), max = MOB() ? 2 : 3, hr = G.clock;
-  for (const c of GK.crews.slice()) { if (c.attacker) { const war = GK.war && GK.war.a === c; if (!c.list.some(m => !m.removed) || (!war && c.mode !== 'hostile' && c.list.every(m => m.removed || U.dist(m.x, m.z, p.x, p.z) > 110))) removeCrew(c); continue; } /* 火拼完：活著的走掉時收掉、屍體 crewTick 收 */ const d = U.dist(c.site.x, c.site.z, p.x, p.z); if (c.mode !== 'hostile' && !c.war && d > 250) removeCrew(c); else if (!living(c).length && d > 90) { c.site.cool = G.t + 600; removeCrew(c); } } // 被滅掉的堂口 10 分鐘後才會再有人
+  for (const c of GK.crews.slice()) { if (c.attacker) { const war = GK.war && GK.war.a === c; if (!c.list.some(m => !m.removed) || (!war && c.mode !== 'hostile' && c.list.every(m => m.removed || U.dist(m.x, m.z, p.x, p.z) > 110))) removeCrew(c); continue; } /* 火拼完：活著的走掉時收掉、屍體 crewTick 收 */ const d = U.dist(c.site.x, c.site.z, p.x, p.z); if (c.mode !== 'hostile' && !c.war && (d > 250 || (home(c.site) && d > 35 && !inView(c.site.x, c.site.z, 0.4)))) removeCrew(c); else if (!living(c).length && d > 90) { c.site.cool = G.t + 600; removeCrew(c); } } // 被滅掉的堂口 10 分鐘後才會再有人
   if (GK.crews.filter(c => !c.attacker).length >= max) return;
   const cand = S.filter(s => !GK.crews.some(c => c.site === s) && !(s.cool > G.t)).map(s => ({ s, d: U.dist(s.x, s.z, p.x, p.z) })).filter(o => o.d < 190 && o.d > 32).sort((a, b) => a.d - b.d);
-  for (const o of cand) { const g = GBY[o.s.gid], on = (hr >= g.hours[0] && hr < g.hours[1]) || (hr + 24 >= g.hours[0] && hr + 24 < g.hours[1]); if (!on) continue; if (o.d < 75 && inView(o.s.x, o.s.z, 0.45)) continue; spawnCrew(o.s); break; }
+  for (const o of cand) { const g = GBY[o.s.gid], on = (hr >= g.hours[0] && hr < g.hours[1]) || (hr + 24 >= g.hours[0] && hr + 24 < g.hours[1]); if (!on || home(o.s)) continue; if (o.d < 75 && inView(o.s.x, o.s.z, 0.45)) continue; spawnCrew(o.s); break; }
 }
 GK.update = function (dt) {
   if (GK.off) { if (GK.crews.length) GK.clear(); return; }

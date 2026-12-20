@@ -245,18 +245,18 @@ function muzzle(v, x, y, z) { v.g.position.set(v.x, v.y, v.z); v.g.rotation.set(
 HL.stats = { rockets: 0, missiles: 0, hits: 0 };
 HL.missileMesh = old => missileMesh(old); /* 警方直升機（copheavy.js）也用 */
 function fireRocket(v) {
-  const T = v.hl; T.cd = 0.12; T.side = -T.side; const m = muzzle(v, T.side * 1.38 + U.rand(-0.12, 0.12), 1.0 + U.rand(-0.1, 0.1), 0.6), cam = G.camera; cam.getWorldDirection(_d);
+  const T = v.hl; T.cd = 0.12; T.side = -T.side; const m = muzzle(v, T.side * 1.38 + U.rand(-0.12, 0.12), 1.0 + U.rand(-0.1, 0.1), 0.6), cam = G.camera; cam.getWorldDirection(_d); if (G.prey) G.prey.aim(cam.position, _d, 280, (G.cam.cur || 12) * 0.9, v, _c.set(v.x, v.y + 1.2, v.z)); // 準心附近有怪物：先打怪物
   const ws = 88 + Math.max(0, v.speed); A.launch('rpg', m.x, m.y, m.z, _d.x, _d.y, _d.z, cam.position, 'player', { kind: 'rocket', vel: ws, R: 5.5, D: 170, ignore: v, wd: { spread: 0.006, vel: ws } });
   HL.stats.rockets++; Sfx.shot('rpg', 0.55); G.shake = Math.max(G.shake, 0.1); crimeShot(v);
 }
 function crimeShot(v) { G.crime(P().wanted === 0 ? 2 : 0.15, v.x, v.z, { loud: true, kind: 'gun' }); if (!(v.hl.pan > G.t)) { v.hl.pan = G.t + 0.8; E.panic(v.x, v.z, 50, null, 'gun'); } }
 let MSL = null;
 function missileMesh(old) { const g = new THREE.Group(), m = new THREE.Mesh(MSL || (MSL = cg('missile', missileGeo)), G.mat.pbr); g.add(m); const gl = old && old.userData.glow; if (gl) { gl.position.set(0, 0, 0.95); g.add(gl); g.userData.glow = gl; } g.userData.shared = true; return g; }
-const tgtPos = (t, o) => o.set(t.x, (t.y || 0) + (t.spec ? (t.spec.heli ? 1.5 : 0.8) : 1.05), t.z);
+const tgtPos = (t, o) => t.und && G.prey ? G.prey.pt(t, o) : o.set(t.x, (t.y || 0) + (t.spec ? (t.spec.heli ? 1.5 : 0.8) : 1.05), t.z);
 const tgtOK = t => t && !t.removed && !t.dead && t.hp > 0;
 function fireMissile(v) {
   const T = v.hl, L = HL.lock, r = T.mis.find(q => q.t <= 0);
-  if (!L || L.k < 1 || !tgtOK(L.t)) { if (!(T.msgT > G.t)) { T.msgT = G.t + 1; UI.sub('導彈還沒鎖定：準心對著車子、戰車、警察，等框變紅再發射。', 1.8); Sfx.click(); } return false; }
+  if (!L || L.k < 1 || !tgtOK(L.t)) { if (!(T.msgT > G.t)) { T.msgT = G.t + 1; UI.sub('導彈還沒鎖定：準心對著怪物、車子、戰車、警察，等框變紅再發射。', 1.8); Sfx.click(); } return false; }
   if (!r || T.mcd > 0) { Sfx.click(); return false; }
   r.t = 3.5; r.m.visible = false; T.mcd = 0.45; const m = muzzle(v, r.x, r.y - 0.1, 0.4), s = Math.sin(v.yaw), c = Math.cos(v.yaw);
   const pj = A.launch('rpg', m.x, m.y, m.z, s, -0.05, c, null, 'player', { kind: 'rocket', vel: 34 + Math.max(0, v.speed), R: 7.5, D: 520, ignore: v, wd: { spread: 0, vel: 34 } });
@@ -285,8 +285,8 @@ function seek(v, dt) {
     T.sk = 0.12; if (L && !seen(L.t)) { L.lost = (L.lost || 0) + 1; if (L.lost > 5) L = HL.lock = null; } else if (L) L.lost = 0;
     const cand = []; for (const q of G.vehicles) { if (q === v || q.dead || q.hp <= 0 || q.tow || q.removed) continue; const d = U.dist(q.x, q.z, v.x, v.z); if (d > 280) continue; const a = ang(q); if (a > 0.19) continue; cand.push([a * (q.police || q.copUnit || (q.spec.turret && !q.mine) ? 0.55 : q.mine ? 3 : q.ai ? 0.9 : 1.15) + d * 0.0002, q]); }
     for (const n of G.npcs) { if (n.hp <= 0 || n.indoor || !(n.type === 'cop' || n.state === 'fight' || (n.type === 'gang' && n.crew && n.crew.mode === 'hostile'))) continue; const d = U.dist(n.x, n.z, v.x, v.z); if (d > 200) continue; const a = ang(n); if (a > 0.17) continue; cand.push([a * 0.7 + d * 0.0002, n]); }
-    cand.sort((a, b) => a[0] - b[0]); let best = null; for (let i = 0; i < Math.min(5, cand.length); i++) if (seen(cand[i][1])) { best = cand[i]; break; }
-    if (best && (!L || (best[1] !== L.t && best[0] < ang(L.t) * 0.55 - 0.01))) { L = HL.lock = { t: best[1], k: 0 }; Sfx.tone(700, 0.04, 0.08, 'square'); }
+    if (G.prey) G.prey.cands(cand, v.x, v.z, 260, ang, 0.3); /* 怪物優先 */ cand.sort(G.prey ? G.prey.order : (a, b) => a[0] - b[0]); let best = null; for (let i = 0; i < Math.min(12, cand.length); i++) if (seen(cand[i][1])) { best = cand[i]; break; }
+    if (best && (!L || (G.prey && G.prey.better(best[1], L)) || (best[1] !== L.t && !(L.t.und && !best[1].und) && best[0] < ang(L.t) * 0.55 - 0.01))) { L = HL.lock = { t: best[1], k: 0 }; Sfx.tone(700, 0.04, 0.08, 'square'); }
   }
   if (L) { const was = L.k; L.k = Math.min(1, L.k + dt / 0.65); if (was < 1 && L.k >= 1) { Sfx.tone(1400, 0.09, 0.14, 'square'); } else if (L.k < 1) { L.bp = (L.bp || 0) - dt; if (L.bp <= 0) { L.bp = 0.16; Sfx.tone(900, 0.03, 0.06, 'square'); } } }
 }
