@@ -264,32 +264,32 @@ function stepBlood(dt) {
 /* x y z 中心、R 威力半徑；o.kind：rocket／grenade／shell／car／tanker／big／scooter（車子的爆炸由 FX.explosion 自動判斷） */
 function boom(x, y, z, R, o) {
   if (!init()) return; o = o || {}; VF.stats.boom++;
-  const s = R / 7, gy = W.groundY(x, z), low = y - gy < 3.5, Lod = lod(x, z) * (o.lite ? 0.45 : 1), N = k => Math.max(1, Math.round(k * Lod)), big = s > 1.4;
+  const bl = o.kind === 'blade', sk = bl ? 0.38 : 1, s = R / 7, gy = W.groundY(x, z), low = y - gy < 3.5, Lod = lod(x, z) * (o.lite ? 0.45 : 1), N = k => Math.max(1, Math.round(k * Lod)), big = s > 1.4;
   VF.lastBoom = { x, y, z, R, big, low, kind: o.kind || null, t: G.t }; VF.boomLog.push(VF.lastBoom); if (VF.boomLog.length > 16) VF.boomLog.shift();
   // 1. 閃光：一瞬間的白光，附近被照亮
-  puff('flare', { x, y: y + 0.4 * s, z, life: 0.16, s0: 4 * s, s1: 18 * s, a0: 1, a1: 0, drag: 0, c0: 0xffffff, c1: 0xffd9a0, must: true });
-  puff('flare', { x, y: y + 0.6 * s, z, life: 0.45, s0: 6 * s, s1: 11 * s, a0: 0.6, a1: 0, drag: 0, c0: 0xffc070, c1: 0xff6a20, must: true });
+  puff('flare', { x, y: y + 0.4 * s, z, life: bl ? 0.1 : 0.16, s0: 4 * s, s1: (bl ? 7 : 18) * s, a0: bl ? 0.7 : 1, a1: 0, drag: 0, c0: 0xffffff, c1: 0xffd9a0, must: true });
+  puff('flare', { x, y: y + 0.6 * s, z, life: bl ? 0.3 : 0.45, s0: (bl ? 3 : 6) * s, s1: (bl ? 6 : 11) * s, a0: bl ? 0.35 : 0.6, a1: 0, drag: 0, c0: 0xffc070, c1: 0xff6a20, must: true });
   light(x, y + 1.5 * s, z, (big ? 16 : 11) * Math.min(1.8, s), 26 + R * 4, big ? 1.2 : 0.7, 0);
   // 2. 火球：白 → 黃 → 橘 → 暗紅，往外膨脹、翻滾往上；每一團燒完都變成黑煙往上竄
-  const nf = N(big ? 34 : 22);
+  const nf = N(bl ? 12 : big ? 34 : 22);
   for (let i = 0; i < nf; i++) {
     const a = Math.random() * 6.28, up = Math.pow(Math.random(), 0.7), sp = U.rand(2.5, 9) * s, r0 = U.rand(0, 0.7) * s;
     puff('fire', { x: x + Math.cos(a) * r0, y: y + U.rand(0, 0.8) * s, z: z + Math.sin(a) * r0, vx: Math.cos(a) * sp * (1 - up * 0.55), vy: up * sp + U.rand(0.5, 2), vz: Math.sin(a) * sp * (1 - up * 0.55),
-      drag: 2.6, buoy: U.rand(2, 5) * (big ? 1.4 : 1), life: U.rand(0.55, 1.15) * (big ? 1.35 : 1), s0: U.rand(1.0, 2.0) * s, s1: U.rand(3.2, 6.2) * s, a0: 0.95, a1: 0, c0: 0xfffbe8, c1: 0xffa030, c2: 0x8a1c04, mid: 0.3, vr: U.rand(-2.5, 2.5), delay: i < 8 ? 0 : U.rand(0, 0.1),
-      die: p => puff('smoke', { x: p.x, y: p.y, z: p.z, vx: p.vx * 0.3, vy: U.rand(1.5, 3.5) * (big ? 1.4 : 1), vz: p.vz * 0.3, drag: 0.6, buoy: 0.6, life: U.rand(3.5, 7) * (big ? 1.3 : 1), s0: p.s1 * 0.75, s1: p.s1 * U.rand(1.6, 2.4), a0: 0.85, a1: 0, c0: 0x0e0c0a, c1: 0x3a3632, c2: 0x8a8682, mid: 0.35, vr: U.rand(-0.4, 0.4), fadeIn: 0.04 }) });
+      drag: 2.6, buoy: U.rand(2, 5) * (big ? 1.4 : 1), life: U.rand(0.55, 1.15) * (big ? 1.35 : 1), s0: U.rand(1.0, 2.0) * s * (bl ? 0.7 : 1), s1: U.rand(3.2, 6.2) * s * (bl ? 0.62 : 1), a0: bl ? 0.8 : 0.95, a1: 0, c0: bl ? 0xffd070 : 0xfffbe8, c1: bl ? 0xff7a18 : 0xffa030, c2: 0x8a1c04, mid: 0.3, vr: U.rand(-2.5, 2.5), delay: i < 8 ? 0 : U.rand(0, 0.1),
+      die: p => (!bl || i % 3 === 0) && puff('smoke', { x: p.x, y: p.y, z: p.z, vx: p.vx * 0.3, vy: U.rand(1.5, 3.5) * (big ? 1.4 : 1), vz: p.vz * 0.3, drag: 0.6, buoy: 0.6, life: U.rand(3.5, 7) * (big ? 1.3 : 1) * sk, s0: p.s1 * 0.75, s1: p.s1 * U.rand(1.6, 2.4), a0: 0.85, a1: 0, c0: 0x0e0c0a, c1: 0x3a3632, c2: 0x8a8682, mid: 0.35, vr: U.rand(-0.4, 0.4), fadeIn: 0.04 }) });
   }
   // 3. 煙柱：往上竄、慢慢散開變灰（大爆炸會頂成蕈狀雲）
-  const ns = N(big ? 22 : 12);
+  const ns = N(bl ? 4 : big ? 22 : 12);
   for (let i = 0; i < ns; i++) { const a = Math.random() * 6.28, r = U.rand(0, 1.2) * s, colm = i < ns * 0.5;
     puff('smoke', { x: x + Math.cos(a) * r, y: y + U.rand(0.5, 2) * s, z: z + Math.sin(a) * r, vx: Math.cos(a) * U.rand(0.3, 1.5) * s, vy: colm ? U.rand(4, 8) * (big ? 1.5 : 1) : U.rand(1, 3), vz: Math.sin(a) * U.rand(0.3, 1.5) * s, drag: colm ? 0.5 : 0.9, buoy: colm ? 0.8 : 0.2,
-      life: U.rand(4, 8) * (big ? 1.4 : 1), s0: U.rand(2, 3.5) * s, s1: U.rand(8, 14) * s * (big ? 1.3 : 1), a0: 0.8, a1: 0, c0: 0x16130f, c1: 0x4a4540, c2: 0x9a958e, mid: 0.4, vr: U.rand(-0.35, 0.35), delay: U.rand(0.12, 0.6), fadeIn: 0.05 }); }
+      life: U.rand(4, 8) * (big ? 1.4 : 1) * sk, s0: U.rand(2, 3.5) * s, s1: U.rand(8, 14) * s * (big ? 1.3 : 1), a0: 0.8, a1: 0, c0: 0x16130f, c1: 0x4a4540, c2: 0x9a958e, mid: 0.4, vr: U.rand(-0.35, 0.35), delay: U.rand(0.12, 0.6), fadeIn: 0.05 }); }
   // 4. 衝擊波：地面一圈塵土往外推、一圈淡淡的光環
   if (low) {
     const nd = N(big ? 26 : 18);
     for (let i = 0; i < nd; i++) { const a = i / nd * 6.28 + Math.random() * 0.3; puff('dust', { x: x + Math.cos(a) * 0.6 * s, y: gy + U.rand(0.2, 0.6), z: z + Math.sin(a) * 0.6 * s, vx: Math.cos(a) * U.rand(10, 15) * s, vy: U.rand(0.2, 1.2), vz: Math.sin(a) * U.rand(10, 15) * s, drag: 3.2, life: U.rand(1.4, 2.6), s0: 1.0 * s, s1: U.rand(3.5, 5.5) * s, a0: 0.55, a1: 0, c0: 0xa89a82, c1: 0xbdb3a2, vr: U.rand(-1, 1), delay: 0.02 }); }
     decal('ring', x, gy, z, { size: 0.8, grow: R * 2.8, ringT: 0.38, alpha: 0.6, tint: [1, 0.95, 0.85] });
     decal('scorch', x, gy, z, { size: R * U.rand(1.0, 1.3), life: 90, fade: 12, alpha: 0.92 });
-    for (let i = 0; i < N(big ? 5 : 3); i++) { const a = Math.random() * 6.28, r = U.rand(0.5, R * 0.45); flame(x + Math.cos(a) * r, gy, z + Math.sin(a) * r, U.rand(4, 10) * (big ? 1.6 : 1), U.rand(0.5, 1.0) * Math.min(1.5, s)); } // 地上殘火
+    for (let i = 0; i < N(big ? 5 : 3); i++) { const a = Math.random() * 6.28, r = U.rand(0.5, R * 0.45); flame(x + Math.cos(a) * r, gy, z + Math.sin(a) * r, U.rand(4, 10) * (big ? 1.6 : 1) * sk, U.rand(0.5, 1.0) * Math.min(1.5, s)).thin = bl; } // 地上殘火
   }
   // 5. 碎片：不規則的石塊、扭曲的金屬片四散，有的著火，落地之後繼續燒
   const nb = N(big ? 22 : 14);
@@ -315,7 +315,7 @@ function stepFlames(dt) {
     if (f.v) { const v = f.v, c = Math.cos(v.yaw), s = Math.sin(v.yaw); f.x = v.x + f.lx * c + f.lz * s; f.z = v.z - f.lx * s + f.lz * c; f.y = v.g.position.y + f.ly; }
     const k = Math.max(0.15, 1 - f.t / f.dur) * Math.min(1, f.t * 3 + 0.3), L = lod(f.x, f.z); if (L < 0.1) continue;
     f.e -= dt * 26 * k * L * f.size; while (f.e < 0) { f.e += 1; puff('fire', { x: f.x + U.rand(-0.3, 0.3) * f.size, y: f.y + U.rand(0, 0.3), z: f.z + U.rand(-0.3, 0.3) * f.size, vx: U.rand(-0.4, 0.4), vy: U.rand(1.2, 2.8), vz: U.rand(-0.4, 0.4), drag: 1.2, buoy: 1.5, life: U.rand(0.35, 0.8), s0: U.rand(0.35, 0.7) * f.size, s1: U.rand(0.9, 1.6) * f.size * (0.6 + k * 0.4), a0: 0.85, a1: 0, c0: 0xffe8b0, c1: 0xff8a20, c2: 0x8a2006, mid: 0.35, vr: U.rand(-2, 2) }); }
-    f.sm -= dt * 6 * L * Math.max(0.5, f.size) * (0.4 + k); while (f.sm < 0) { f.sm += 1; puff('smoke', { x: f.x + U.rand(-0.3, 0.3), y: f.y + 0.8 * f.size, z: f.z + U.rand(-0.3, 0.3), vx: U.rand(-0.3, 0.3), vy: U.rand(1.5, 3), vz: U.rand(-0.3, 0.3), drag: 0.5, buoy: 0.4, life: U.rand(3, 6), s0: 0.6 * f.size, s1: U.rand(2.5, 4.5) * f.size, a0: 0.7, a1: 0, c0: 0x15120f, c1: 0x5a5550, c2: 0x8a8682, mid: 0.4, vr: U.rand(-0.3, 0.3), fadeIn: 0.08 }); }
+    f.sm -= dt * (f.thin ? 1.5 : 6) * L * Math.max(0.5, f.size) * (0.4 + k); while (f.sm < 0) { f.sm += 1; puff('smoke', { x: f.x + U.rand(-0.3, 0.3), y: f.y + 0.8 * f.size, z: f.z + U.rand(-0.3, 0.3), vx: U.rand(-0.3, 0.3), vy: U.rand(1.5, 3), vz: U.rand(-0.3, 0.3), drag: 0.5, buoy: 0.4, life: U.rand(3, 6) * (f.thin ? 0.45 : 1), s0: 0.6 * f.size, s1: U.rand(2.5, 4.5) * f.size, a0: 0.7, a1: 0, c0: 0x15120f, c1: 0x5a5550, c2: 0x8a8682, mid: 0.4, vr: U.rand(-0.3, 0.3), fadeIn: 0.08 }); }
     if (f.v && Math.random() < dt * 4 * L) puff('ember', { x: f.x, y: f.y + 0.5, z: f.z, vx: U.rand(-1, 1), vy: U.rand(2, 4), vz: U.rand(-1, 1), drag: 0.6, buoy: 0.4, life: U.rand(1.2, 2.5), s0: 0.05, s1: 0.02, a0: 1, a1: 0, c0: 0xffc060, c1: 0xff4010 });
     const dc = G.camera ? Math.hypot(f.x - G.camera.position.x, f.z - G.camera.position.z) : 999; if (f.size > 0.8 && dc < bd) { bd = dc; bestB = f; }
   }

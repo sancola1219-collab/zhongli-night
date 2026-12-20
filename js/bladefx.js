@@ -18,24 +18,25 @@ const vol = (x, z) => Sfx.vol ? Sfx.vol(x, z) : 1;
 
 /* ---------- 屬性的顏色、粒子 ---------- */
 const STY = {
-  '水': { c: 0x2c8cff, k: 0xdcf6ff, m: 0.35 }, '炎': { c: 0xff5410, k: 0xfff0b0, m: 0.55 }, '雷': { c: 0xffcf1a, k: 0xffffff, m: 0.25 },
-  '風': { c: 0x3dff9c, k: 0xf0fff6, m: 1.0 }, '岩': { c: 0xd88a44, k: 0xfff2d8, m: 0.45 }, '霞': { c: 0xb4a4ff, k: 0xffffff, m: 0.95 },
+  /* c 外圍的濃色、k 白芯、n 墨色、sh 碎片的顏色（跟刀光不同色才跳得出來）、sz 碎片的長度和胖瘦、g 碎片往下掉多快 */
+  '水': { c: 0x1e7cf0, k: 0xe6f8ff, n: 0x0a1a3c, m: 0.35, sh: [0xffffff, 0xbfe9ff, 0x7cc8ff, 0xffe7a8], sz: [0.15, 2.2], g: 5 }, '炎': { c: 0xff4a0a, k: 0xfff2b8, n: 0x2a0602, m: 0.55, sh: [0xffe070, 0xff8a20, 0xffffff, 0x3a0c06], sz: [0.15, 1.8], g: 0.4 }, '雷': { c: 0xffc410, k: 0xffffff, n: 0x2a1c02, m: 0.25, sh: [0xffffff, 0xffe35a, 0x9a86ff], sz: [0.36, 0.5], g: 1.5 },
+  '風': { c: 0x2ee070, k: 0xf2fff2, n: 0x03240f, m: 1.0, sh: [0xe8ff9a, 0x7dffb0, 0x0f4a28, 0xffffff], sz: [0.26, 1.3], g: 0.8 }, '岩': { c: 0xd07a2c, k: 0xfff0cc, n: 0x1c1006, m: 0.45, sh: [0xffc46a, 0x77726a, 0x3b3a38, 0xffe6b0], sz: [0.18, 2.0], g: 9 }, '霞': { c: 0xa070ff, k: 0xffffff, n: 0x160a34, m: 0.95, sh: [0xffffff, 0xffd0ec, 0x9fe8ff, 0xc8a8ff], sz: [0.2, 1.8], g: 0.5 },
 };
 function puffs(el, x, y, z, k, o) { // 劍氣、招式經過的地方留下的粒子
   const V = VF(); if (!V || !V.puff) return; o = o || {}; k = k || 1; const n = Math.max(1, Math.round((o.n || 2) * k));
   for (let i = 0; i < n; i++) {
     const jx = x + rnd(-1, 1) * (o.r || 0.4), jy = y + rnd(-1, 1) * (o.ry || 0.3), jz = z + rnd(-1, 1) * (o.r || 0.4);
-    if (el === '水') { V.puff('mist', { x: jx, y: jy, z: jz, vx: rnd(-1, 1), vy: rnd(0.5, 2.5), vz: rnd(-1, 1), life: rnd(0.5, 0.9), s0: 0.25, s1: 1.1, a0: 0.55, a1: 0, c0: 0xe0f6ff, c1: 0x6fb8ff, grav: 3, drag: 1.4, unlit: true });
+    if (el === '水') { if (Math.random() < 0.45) V.puff('mist', { x: jx, y: jy, z: jz, vx: rnd(-1, 1), vy: rnd(0.5, 2.5), vz: rnd(-1, 1), life: rnd(0.5, 0.9), s0: 0.25, s1: 1.1, a0: 0.55, a1: 0, c0: 0xe0f6ff, c1: 0x6fb8ff, grav: 3, drag: 1.4, unlit: true });
       if (Math.random() < 0.6) V.puff('glow', { x: jx, y: jy, z: jz, vx: rnd(-2, 2), vy: rnd(1, 4), vz: rnd(-2, 2), life: rnd(0.3, 0.6), s0: 0.12, s1: 0.04, a0: 0.9, a1: 0, c0: 0xbfe8ff, grav: 9, drag: 0.6 }); }
     else if (el === '炎') { V.puff('fire', { x: jx, y: jy, z: jz, vx: rnd(-0.6, 0.6), vy: rnd(0.8, 2.2), vz: rnd(-0.6, 0.6), life: rnd(0.35, 0.7), s0: 0.5, s1: 1.2, a0: 0.9, a1: 0, c0: 0xffe6a0, c1: 0xff6a18, c2: 0x5a1406, buoy: 2, drag: 1.2 });
       if (Math.random() < 0.7) V.puff('ember', { x: jx, y: jy, z: jz, vx: rnd(-3, 3), vy: rnd(1, 5), vz: rnd(-3, 3), life: rnd(0.5, 1.1), s0: 0.08, s1: 0.03, a0: 1, a1: 0, c0: 0xffd070, c1: 0xff5010, grav: 2, drag: 0.8, stretch: 0.6 }); }
     else if (el === '雷') { V.puff('spark', { x: jx, y: jy, z: jz, vx: rnd(-6, 6), vy: rnd(-2, 6), vz: rnd(-6, 6), life: rnd(0.12, 0.3), s0: 0.12, s1: 0.03, a0: 1, a1: 0, c0: 0xffffff, c1: 0xffe050, drag: 2, stretch: 1.2 });
       if (Math.random() < 0.4) V.puff('glow', { x: jx, y: jy, z: jz, life: 0.14, s0: 0.5, s1: 0.2, a0: 0.8, a1: 0, c0: 0xfff6b0 }); }
-    else if (el === '風') { V.puff('mist', { x: jx, y: jy, z: jz, vx: rnd(-2, 2), vy: rnd(0, 1.5), vz: rnd(-2, 2), life: rnd(0.4, 0.8), s0: 0.3, s1: 1.4, a0: 0.28, a1: 0, c0: 0xeafff2, c1: 0xbfeed6, drag: 1.6, unlit: true });
+    else if (el === '風') { if (Math.random() < 0.4) V.puff('mist', { x: jx, y: jy, z: jz, vx: rnd(-2, 2), vy: rnd(0, 1.5), vz: rnd(-2, 2), life: rnd(0.4, 0.8), s0: 0.3, s1: 1.4, a0: 0.28, a1: 0, c0: 0xeafff2, c1: 0xbfeed6, drag: 1.6, unlit: true });
       if (Math.random() < 0.3) V.puff('glow', { x: jx, y: jy, z: jz, vx: rnd(-3, 3), vy: rnd(0, 2), vz: rnd(-3, 3), life: 0.4, s0: 0.1, s1: 0.03, a0: 0.8, a1: 0, c0: 0xb8ffd8, drag: 1 }); }
-    else if (el === '岩') { V.puff('dust', { x: jx, y: jy, z: jz, vx: rnd(-1.5, 1.5), vy: rnd(0.4, 2), vz: rnd(-1.5, 1.5), life: rnd(0.7, 1.3), s0: 0.5, s1: 1.8, a0: 0.5, a1: 0, c0: 0xa89070, c1: 0x7a6650, drag: 1.5, unlit: true });
+    else if (el === '岩') { V.puff('dust', { x: jx, y: jy, z: jz, vx: rnd(-1.5, 1.5), vy: rnd(0.4, 2), vz: rnd(-1.5, 1.5), life: rnd(0.5, 0.95), s0: 0.4, s1: 1.4, a0: 0.3, a1: 0, c0: 0xc8b490, c1: 0xa08a6c, drag: 1.5, unlit: true });
       if (Math.random() < 0.35) V.puff('ember', { x: jx, y: jy, z: jz, vx: rnd(-3, 3), vy: rnd(1, 4), vz: rnd(-3, 3), life: 0.4, s0: 0.07, s1: 0.03, a0: 1, a1: 0, c0: 0xffc080, grav: 6 }); }
-    else { V.puff('mist', { x: jx, y: jy, z: jz, vx: rnd(-0.8, 0.8), vy: rnd(0.1, 0.8), vz: rnd(-0.8, 0.8), life: rnd(0.6, 1.1), s0: 0.4, s1: 1.6, a0: 0.42, a1: 0, c0: 0xf0ecff, c1: 0xb0a4f0, drag: 1.2, unlit: true });
+    else { if (Math.random() < 0.5) V.puff('mist', { x: jx, y: jy, z: jz, vx: rnd(-0.8, 0.8), vy: rnd(0.1, 0.8), vz: rnd(-0.8, 0.8), life: rnd(0.6, 1.1), s0: 0.4, s1: 1.6, a0: 0.42, a1: 0, c0: 0xf0ecff, c1: 0xb0a4f0, drag: 1.2, unlit: true });
       if (Math.random() < 0.4) V.puff('glow', { x: jx, y: jy, z: jz, life: rnd(0.3, 0.6), s0: 0.14, s1: 0.04, a0: 0.8, a1: 0, c0: 0xe4dcff, vy: 0.6 }); }
   }
 }
@@ -47,20 +48,107 @@ const GLOW_FS = 'uniform vec3 uC; uniform vec3 uK; uniform float uA; uniform flo
   'void main(){ float ac = abs(vUv.y - 0.5) * 2.0, al = vUv.x; float tip = mix(1.0, smoothstep(0.0, 0.18, al) * smoothstep(1.0, 0.82, al), uTip);\n' +
   ' float nz = n2(vec2(al * 10.0 - uT * 4.0, vUv.y * 3.0 + uT * 1.5)) * 0.6 + n2(vec2(al * 27.0 + uT * 6.0, vUv.y * 7.0 - uT)) * 0.4; float e = max(0.0, 1.0 - ac);\n' +
   ' float core = pow(e, 8.0), body = pow(e, 1.8) * (0.5 + 0.5 * nz), streak = smoothstep(0.6, 0.95, nz) * pow(e, 0.7) * uM;\n' +
-  ' vec3 col = mix(uC, uK, clamp(core * 1.4 + streak * 0.3, 0.0, 1.0)); float a = clamp((body + core * 1.2 + streak * 0.7) * tip * uA, 0.0, 1.0); gl_FragColor = vec4(col, a); }';
+  ' vec3 col = mix(uC, uK, clamp(core * 1.4 + streak * 0.3, 0.0, 1.0)); float a = clamp((body + core * 1.2 + streak * 0.7) * tip * uA, 0.0, 1.0); gl_FragColor = vec4(col * a, clamp((core * 1.3 + body * 0.4) * tip * uA, 0.0, 1.0)); }';
 let GLOW0 = null;
 function glowMat(c, k, o) {
   o = o || {};
-  if (!GLOW0) GLOW0 = new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color() }, uK: { value: new THREE.Color() }, uA: { value: 1 }, uT: { value: 0 }, uM: { value: 0.3 }, uTip: { value: 1 } }, vertexShader: VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
-  const m = GLOW0.clone(); m.uniforms.uC.value.setHex(c); m.uniforms.uK.value.setHex(k); m.uniforms.uM.value = o.m === undefined ? 0.3 : o.m; m.uniforms.uTip.value = o.tip === undefined ? 1 : o.tip; m.uniforms.uA.value = 0;
-  if (o.normal) m.blending = THREE.NormalBlending; return m;
+  if (!GLOW0) GLOW0 = new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color() }, uK: { value: new THREE.Color() }, uA: { value: 1 }, uT: { value: 0 }, uM: { value: 0.3 }, uTip: { value: 1 } }, vertexShader: VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, premultipliedAlpha: true, side: THREE.DoubleSide, fog: false });
+  const m = GLOW0.clone(); RAW(m.uniforms.uC.value, c); RAW(m.uniforms.uK.value, k); m.uniforms.uM.value = o.m === undefined ? 0.3 : o.m; m.uniforms.uTip.value = o.tip === undefined ? 1 : o.tip; m.uniforms.uA.value = 0;
+  return m;
 }
-const WAVE_FS = 'uniform float uA; uniform float uT; uniform float uL; varying vec2 vUv;\n' + NOISE +
+/* ---------- 筆觸（毛筆刷過去的刀光） ----------
+   貼圖用 tools/blade/brush.js 先算好，第一次拿刀才載入。一片裡面同時有：白芯、濃色的筆毛、黑色墨線、外面一圈光暈；
+   不是單純加亮，顏色自己蓋得住背景，所以大白天也看得清楚。散掉的時候從後緣一絲一絲碎開，不是整片一起變淡。 */
+const RAW = (c, h) => c.setHex(h, THREE.LinearSRGBColorSpace); /* 這裡的畫面程式直接輸出螢幕顏色，色碼不用再轉換 */
+const TS = { value: null }, TI = { value: null }; let brushOn = false;
+function loadBrush() {
+  if (brushOn) return; brushOn = true; const L = new THREE.TextureLoader(), one = (f, u, clampV) => L.load('assets/blades/' + f, t => { t.wrapS = THREE.RepeatWrapping; t.wrapT = clampV ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; u.value = t; }, undefined, () => report(new Error('筆觸貼圖載入失敗：' + f)));
+  one('stroke.png', TS, true); one('ink.png', TI, false);
+}
+const BRUSH_FS = 'uniform sampler2D tS; uniform sampler2D tI; uniform vec3 uC; uniform vec3 uK; uniform vec3 uN; uniform float uA; uniform float uT; uniform float uD; uniform float uG; uniform float uR; uniform float uH; varying vec2 vUv;\n' +
+  'void main(){ float mr = step(1.5, vUv.x), tt = vUv.x - 2.0 * mr, u = mix(tt, 1.0 - tt, mr), y = (vUv.y - 0.06) / 0.70, yc = clamp(y, 0.0, 1.0), A = clamp(uA, 0.0, 1.0), on = step(0.0, y) * step(y, 1.0);\n' +
+  ' vec3 s = texture2D(tS, vec2(uR > 0.5 ? u * uR + uT * 0.10 : u, yc)).rgb; if (uR > 0.5) s = max(s, texture2D(tS, vec2(u * uR + 0.5 + uT * 0.16, yc)).rgb); s *= on;\n' +
+  ' float ds = uR > 0.5 ? texture2D(tI, vec2(u * 1.3 + uH, yc * 0.9 + uH * 1.7)).r * 0.72 + yc * 0.28 : texture2D(tI, vec2(u * 1.3 + uH, yc * 0.9 + uH * 1.7)).r * 0.58 + yc * 0.2 + tt * 0.22, cut = smoothstep(uD - 0.1, uD + 0.08, ds), ic = smoothstep(uD * 0.8 - 0.1, uD * 0.8 + 0.1, ds);\n' +
+  ' float rev = 1.0 - smoothstep(uG - 0.2, uG, tt), ends = uR > 0.5 ? 1.0 : sin(3.14159 * clamp(u, 0.0, 1.0)), hot = smoothstep(uG - 0.5, uG - 0.2, tt) * step(uG, 1.5); if (uR > 0.5) { float g = fract(u + uH), tl = (1.0 - g) * 0.72; rev = smoothstep(0.0, 0.14, g) * smoothstep(1.0, 0.94, g) * smoothstep(tl, tl + 0.16, yc + 0.1); hot = 0.0; }\n' +
+  ' float body = s.g * cut * rev, core = max(s.r, s.g * hot * 0.75) * cut * cut * rev, ink = smoothstep(0.08, 0.72, s.b) * ic * rev, h = (vUv.y - 0.64) / 0.18, halo = exp(-h * h) * 0.42 * ends * rev * (1.0 - clamp(uD, 0.0, 1.0)) * smoothstep(0.0, 0.1, vUv.y) * smoothstep(1.0, 0.9, vUv.y);\n' +
+  ' vec3 col = mix(uC * (0.4 + 0.28 * body + 0.5 * yc), uK * 1.1, clamp(core * 1.2, 0.0, 1.0)); float cov = clamp(body * 0.95, 0.0, 1.0) * A, ka = ink * 0.95 * (1.0 - core) * A;\n' +
+  ' vec3 c = col * cov + uC * halo * A; c = c * (1.0 - ka) + uN * ka; gl_FragColor = vec4(c, cov + ka * (1.0 - cov)); }';
+let BR0 = null;
+function brushMat(el, o) {
+  o = o || {}; const st = STY[el];
+  if (!BR0) BR0 = new THREE.ShaderMaterial({ uniforms: { tS: { value: null }, tI: { value: null }, uC: { value: new THREE.Color() }, uK: { value: new THREE.Color() }, uN: { value: new THREE.Color() }, uA: { value: 1 }, uT: { value: 0 }, uD: { value: -0.1 }, uG: { value: 2 }, uR: { value: 0 }, uH: { value: 0 } }, vertexShader: VS, fragmentShader: BRUSH_FS, transparent: true, depthWrite: false, premultipliedAlpha: true, side: THREE.DoubleSide, fog: false });
+  const m = BR0.clone(), u = m.uniforms; u.tS = TS; u.tI = TI; RAW(u.uC.value, o.c || st.c); RAW(u.uK.value, o.k || st.k); RAW(u.uN.value, o.n === undefined ? st.n : o.n); u.uR.value = o.rep || 0; u.uH.value = Math.random(); return m;
+}
+/* 一片刀光：前緣銳利、後面拖著刷破的筆毛。上下兩片張開一個角度，從哪個方向看都看得到刷痕，不會變成一條線。W＝刷痕的寬度 */
+const EDGE = { /* [整體胖瘦, 大的起伏（低頻）, 邊緣的缺口（只影響最外圈）] */ '水': [1, s => 0.2 * Math.sin(s * 4 + 0.6), s => 0.3 * Math.sin(s * 9)], '炎': [1.05, s => 0.12 * Math.sin(s * 3), s => 0.75 * Math.abs(Math.sin(s * 5.2 + 0.4 + s * s * 1.5)) - 0.3], '風': [0.82, s => 0.26 * Math.sin(s * 2.6 - 0.5), s => 0.2 * Math.sin(s * 11)], '岩': [1.12, s => -0.1 + 0.16 * Math.sin(s * 3.1 + 2), s => 0.5 * (Math.abs(((s * 2.2 + 0.3) % 1 + 1) % 1 * 2 - 1)) - 0.25], '霞': [1, s => 0.34 * Math.sin(s * 4.2 + 1), () => 0], '雷': [0.95, () => 0, () => 0] };
+function slashGeo(R, span, W, el) {
+  const ed = EDGE[el], zig = el === '雷' ? s => (Math.abs(((s * 2.4 + 0.25) % 1 + 1) % 1 * 2 - 1) * 2 - 1) * W * 0.15 * (1 - s * s) : null;
+  const key = 's' + (el || '') + R + '|' + span + '|' + W.toFixed(2); if (GEO[key]) return GEO[key]; const N = 56, J = 7, J1 = J + 1, half = span * DEG / 2, /* 寬的方向也要切細：只切一格的話，兩頭收尖的地方筆觸會變成鋸齒 */ Wt = W / 0.70, pos = [], uv = [], idx = [];
+  for (const [b, mir] of [[30 * DEG, 0], [-22 * DEG, 1]]) { const b0 = pos.length / 3, cb = Math.cos(b), sb = Math.sin(b);
+    for (let i = 0; i <= N; i++) { const s = i / N * 2 - 1, a = s * half, th = Math.pow(Math.max(0, 1 - s * s), 0.6) * (ed ? (1 + 0.5 * s) * 0.96 * ed[0] : 1), e1 = ed ? ed[1](s) : 0, e2 = ed ? ed[2](s) : 0, zz = zig ? zig(s) : 0; for (let j = 0; j <= J; j++) { let q = (j / J - 0.72) * Wt * th; if (ed && q < 0) { const w = 1 - j / J / 0.72; q *= 1 + e1 * w + e2 * w * w * w; } const r = R + zz + q * cb; pos.push(Math.sin(a) * r, -q * sb, Math.cos(a) * r - R); uv.push((mir ? 2 : 0) + i / N, j / J); } }
+    for (let i = 0; i < N; i++) for (let j = 0; j < J; j++) { const a = b0 + i * J1 + j; idx.push(a, a + J1, a + 1, a + 1, a + J1, a + J1 + 1); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere(); return (GEO[key] = g);
+}
+/* 刀光停在空中、再從後緣碎掉（劍氣飛走之後，揮過的地方還留著這一筆） */
+function stayFx(geo, el, pos, quat, o) {
+  const m = brushMat(el, o), me = new THREE.Mesh(geo, m), dl = o.delay || 0, dur = (o.dur || 0.5), hold = o.hold || 0.15; me.position.copy(pos); me.quaternion.copy(quat); me.scale.setScalar(o.sc || 1); me.frustumCulled = false; me.renderOrder = 10; me.visible = false;
+  return addFx({ mesh: me, dur: dur + dl, up: (dt, k) => { const t = k * (dur + dl) - dl; if (t < 0) return; me.visible = true; m.uniforms.uG.value = 0.2 + t / 0.12; m.uniforms.uD.value = t < hold ? -0.1 : -0.1 + 1.3 * (t - hold) / (dur - hold); } });
+}
+/* 出招時四周暗下來（畫面上蓋一層很暗的顏色，畫在刀光前一步），刀光才跳得出來；晚上本來就暗，少蓋一點 */
+const DM = { mesh: null, v: 0, tg: 0, hold: 0 };
+function dim(a, hold, el) { const lit = VF() ? VF().lit : 1; a *= 0.45 + 0.55 * lit; if (DM.hold <= 0 || a > DM.tg) { DM.tg = a; DM.el = el; } DM.hold = Math.max(DM.hold, hold); }
+function dimMesh() {
+  if (DM.mesh) return DM.mesh; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  const m = new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 } }, vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'uniform vec3 uC; uniform float uA; varying vec2 vP; void main(){ gl_FragColor = vec4(uC, uA * clamp(0.62 + 0.62 * dot(vP * vec2(0.85, 0.9), vP * vec2(0.85, 0.9)), 0.0, 1.35)); }', transparent: true, depthWrite: false, depthTest: false, fog: false });
+  DM.mesh = new THREE.Mesh(g, m); DM.mesh.frustumCulled = false; DM.mesh.renderOrder = 8; DM.mesh.name = 'bladeDim'; DM.mesh.visible = false; G.scene.add(DM.mesh); return DM.mesh;
+}
+function stepDim(dt) {
+  DM.hold -= dt; const g = DM.hold > 0 ? DM.tg : 0; DM.v += (g - DM.v) * (1 - Math.exp(-dt * (g > DM.v ? 24 : 5.5))); if (DM.v < 0.006 && !g) { DM.v = 0; if (DM.mesh) DM.mesh.visible = false; return; }
+  const q = dimMesh(), u = q.material.uniforms; RAW(u.uC.value, STY[DM.el] ? STY[DM.el].n : 0x05070c).multiplyScalar(0.45); u.uA.value = DM.v; q.visible = true;
+}
+/* 碎片：一片片彎彎的小薄片，噴出來很快、馬上慢下來，在空中飄一下才落 */
+const SHD = { mesh: null, a: [], i: 0 }, _sc = new THREE.Color(), _sp = new THREE.Vector3(), _se = new THREE.Euler(), _sq = new THREE.Quaternion(), _sS = new THREE.Vector3(), _sM = new THREE.Matrix4();
+function shardInit() {
+  const n = SHD.n = G.touch && G.touch.on ? 90 : 220, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.02, 0, -0.34, 0.11, 0.05, -0.1, -0.1, 0.07, 0.16, 0.06, 0.05, 0.1, -0.045, 0.03, 0.5, 0.03, 0], 3)); g.setIndex([0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5]);
+  const m = SHD.mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false, fog: false }), n); m.name = 'bladeShards'; m.frustumCulled = false; m.renderOrder = 11; _sM.makeScale(0, 0, 0); for (let i = 0; i < n; i++) { m.setMatrixAt(i, _sM); m.setColorAt(i, _sc.setHex(0xffffff)); SHD.a.push(null); } m.visible = false; G.scene.add(m);
+}
+function shards(el, x, y, z, n, o) {
+  if (!SHD.mesh) shardInit(); const st = STY[el]; o = o || {}; n = Math.round(n * (SHD.n < 100 ? 0.5 : 1)); const r = o.r || 0.3, pw = o.pow || 1;
+  for (let k = 0; k < n; k++) { const i = SHD.i = (SHD.i + 1) % SHD.n, a = rnd(0, TW), e = rnd(-0.5, 1), s = rnd(2, 6.5) * pw, c = Math.sqrt(Math.max(0, 1 - e * e)), f = o.f, fs = f ? rnd(0.5, 5) * pw : 0;
+    SHD.a[i] = { x: x + rnd(-r, r), y: y + rnd(-r, r), z: z + rnd(-r, r), vx: Math.cos(a) * c * s + (f ? f.x * fs : 0), vy: e * s + 1.2 * pw, vz: Math.sin(a) * c * s + (f ? f.z * fs : 0), t: 0, life: rnd(0.9, 2.0), g: st.g * 0.7, len: st.sz[0] * [0.7, 1.05, 1.5][(Math.random() * 3) | 0] * (o.sz || 1), wd: st.sz[1] * rnd(0.8, 1.3), rx: rnd(0, TW), ry: rnd(0, TW), rz: rnd(0, TW), w: rnd(-7, 7) };
+    SHD.mesh.setColorAt(i, _sc.setHex(st.sh[(Math.random() * st.sh.length) | 0])); }
+  SHD.mesh.instanceColor.needsUpdate = true; SHD.mesh.visible = true; SHD.live = 1;
+}
+function stepShards(dt) {
+  if (!SHD.live) return; let any = 0; const M = SHD.mesh, dr = Math.exp(-4.6 * dt), cp = G.camera.position;
+  for (let i = 0; i < SHD.n; i++) { const q = SHD.a[i]; if (!q) continue; q.t += dt; if (q.t >= q.life) { SHD.a[i] = null; M.setMatrixAt(i, _sM.makeScale(0, 0, 0)); continue; } any = 1;
+    q.vx *= dr; q.vz *= dr; q.vy = q.vy * dr - q.g * dt * Math.min(1, q.t * 2); q.x += q.vx * dt + Math.sin(q.t * 5 + i) * 0.25 * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.rx += q.w * dr * dt; q.rz += q.w * 0.6 * dt; const k = Math.min(1, q.t / 0.05) * (1 - smooth(0.6, 1, q.t / q.life)), L = q.len * k * smooth(0.5, 2.6, Math.hypot(q.x - cp.x, q.y - cp.y, q.z - cp.z)); /* 飛到眼前的碎片縮小，不會有一大片貼在畫面上 */
+    M.setMatrixAt(i, _sM.compose(_sp.set(q.x, q.y, q.z), _sq.setFromEuler(_se.set(q.rx, q.ry, q.rz)), _sS.set(Math.max(1e-4, L), Math.max(1e-4, L * q.wd), Math.max(1e-4, L)))); }
+  M.instanceMatrix.needsUpdate = true; if (!any) { SHD.live = 0; M.visible = false; }
+}
+/* 刀光照在地上的顏色（貼地的柔光，最多同時 4 片） */
+const GL = []; function glowUnder(q, a) {
+  if (q.gl === undefined) { q.gl = null; for (let i = 0; i < 4; i++) { if (!GL[i]) { const m = new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color() }, uA: { value: 0 } }, vertexShader: VS, fragmentShader: SPOT_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, fog: false }), me = GL[i] = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); me.rotation.x = -PI / 2; me.renderOrder = 9; me.visible = false; G.scene.add(me); } if (!GL[i].visible) { q.gl = GL[i]; q.gl.visible = true; RAW(q.gl.material.uniforms.uC.value, STY[q.el].c); break; } } }
+  if (!q.gl) return; const nt = 1 - sat(((VF() ? VF().lit : 1) - 0.22) / 0.78), w = q.R * 2.6 + 1.5; q.gl.position.set(q.pos.x, gyAt(q.pos.x, q.pos.z, q.pos.y) + 0.035, q.pos.z); q.gl.scale.set(w, w, 1); q.gl.material.uniforms.uA.value = a * (0.22 + 0.5 * nt);
+}
+function glowOff(q) { if (q.gl) { q.gl.visible = false; q.gl = undefined; } }
+const WAVE_FS = 'uniform sampler2D tI; uniform float uA; uniform float uT; uniform float uL; varying vec2 vUv;\n' + NOISE +
   'void main(){ float y = vUv.y, x = vUv.x; vec3 deep = vec3(0.03, 0.2, 0.5), mid = vec3(0.14, 0.55, 1.0), foam = vec3(0.93, 0.98, 1.0);\n' +
-  ' float n = n2(vec2(x * 14.0 - uT * 1.5, y * 6.0 - uT * 3.0)); vec3 col = mix(deep, mid, smoothstep(0.0, 0.75, y + n * 0.15));\n' +
+  ' float n = n2(vec2(x * 14.0 - uT * 1.5, y * 6.0 - uT * 3.0)); vec3 pt = texture2D(tI, vec2(x * 2.2 + sin(y * 3.0) * 0.12, y * 1.1 - uT * 0.8)).rgb; float tn = clamp(pt.g * 0.6 + y * 0.5, 0.0, 1.0); vec3 col = mix(deep, mid, smoothstep(0.28, 0.36, tn)); col = mix(col, vec3(0.5, 0.82, 1.0), smoothstep(0.74, 0.8, tn));\n' +
   ' float lines = smoothstep(0.8, 1.0, sin((y * 17.0 - uT * 8.0) + sin(x * 23.0 + uT) * 1.3) * 0.5 + 0.5) * smoothstep(0.2, 0.9, y);\n' +
-  ' float crest = smoothstep(0.76, 0.97, y + n * 0.12); col = mix(col, foam, clamp(lines * 0.75 + crest, 0.0, 1.0));\n' +
-  ' float side = smoothstep(0.0, 0.14, x) * smoothstep(1.0, 0.86, x); float a = uA * side * (0.7 + 0.3 * crest) * smoothstep(1.02, 0.9, y + n * 0.06);\n' +
+  ' float crest = smoothstep(0.76, 0.97, y + n * 0.12); col = mix(col, foam, clamp(lines * 0.35 + crest, 0.0, 1.0)); col = mix(col, vec3(0.02, 0.07, 0.2), pt.b * 0.85 * (1.0 - crest));\n' +
+  ' float side = smoothstep(0.0, 0.14, x) * smoothstep(1.0, 0.86, x); float a = uA * side * (0.82 + 0.18 * crest) * smoothstep(1.04, 0.94, y + n * 0.05 + (1.0 - pt.r) * 0.09);\n' +
+  ' gl_FragColor = vec4(col * uL, a); }';
+/* 大浪的畫法：順著水流的筆觸、幾塊分明的深淺、浪頭的白沫用黑線勾邊，白沫的尖端一爪一爪往前伸 */
+const WALL_FS = 'uniform sampler2D tI; uniform sampler2D tS; uniform float uA; uniform float uT; uniform float uL; varying vec2 vUv;\n' + NOISE +
+  'void main(){ float x = vUv.x, y = vUv.y, s = x * 2.0 - 1.0; float n = n2(vec2(x * 9.0, y * 3.0 - uT * 2.2)), cl = n2(vec2(x * 34.0 + sin(y * 9.0) * 0.6, uT * 1.1)), cb = n2(vec2(x * 8.0 + 3.0, uT * 0.8)), lo = n2(vec2(x * 30.0 + uT * 2.0, y * 24.0 + uT * 5.0));\n' +
+  ' float xs = x + 0.1 * y * y + sin(y * 4.0 + x * 5.0) * 0.012; vec3 pt = texture2D(tI, vec2(xs * 1.15, y * 0.8 - uT * 0.55)).rgb; vec3 st = texture2D(tS, vec2(y * 0.5 - uT * 0.5 + xs * 0.5, fract(xs * 5.0) * 0.9 + 0.05)).rgb;\n' +
+  ' float tn = y * 0.95 + pt.g * 0.26 + (n - 0.5) * 0.2; vec3 col = mix(vec3(0.015, 0.07, 0.26), vec3(0.03, 0.22, 0.62), smoothstep(0.16, 0.22, tn)); col = mix(col, vec3(0.08, 0.44, 0.92), smoothstep(0.4, 0.46, tn)); col = mix(col, vec3(0.36, 0.74, 1.0), smoothstep(0.66, 0.71, tn));\n' +
+  ' col = mix(col, vec3(0.84, 0.95, 1.0), st.r * 0.6 * smoothstep(0.08, 0.3, y)); col = mix(col, vec3(0.01, 0.03, 0.12), clamp(pt.b * 0.6 + st.b * 0.5, 0.0, 1.0) * smoothstep(0.02, 0.2, y));\n' +
+  ' float cw = abs(fract(x * 13.0 + sin(x * 9.0) * 0.7 + uT * 0.12) * 2.0 - 1.0), tip = 0.99 - 0.3 * smoothstep(0.18, 1.0, cw) - cl * 0.06;\n' +
+  ' float e = y - (0.63 - cb * 0.12 - 0.11 * pow(abs(sin(x * 29.0 + sin(x * 13.0))), 0.7) - cl * 0.03), fo = smoothstep(0.0, 0.016, e), ol = max(smoothstep(-0.03, -0.008, e) * (1.0 - fo), smoothstep(tip - 0.06, tip - 0.035, y)), ft = smoothstep(0.1, 0.05, y - lo * 0.07);\n' +
+  ' vec3 fm = mix(vec3(0.98, 1.0, 1.0), vec3(0.6, 0.82, 0.98), smoothstep(0.52, 0.6, n2(vec2(x * 24.0, y * 9.0 - uT * 3.0)))); col = mix(col, fm, max(fo, ft)); col = mix(col, vec3(0.01, 0.05, 0.16), ol);\n' +
+  ' float side = smoothstep(1.0, 0.9, abs(s) + (lo - 0.5) * 0.12), a = uA * smoothstep(tip, tip - 0.02, y) * side * 0.96 * smoothstep(0.0, 0.05, y - lo * 0.05 + 0.02); if (a < 0.06) discard;\n' +
   ' gl_FragColor = vec4(col * uL, a); }';
 const TORN_VS = 'uniform float uT; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec3 p = position; float h = uv.y; p.x += sin(h * 5.0 + uT * 2.3) * 0.55 * h; p.z += cos(h * 4.2 + uT * 1.9) * 0.55 * h; vec4 mv = modelViewMatrix * vec4(p, 1.0); vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }';
 const TORN2_FS = 'uniform vec3 uC; uniform float uA; uniform float uT; varying vec2 vUv; varying vec3 vN; varying vec3 vV;\n' + NOISE +
@@ -69,9 +157,10 @@ const TORN2_FS = 'uniform vec3 uC; uniform float uA; uniform float uT; varying v
   ' float a = uA * (0.05 + 0.5 * streak + 0.4 * fr * n) * smoothstep(0.0, 0.08, y) * smoothstep(1.0, 0.68, y + m * 0.12);\n' +
   ' gl_FragColor = vec4(mix(uC * 0.8, vec3(0.9, 1.0, 0.94), streak * 0.65), clamp(a, 0.0, 0.85)); }';
 const DOME_VS = 'varying vec3 vN; varying vec3 vV; varying vec2 vUv; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal); vUv = uv; gl_Position = projectionMatrix * mv; }';
-const DOME_FS = 'uniform vec3 uC; uniform float uA; uniform float uT; varying vec3 vN; varying vec3 vV; varying vec2 vUv;\n' + NOISE +
+const DOME_FS = 'uniform sampler2D tI; uniform vec3 uC; uniform float uA; uniform float uT; varying vec3 vN; varying vec3 vV; varying vec2 vUv;\n' + NOISE +
   'void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.0); float n = n2(vec2(vUv.x * 24.0 + uT * 0.7, vUv.y * 9.0 - uT * 1.6));\n' +
-  ' float a = uA * (f * 0.85 + 0.22 * n * n) * smoothstep(0.0, 0.12, vUv.y); gl_FragColor = vec4(mix(uC, vec3(1.0), f * 0.5), clamp(a, 0.0, 1.0)); }';
+  ' vec3 pt = texture2D(tI, vec2(vUv.x * 3.0 + uT * 0.16, vUv.y * 3.4 + sin(vUv.x * 12.0 + uT) * 0.05)).rgb; float lw = smoothstep(0.75, 0.15, vUv.y), md = smoothstep(0.25, 1.0, pt.g * 0.8 + f * 0.4) * lw, ik = pt.b * (0.2 + 0.5 * f) * lw;\n' +
+  ' vec3 col = mix(uC, vec3(0.95, 0.93, 1.0), clamp(pt.g * 0.8 + f * 0.3, 0.0, 1.0)); col = mix(col, vec3(0.09, 0.05, 0.2), ik); gl_FragColor = vec4(col, clamp(uA * (f * 0.5 + md * 0.8 + ik * 0.8 + n * 0.12 * lw) * smoothstep(0.0, 0.12, vUv.y), 0.0, 0.9)); }';
 const RINGW_FS = WAVE_FS.split('float y = vUv.y, x = vUv.x;').join('float y = vUv.y, x = abs(fract(vUv.x) * 2.0 - 1.0);').split('float side = smoothstep(0.0, 0.14, x) * smoothstep(1.0, 0.86, x);').join('float side = 1.0;');
 function ringWallGeo() { // 圓筒狀的一圈水（半徑 1、高 1），越上面越往外捲，uv.x 繞一圈、uv.y 下→上
   if (GEO.rw) return GEO.rw; const N = 72, R = 6, pos = [], uv = [], idx = [];
@@ -79,7 +168,7 @@ function ringWallGeo() { // 圓筒狀的一圈水（半徑 1、高 1），越上
   for (let i = 0; i < N; i++) for (let j = 0; j < R; j++) { const a = i * (R + 1) + j, b = a + R + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return (GEO.rw = g);
 }
-function shaderMat(fs, vs, uni, add) { return new THREE.ShaderMaterial({ uniforms: uni, vertexShader: vs || VS, fragmentShader: fs, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide, fog: false }); }
+function shaderMat(fs, vs, uni, add) { uni.tS = TS; uni.tI = TI; return new THREE.ShaderMaterial({ uniforms: uni, vertexShader: vs || VS, fragmentShader: fs, transparent: true, depthWrite: false, premultipliedAlpha: fs === TWIST_FS, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide, fog: false }); }
 
 /* ---------- 幾何 ---------- */
 const GEO = {};
@@ -100,16 +189,41 @@ function ringGeo(wr) { // 平的圓環（半徑 1，寬 wr），uv.y＝內→外
   for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return (GEO[key] = g);
 }
+/* 龍捲風的弧線：34 筆，越高越寬越開；每一筆自己的轉速、起點、明暗（亮的、濃的、墨色的混在一起） */
+function twistGeo() {
+  if (GEO.tw) return GEO.tw; const S0 = 34, N = 16, pos = [], uv = [], ap = [], idx = [];
+  for (let i = 0; i < S0; i++) { const t = Math.pow((i + 0.5) / S0, 0.9), y0 = 0.15 + t * 8.6, r0 = 0.45 + 3.5 * Math.pow(t, 1.2) * rnd(0.82, 1.12), len = rnd(1.7, 4.4), bw = (0.55 + 0.95 * t) * rnd(0.7, 1.25) / 0.70, rise = rnd(0.1, 0.8), sp = rnd(5, 11) * (1.25 - 0.5 * t), ph = rnd(0, TW), tone = i % 4 === 3 ? 2 : i % 3 === 0 ? 0 : 1, b = pos.length / 3;
+    for (let k = 0; k <= N; k++) { const s = k / N, a = -s * len, th = Math.pow(Math.max(0, 1 - Math.pow(s * 2 - 1, 2)), 0.5); for (let j = 0; j <= 1; j++) { const q = (j - 0.6) * bw * th, r = r0 + q * 0.5; pos.push(Math.cos(a) * r, y0 - s * rise - q * 0.86, Math.sin(a) * r); uv.push(s, j); ap.push(sp, ph, tone); } }
+    for (let k = 0; k < N; k++) { const a = b + k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aP', new THREE.Float32BufferAttribute(ap, 3)); g.setIndex(idx); return (GEO.tw = g);
+}
+const TWIST_VS = 'attribute vec3 aP; uniform float uT; varying vec2 vUv; varying float vT; void main(){ vUv = uv; vT = aP.z; float a = uT * aP.x + aP.y, c = cos(a), s = sin(a); vec3 p = position; p.xz = vec2(p.x * c - p.z * s, p.x * s + p.z * c); float h = p.y / 9.0; p.x += sin(h * 5.0 + uT * 2.3) * 0.5 * h; p.z += cos(h * 4.2 + uT * 1.9) * 0.5 * h; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }';
+const TWIST_FS = 'uniform sampler2D tS; uniform sampler2D tI; uniform vec3 uC; uniform vec3 uK; uniform vec3 uN; uniform float uA; uniform float uD; varying vec2 vUv; varying float vT;\n' +
+  'void main(){ float y = (vUv.y - 0.06) / 0.70, yc = clamp(y, 0.0, 1.0); vec3 s = texture2D(tS, vec2(vUv.x, yc)).rgb * step(0.0, y) * step(y, 1.0); float ds = texture2D(tI, vec2(vUv.x * 1.3, yc * 0.9)).r * 0.72 + yc * 0.28, cut = smoothstep(uD - 0.1, uD + 0.08, ds), body = s.g * cut, core = s.r * cut, ik = s.b * cut;\n' +
+  ' float br = 1.0 - clamp(vT, 0.0, 1.0), dk = clamp(vT - 1.0, 0.0, 1.0); vec3 col = mix(uC * (0.35 + 0.65 * yc), uK, clamp(core * 1.1 + br * 0.4 * yc, 0.0, 1.0)); col = mix(col, uN, max(dk * (1.0 - core * 0.35), ik * 0.85 * (1.0 - core)));\n' +
+  ' float h = (vUv.y - 0.64) / 0.18, halo = exp(-h * h) * 0.25 * (1.0 - dk) * sin(3.14159 * vUv.x) * (1.0 - clamp(uD, 0.0, 1.0)) * smoothstep(1.0, 0.9, vUv.y), a = clamp(max(body, ik * 0.8), 0.0, 1.0) * uA * 0.94; gl_FragColor = vec4(col * a + uC * halo * uA, a); }';
+/* 大浪：中間高兩邊低，後面是緩緩往上的浪背，頂端往前捲下來；浪頭高高低低，不是一條平線 */
+function wallGeo(W, H) {
+  const key = 'W' + W + '|' + H; if (GEO[key]) return GEO[key]; const NI = 72, NJ = 30, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= NI; i++) { const s = i / NI * 2 - 1, ed = Math.pow(sat((1 - Math.abs(s)) / 0.22), 0.6), h = H * (0.2 + 0.8 * smooth(-0.95, 0.22, s)) * (1 - 0.66 * smooth(0.34, 0.86, s)) * (0.04 + 0.96 * ed) * (1 + 0.05 * Math.sin(s * 11 + 1)), wp = smooth(-0.75, 0.15, s) * (1 - 0.5 * smooth(0.5, 0.9, s)), bk = -s * s * 2.2, r = 0.27 * h * (0.35 + 0.65 * wp);
+    for (let j = 0; j <= NJ; j++) { const v = j / NJ; let y, z, x = 0; if (v < 0.56) { const t = v / 0.56; y = 0.94 * h * Math.sin(t * PI / 2); z = -0.55 * h * Math.pow(1 - t, 1.3); x = 0.3 * h * wp * t * t; } else { const a = (v - 0.56) / 0.44 * PI * 0.92; y = 0.94 * h + r * (Math.cos(a) - 1) + r * 0.25 * Math.sin(a); z = r * 0.8 * Math.sin(a * 0.6); x = 0.3 * h * wp + r * 1.75 * wp * Math.sin(a * 0.62); } pos.push(s * W / 2 + x, y, z + bk); uv.push(i / NI, v); } }
+  for (let i = 0; i < NI; i++) for (let j = 0; j < NJ; j++) { const a = i * (NJ + 1) + j, b = a + NJ + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere(); return (GEO[key] = g);
+}
 function waveGeo(W, H) { // 浪牆：寬 W、高 H，頂端往前捲，兩側往後
   const key = 'w' + W + '|' + H; if (GEO[key]) return GEO[key]; const NI = 28, NJ = 12, pos = [], uv = [], idx = [];
   for (let i = 0; i <= NI; i++) for (let j = 0; j <= NJ; j++) { const x = (i / NI - 0.5) * W, v = j / NJ, y = v * H, z = 0.32 * H * Math.sin(v * v * PI * 0.62) - Math.pow(x / (W / 2), 2) * 1.6 - (v > 0.85 ? (v - 0.85) * H * 0.4 : 0); pos.push(x, y, z); uv.push(i / NI, v); }
   for (let i = 0; i < NI; i++) for (let j = 0; j < NJ; j++) { const a = i * (NJ + 1) + j, b = a + NJ + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return (GEO[key] = g);
 }
-function boltGeo(pts, w) { // 一道雷（折線）：兩個互相垂直的光帶
-  const pos = [], uv = [], idx = [], n = pts.length;
-  for (const off of [[1, 0, 0], [0, 0, 1]]) { const b = pos.length / 3; for (let i = 0; i < n; i++) { const p = pts[i], k = 1 - Math.abs(i / (n - 1) - 0.5) * 0.6; for (let j = 0; j <= 1; j++) { const s = (j - 0.5) * w * k; pos.push(p.x + off[0] * s, p.y, p.z + off[2] * s); uv.push(i / (n - 1), j); } }
-    for (let i = 0; i < n - 1; i++) { const a = b + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+const BOLT_FS = 'uniform vec3 uC; uniform vec3 uK; uniform vec3 uN; uniform float uA; uniform float uD; uniform float uH; varying vec2 vUv;\n' + NOISE +
+  'void main(){ float d = abs(vUv.y - 0.5) * 2.0, j = n2(vec2(vUv.x * 46.0 + uH * 31.0, uH * 17.0)) * 0.1, core = smoothstep(0.24 + j, 0.14 + j, d), body = smoothstep(0.43 + j, 0.37 + j, d), ink = smoothstep(0.56 + j, 0.5 + j, d) * (1.0 - body);\n' +
+  ' float cut = smoothstep(uD - 0.06, uD + 0.06, n2(vec2(vUv.x * 13.0, uH * 23.0)) * 0.7 + (1.0 - d) * 0.3), a = clamp(max(body, ink * 0.8), 0.0, 1.0) * cut * uA; vec3 col = mix(mix(uC, uN, ink), uK, core); gl_FragColor = vec4(col * a + uC * (1.0 - d) * (1.0 - d) * 0.5 * uA * cut * (1.0 - a), a); }';
+function boltGeo(pts, w, tip) { // 一道雷（折線）：面向鏡頭的一條光帶，寬 w 是亮的部分；tip＝尾端收尖
+  const pos = [], uv = [], idx = [], n = pts.length, cam = G.camera ? G.camera.position : new V3(), W = w * 2.4, A = new V3(), B = new V3(), C = new V3(), D = new V3(), Q = new V3();
+  for (let i = 0; i < n; i++) { const p = pts[i]; A.subVectors(p, pts[Math.max(0, i - 1)]); if (i === 0) A.subVectors(pts[1], p); B.subVectors(pts[Math.min(n - 1, i + 1)], p); if (i === n - 1) B.copy(A); A.normalize(); B.normalize(); C.subVectors(cam, p).normalize(); D.copy(A).add(B); if (D.lengthSq() < 0.01) D.copy(B); D.normalize(); Q.crossVectors(D, C); if (Q.lengthSq() < 1e-4) Q.set(1, 0, 0); Q.normalize();
+    const t = i / (n - 1), k = (tip ? Math.max(0.04, 1 - t) : 1 - 0.35 * t) * (0.4 + 0.75 * Math.random()) * Math.min(1.25, 1 / Math.max(0.5, D.dot(B))) * Math.min(1, 0.06 + cam.distanceTo(p) / 11); /* 粗細不一才像閃電；靠近鏡頭就變細，不會擋住畫面 */ for (let j = 0; j <= 1; j++) { const s = (j - 0.5) * W * k; pos.push(p.x + Q.x * s, p.y + Q.y * s, p.z + Q.z * s); uv.push(t, j); } }
+  for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
 }
 function boltPts(a, b, lv, amp) { // 中點位移：越細越亂
@@ -139,8 +253,8 @@ function report(e) { if (!BX.err) { BX.err = e; console.warn('bladefx', e); } }
 /* ---------- 地上冒出來的岩石尖刺（一個 InstancedMesh） ---------- */
 const SPK = { mesh: null, mat: null, list: [], n: 160, next: 0 };
 function spikeInit() {
-  if (SPK.mesh) return; let g = new THREE.ConeGeometry(0.42, 1, 7, 4); g.translate(0, 0.5, 0); const p = g.attributes.position, J = {}; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), key = x.toFixed(3) + ',' + y.toFixed(3) + ',' + z.toFixed(3); if (y > 0.02 && y < 0.98) { const j = J[key] || (J[key] = [rnd(0.7, 1.25), rnd(-0.06, 0.06)]); p.setX(i, x * j[0] + j[1] * y); p.setZ(i, z * j[0] - j[1] * 0.5); } } g = g.toNonIndexed(); g.computeVertexNormals(); /* 同一個頂點用同一個亂數（面不會裂開），再拆成每面獨立的法線＝稜角分明的岩面 */
-  SPK.mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: rockTex(), bumpMap: rockTex(), bumpScale: 0.035, roughness: 1, metalness: 0, envMapIntensity: 0.35 });
+  if (SPK.mesh) return; const g = rockGeo();
+  SPK.mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: rockTex(), bumpMap: rockTex(), bumpScale: 0.05, roughness: 1, metalness: 0, envMapIntensity: 0.35 });
   const m = SPK.mesh = new THREE.InstancedMesh(g, SPK.mat, SPK.n); m.name = 'bladeSpikes'; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; const Z = new THREE.Matrix4().makeScale(0, 0, 0), C = new THREE.Color();
   for (let i = 0; i < SPK.n; i++) { m.setMatrixAt(i, Z); m.setColorAt(i, C.setHex(0x7a6c5c)); } G.scene.add(m);
   /* 岩刺腳下：地面裂開、變暗的一圈（不然岩刺像插在柏油上、浮著） */
@@ -150,17 +264,26 @@ function spikeInit() {
   const bm = SPK.base = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), SPK.n); bm.frustumCulled = false; bm.renderOrder = 1;
   for (let i = 0; i < SPK.n; i++) bm.setMatrixAt(i, Z); G.scene.add(bm);
 }
+function rockGeo() { // 三塊石頭：主石、左右各一塊比較矮的；每塊七個面，一層一層內縮，頂端是斜的斷面
+  let sd = 11; const R = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; }, pos = [], uv = [], col = [];
+  const put = (p, u, v) => { pos.push(p[0], p[1], p[2]); uv.push(u, v); const k = 0.42 + 0.58 * Math.min(1, Math.max(0, p[1]) / 0.35); col.push(k, k, k); };
+  const stone = (cx, cz, H, r0, lx, lz, K) => { const ys = [-0.12, 0.1, 0.3, 0.52, 0.74, 0.9], rr = [1.08, 1, 0.86, 0.64, 0.4, 0.2], ring = [], off = []; for (let i = 0; i < K; i++) off.push([(i + (R() - 0.5) * 0.5) / K * TW, 0.8 + R() * 0.4]);
+    ys.forEach((y, j) => { const row = []; for (let i = 0; i < K; i++) { const a = off[i][0] + j * 0.06, r = r0 * rr[j] * off[i][1] * (0.86 + R() * 0.28), yy = y * H + (j > 0 ? (R() - 0.5) * 0.09 * H : 0) + (j === 5 ? Math.cos(a) * 0.09 * H : 0); row.push([cx + lx * y * H + Math.cos(a) * r, yy, cz + lz * y * H + Math.sin(a) * r]); } ring.push(row); });
+    for (let j = 0; j < 5; j++) for (let i = 0; i < K; i++) { const n = (i + 1) % K, a = ring[j][i], b = ring[j][n], c = ring[j + 1][i], d = ring[j + 1][n], u0 = i * 0.34, u1 = u0 + 0.34, v0 = ys[j], v1 = ys[j + 1]; put(a, u0, v0); put(c, u0, v1); put(b, u1, v0); put(b, u1, v0); put(c, u0, v1); put(d, u1, v1); }
+    const t = ring[5], m = [0, 0, 0]; t.forEach(q => { for (let k = 0; k < 3; k++) m[k] += q[k] / K; }); m[1] += 0.05 * H; for (let i = 0; i < K; i++) { const n = (i + 1) % K; put(t[i], i * 0.1, 0.92); put(m, 0.35, 1); put(t[n], i * 0.1 + 0.1, 0.92); } };
+  stone(0, 0, 1, 0.38, 0.1, -0.05, 7); stone(0.3, 0.14, 0.52, 0.25, 0.42, 0.15, 6); stone(-0.24, -0.2, 0.34, 0.24, -0.35, -0.3, 6);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); return g; }
 function rockTex() { // 岩石：灰褐色的顆粒和斑點、幾條裂縫、底部沾了土（貼圖的 v＝0 在底）
-  if (SPK.tex) return SPK.tex; const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), im = x.createImageData(N, N), D = im.data;
+  if (SPK.tex) return SPK.tex; const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), im = x.createImageData(N, N), D = im.data;
   const h = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }, sn = (u, v) => { const i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, a = h(i, j), b = h(i + 1, j), cc = h(i, j + 1), d = h(i + 1, j + 1), fx = f * f * (3 - 2 * f), fy = g * g * (3 - 2 * g); return a + (b - a) * fx + (cc - a) * fy + (a - b - cc + d) * fx * fy; };
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / N * 8, v = j / N * 8, n = sn(u, v) * 0.5 + sn(u * 2.3, v * 2.3) * 0.3 + sn(u * 5.1, v * 5.1) * 0.2, cr = Math.abs(sn(u * 0.9 + 3, v * 1.7) - 0.5) < 0.025 ? 0.45 : 1, sp = h(i, j) > 0.985 ? 1.35 : 1, dirt = Math.min(1, (N - j) / N / 0.22);
-    let r = (88 + 70 * n) * cr * sp, g = (80 + 62 * n) * cr * sp, b = (70 + 52 * n) * cr * sp; r = r * dirt + 70 * (1 - dirt); g = g * dirt + 56 * (1 - dirt); b = b * dirt + 40 * (1 - dirt); const k = (j * N + i) * 4; D[k] = Math.min(255, r); D[k + 1] = Math.min(255, g); D[k + 2] = Math.min(255, b); D[k + 3] = 255; }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / N * 8, v = j / N * 20, n = sn(u, v) * 0.5 + sn(u * 2.3, v * 2.3) * 0.3 + sn(u * 5.1, v * 5.1) * 0.2, w1 = Math.abs(sn(u * 1.1 + sn(u * 1.7, v * 1.3) * 1.6 + 3, v * 0.75 + sn(u * 0.9 + 5, v) * 1.2) - 0.5), cr = Math.min(1, 0.32 + w1 * 13 + (sn(u * 0.6 + 9, v * 0.8) > 0.6 ? 1 : 0)) * (0.84 + 0.16 * Math.min(1, Math.abs(Math.sin(v * 1.9 + u * 0.5 + sn(u * 0.8, v) * 4)) * 5)), sp = h(i, j) > 0.985 ? 1.22 : 1, dirt = Math.min(1, (N - j) / N / 0.22);
+    let r = (66 + 104 * n) * cr * sp, g = (65 + 100 * n) * cr * sp, b = (64 + 96 * n) * cr * sp; r = r * dirt + 70 * (1 - dirt); g = g * dirt + 56 * (1 - dirt); b = b * dirt + 40 * (1 - dirt); const k = (j * N + i) * 4; D[k] = Math.min(255, r); D[k + 1] = Math.min(255, g); D[k + 2] = Math.min(255, b); D[k + 3] = 255; }
   x.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; return (SPK.tex = t);
 }
 function spike(x, z, h, s, delay, life) {
   spikeInit(); const i = SPK.next = (SPK.next + 1) % SPK.n; SPK.list = SPK.list.filter(q => q.i !== i);
   const q = { i, x, z, y: gyAt(x, z), h, s, t: -(delay || 0), life: life || 1.6, q: new Q4().setFromEuler(new THREE.Euler(rnd(-0.35, 0.35), rnd(0, TW), rnd(-0.35, 0.35))) };
-  SPK.mesh.setColorAt(i, new THREE.Color().setHSL(0.08 + rnd(-0.03, 0.03), rnd(0.06, 0.18), rnd(0.55, 0.78))); SPK.mesh.instanceColor.needsUpdate = true; SPK.list.push(q); return q;
+  SPK.mesh.setColorAt(i, new THREE.Color().setHSL(0.08 + rnd(-0.03, 0.03), rnd(0.02, 0.09), rnd(0.4, 0.62))); SPK.mesh.instanceColor.needsUpdate = true; SPK.list.push(q); return q;
 }
 const _sm = new THREE.Matrix4(), _sv = new V3(), _ss = new V3();
 function stepSpikes(dt) {
@@ -223,16 +346,20 @@ BX.area = area;
 
 /* ---------- 劍氣（會飛的光刃） ---------- */
 const _f = new V3(), _l = new V3(), _u = new V3(), _m4 = new THREE.Matrix4();
+const _lq2 = new V3(), _lq = new Q4(), _lx = new V3(1, 0, 0);
 function launch(o) {
   const p = P(), d = o.d, st = STY[d.el], yaw = (o.yaw !== undefined ? o.yaw : S.yaw) + (o.yawOff || 0) * DEG, f = new V3(Math.sin(yaw), 0, Math.cos(yaw));
   const nW = (o.n || new V3(0, 1, 0)).clone().applyAxisAngle(new V3(0, 1, 0), S.yaw); let l = new V3().crossVectors(nW, f); if (l.lengthSq() < 0.05) l.set(f.z, 0, -f.x); l.normalize(); if (o.roll) l.applyAxisAngle(f, o.roll * DEG);
   const u = new V3().crossVectors(f, l).normalize(), R = o.R || 2.2, span = o.span || 130, w = o.w || 0.38, h = o.h || w * 0.55;
-  const mesh = new THREE.Mesh(crescentGeo(R, span, w, h), glowMat(o.c || st.c, o.k || st.k, { m: st.m })); mesh.frustumCulled = false; mesh.renderOrder = 10;
-  mesh.quaternion.setFromRotationMatrix(_m4.makeBasis(l, u, f));
+  const side = !!o.yawOff, vw = o.vw || (0.75 + w * 1.5) * (side ? 0.72 : 1), big = !!(S.mv && S.mv.def.form), geo = slashGeo(R, span, vw, FPV.active() ? null : d.el), mesh = new THREE.Mesh(geo, brushMat(d.el, o)); mesh.frustumCulled = false; mesh.renderOrder = 10; void h; void st;
+  mesh.quaternion.setFromRotationMatrix(_m4.makeBasis(l, u, f)); if (!FPV.active()) mesh.quaternion.multiply(_lq.setFromAxisAngle(_lx, (u.y < 0 ? 1 : -1) * 27 * DEG));
   const y0 = (o.y !== undefined ? o.y : 1.05), pos = new V3(p.x, p.y + y0, p.z).addScaledVector(f, o.fwd !== undefined ? o.fwd : 0.9);
   if (o.lat) pos.addScaledVector(new V3(f.z, 0, -f.x), o.lat);
-  const q = { mesh, pos, f, l, u, R, span, w, h, d, el: d.el, speed: o.speed || 30, range: o.range || 32, dist: 0, hits: new Set(), dmg: o.dmg || BX.D, life: 0, onHit: o.onHit, onEnd: o.onEnd, trail: o.trail !== false, grow: o.grow || 0.25, tag: o.tag || '', delay: o.delay || 0, ox: p.x, oz: p.z };
-  mesh.position.copy(pos); G.scene.add(mesh); keep(mesh.material); BX.qi.push(q); BX.stats.qi++; BX.lastQi = q;
+  let low = 0.1; for (let i = 0; i <= 12; i++) { const s = i / 6 - 1, a = s * span * DEG / 2, r = R - 0.55 * vw * Math.pow(Math.max(0, 1 - s * s), 0.6); for (const rr of [R, r]) low = Math.max(low, 0.12 - _lq2.set(Math.sin(a) * rr, 0, Math.cos(a) * rr - R).applyQuaternion(mesh.quaternion).y); } /* 斜著砍的時候下端比中心低多少：插進地裡會被切成兩個尖角，所以畫的時候抬起來，打到誰不變 */
+  const q = { low, y0, mesh, pos, f, l, u, R, span, w, h, d, el: d.el, speed: o.speed || 30, range: o.range || 32, dist: 0, hits: new Set(), dmg: o.dmg || BX.D, life: 0, onHit: o.onHit, onEnd: o.onEnd, trail: o.trail !== false, grow: o.grow || 0.25, tag: o.tag || '', delay: o.delay || 0, ox: p.x, oz: p.z };
+  mesh.position.copy(pos); G.scene.add(mesh); keep(mesh.material); BX.qi.push(q); BX.stats.qi++; BX.lastQi = q; q.side = side;
+  if (!side) { stayFx(geo, d.el, pos.clone().addScaledVector(f, FPV.active() ? 1.3 : 0.1).setY(pos.y + Math.max(0, low * (big ? 1.15 : 1) - y0)), mesh.quaternion, { c: o.c, k: o.k, sc: big ? 1.15 : 1, dur: big ? 0.7 : 0.48, hold: big ? 0.2 : 0.13, delay: o.delay || 0 }); dim(big ? 0.56 : 0.34, big ? 0.36 : 0.16, d.el); } /* 揮過的地方留下一筆，四周暗一下 */
+  for (let i = 0, k = side ? 4 : big ? 20 : 12; i < k; i++) { const s = rnd(-1, 1) * R * 0.8; shards(d.el, pos.x + l.x * s, pos.y + l.y * s, pos.z + l.z * s, 1, { f, r: 0.25 }); }
   return q;
 }
 BX.launch = launch;
@@ -251,7 +378,7 @@ function stepQi(dt) {
       if (along > 0.6 || along < -(mv + 0.6 + cd)) continue;
       if (Math.abs(lat) > Lc * latK + q.w * 0.5 + rN + 0.2) continue;
       const dy = (n.y + npcH(n)) - q.pos.y; if (Math.abs(dy) > Lc * upK + q.h * 0.5 + npcH(n) + 0.35) continue;
-      q.hits.add(n); hurtN(n, q.dmg, q.f.x, q.f.z, { el: q.el, toss: 0.8 }); puffs(q.el, n.x, n.y + 1.1, n.z, 2.5, { n: 3 }); Sfx.noise(0.1, 0.4 * vol(n.x, n.z), 3200, 'highpass');
+      q.hits.add(n); hurtN(n, q.dmg, q.f.x, q.f.z, { el: q.el, toss: 0.8 }); puffs(q.el, n.x, n.y + 1.1, n.z, 2.5, { n: 3 }); shards(q.el, n.x, n.y + 1.2, n.z, 7, { f: q.f }); Sfx.noise(0.1, 0.4 * vol(n.x, n.z), 3200, 'highpass');
       if (q.onHit) q.onHit(q, n);
     }
     for (const v of G.vehicles) {
@@ -260,26 +387,27 @@ function stepQi(dt) {
       if (Math.abs(lat) > Lc * latK + q.w * 0.5 + rV) continue; if (q.pos.y - v.y > 3.4 || q.pos.y - v.y < -1.2) continue;
       q.hits.add(v); hurtV(v, q.dmg, x0, z0, { k: 0.8 }); if (q.onHit) q.onHit(q, null, v);
     }
-    const k = q.dist / q.range, fade = sat(q.life / 0.05) * (1 - smooth(0.72, 1, k)); q.mesh.position.copy(q.pos); q.mesh.scale.setScalar(sc); q.mesh.material.uniforms.uA.value = fade * 1.15; q.mesh.material.uniforms.uT.value = q.life * 1.5;
+    const k = q.dist / q.range, qu = q.mesh.material.uniforms; q.mesh.position.copy(q.pos); q.mesh.position.y += Math.max(0, q.low * sc - q.y0); q.mesh.scale.setScalar(sc); qu.uA.value = sat(q.life / 0.04); qu.uG.value = 0.2 + q.life / 0.12; qu.uT.value = q.life * 1.5; qu.uD.value = k < 0.5 ? -0.1 : -0.1 + 1.3 * (k - 0.5) / 0.5; if (!q.side) glowUnder(q, sat(q.life / 0.05) * (1 - smooth(0.6, 1, k))); /* 飛到一半開始從後緣碎掉 */
     if (q.trail && Math.random() < 0.9) { const s = (Math.random() * 2 - 1) * Lc; puffs(q.el, q.pos.x + side.x * s * latK, q.pos.y + q.l.y * s, q.pos.z + side.z * s * latK, 0.6, { n: 1, r: 0.2, ry: 0.15 }); }
     if (q.el === '雷' && Math.random() < 0.35) bolt(new V3(q.pos.x + rnd(-1, 1) * Lc * latK, q.pos.y + rnd(-0.5, 0.5), q.pos.z + rnd(-1, 1) * Lc * latK), new V3(q.pos.x + rnd(-1.2, 1.2), q.pos.y + rnd(-0.8, 0.8), q.pos.z + rnd(-1.2, 1.2)), { w: 0.05, dur: 0.08, lv: 3, amp: 0.4 });
-    if (end) { puffs(q.el, q.pos.x, q.pos.y, q.pos.z, 4, { n: 4, r: 0.6 }); const V = VF(); if (V && V.decal && wallAt >= 0) V.decal('scorch', q.pos.x + q.f.x * 0.12, q.pos.y, q.pos.z + q.f.z * 0.12, { size: 0.9, life: 30, alpha: 0.5, n: new V3(-q.f.x, 0, -q.f.z) }); }
-    if (end || q.dist >= q.range) { if (q.onEnd) q.onEnd(q, wallAt >= 0); G.scene.remove(q.mesh); q.mesh.material.dispose(); BX.qi.splice(i, 1); }
+    if (end) { puffs(q.el, q.pos.x, q.pos.y, q.pos.z, 4, { n: 4, r: 0.6 }); shards(q.el, q.pos.x - q.f.x * 0.3, q.pos.y, q.pos.z - q.f.z * 0.3, 10, { r: 0.7 }); const V = VF(); if (V && V.decal && wallAt >= 0) V.decal('scorch', q.pos.x + q.f.x * 0.12, q.pos.y, q.pos.z + q.f.z * 0.12, { size: 0.9, life: 30, alpha: 0.5, n: new V3(-q.f.x, 0, -q.f.z) }); }
+    if (end || q.dist >= q.range) { if (q.onEnd) q.onEnd(q, wallAt >= 0); glowOff(q); BX.qi.splice(i, 1); if (end) { const me = q.mesh, ud = qu.uD.value; addFx({ mesh: me, dur: 0.22, up: (d2, kk) => { qu.uD.value = ud + (1.2 - ud) * kk; } }); } else { G.scene.remove(q.mesh); q.mesh.material.dispose(); } } /* 撞到牆：碎開，不是瞬間不見 */
   }
 }
 
 /* ---------- 其他特效 ---------- */
 function bolt(a, b, o) { // 一道閃電
-  o = o || {}; const pts = boltPts(a, b, o.lv || 5, o.amp || 0.28), g = boltGeo(pts, o.w || 0.16), m = glowMat(o.c || 0xffe880, o.k || 0xffffff, { tip: 0, m: 0 }), mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 11;
+  o = o || {}; const pts = boltPts(a, b, o.lv || 5, o.amp || 0.28), g = boltGeo(pts, o.w || 0.16), m = boltMat(o), mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 11;
   mesh.traverse(q => { q.ownGeo = true; });
-  if (o.branch) for (let i = 0; i < o.branch; i++) { const s = pts[Math.floor(rnd(0.2, 0.8) * pts.length)], e = s.clone().add(new V3(rnd(-1, 1), rnd(-1.5, -0.3), rnd(-1, 1)).multiplyScalar(a.distanceTo(b) * 0.18)), bg = new THREE.Mesh(boltGeo(boltPts(s, e, 3, 0.35), (o.w || 0.16) * 0.5), m); bg.ownGeo = true; mesh.add(bg); }
+  if (o.branch) for (let i = 0; i < o.branch; i++) { const s = pts[Math.floor(rnd(0.2, 0.8) * pts.length)], e = s.clone().add(new V3(rnd(-1, 1), rnd(-1.5, -0.3), rnd(-1, 1)).multiplyScalar(a.distanceTo(b) * 0.18)), bg = new THREE.Mesh(boltGeo(boltPts(s, e, 3, 0.3), (o.w || 0.16) * 0.6, true), m); bg.ownGeo = true; mesh.add(bg); }
   const dur = o.dur || 0.22;
-  return addFx({ mesh, dur, up: (dt, k) => { m.uniforms.uA.value = (1 - k) * (Math.random() < 0.25 ? 0.4 : 1.2); } });
+  return addFx({ mesh, dur, up: (dt, k) => { m.uniforms.uA.value = Math.random() < 0.18 ? 0.55 : 1; m.uniforms.uD.value = k < 0.45 ? -0.1 : -0.1 + 1.2 * (k - 0.45) / 0.55; } }); /* 先亮著，再一段一段斷掉 */
 }
+function boltMat(o) { const st = STY['雷'], m = new THREE.ShaderMaterial({ uniforms: { uC: { value: RAW(new THREE.Color(), o.c || st.c) }, uK: { value: RAW(new THREE.Color(), o.k || 0xffffff) }, uN: { value: RAW(new THREE.Color(), st.n) }, uA: { value: 1 }, uD: { value: -0.1 }, uH: { value: Math.random() } }, vertexShader: VS, fragmentShader: BOLT_FS, transparent: true, depthWrite: false, premultipliedAlpha: true, side: THREE.DoubleSide, fog: false }); return m; }
 function ring(x, y, z, o) { // 擴散的圓環（水環、衝擊波、霧）
-  const m = glowMat(o.c, o.k, { tip: 0, m: o.m === undefined ? 0.4 : o.m, normal: o.normal }), mesh = new THREE.Mesh(ringGeo(o.wr || 0.22), m); mesh.position.set(x, y, z); mesh.frustumCulled = false; mesh.renderOrder = 9;
+  const wr = Math.min(0.95, ((o.wr || 0.22) * 1.5 + 0.03) / 0.70), m = brushMat(o.el || (S.mv ? S.mv.d.el : '水'), { c: o.c, k: o.k, rep: Math.max(2, Math.min(9, Math.round(1.3 / wr) + 1)) }), mesh = new THREE.Mesh(ringGeo(+wr.toFixed(2)), m); mesh.position.set(x, y, z); mesh.frustumCulled = false; mesh.renderOrder = 9;
   if (o.tilt) mesh.rotation.x = o.tilt;
-  return addFx({ mesh, dur: o.dur || 0.6, up: (dt, k) => { const r = lerp(o.r0 || 0.5, o.r1 || 8, easeOut(k)); mesh.scale.set(r, 1, r); m.uniforms.uA.value = (o.a || 1) * (1 - k) * sat(k * 8); m.uniforms.uT.value += dt * 2; if (o.up) o.up(r, k); } });
+  return addFx({ mesh, dur: o.dur || 0.6, up: (dt, k) => { const r = lerp(o.r0 || 0.5, o.r1 || 8, easeOut(k)); mesh.scale.set(r, 1, r); m.uniforms.uA.value = Math.min(1, (o.a || 1) * 1.25) * sat(k * 10); m.uniforms.uD.value = k < 0.42 ? -0.1 : -0.1 + 1.3 * (k - 0.42) / 0.58; m.uniforms.uT.value += dt * 2; if (r < 9 && Math.random() < 0.7) { const a = rnd(0, TW); shards(o.el || (S.mv ? S.mv.d.el : '水'), x + Math.cos(a) * r, y + 0.3, z + Math.sin(a) * r, 1, { r: 0.2, pow: 0.7 }); } if (o.up) o.up(r, k); } });
 }
 function banner(d, form, name) { // 招式名（像書法的大字），出現一下就淡掉
   let el = document.getElementById('bladeBan');
@@ -411,7 +539,7 @@ function movesOf(d) {
     F = [
       { name: '十字裂風', form: 1, dur: 0.74, cancel: 0.7, lock: true, segs: [a, b], ev: [{ u: segHit(a), fn: m => { launch(qiOf(m, a, { R: 2.7, span: 130, w: 0.42, speed: 26, range: 34, tag: 'x1' })); SND.qi(el, 0.9); } }, { u: segHit(b), fn: m => { launch(qiOf(m, b, { R: 2.7, span: 130, w: 0.42, speed: 40, range: 34, tag: 'x2' })); SND.qi(el, 1, true); } }] },
       { name: '旋風捲', form: 2, dur: 0.95, cancel: 0.85, lock: true, spin: { u0: 0.12, u1: 0.6, turns: 1 }, segs: [tw], ev: [{ u: 0.55, fn: m => tornado(m) }] },
-      { name: '千刃颯', form: 3, dur: 1.25, cancel: 0.95, lock: true, segs: fl, ev: fl.map((sg, i) => ({ u: segHit(sg), fn: m => { for (const o of (i < 4 ? [-32, 0, 32] : [-40, -20, 0, 20, 40])) launch(qiOf(m, sg, { R: i < 4 ? 1.7 : 2.4, span: 115, w: 0.28, speed: 36, range: 28, yawOff: o + rnd(-6, 6), y: 1.0 + rnd(-0.2, 0.25) })); SND.qi(el, 0.8, i === 4); } })) },
+      { name: '千刃颯', form: 3, dur: 1.25, cancel: 0.95, lock: true, segs: fl, ev: fl.map((sg, i) => ({ u: segHit(sg), fn: m => { for (const o of (i < 4 ? [-32, 0, 32] : [-40, -20, 0, 20, 40])) launch(qiOf(m, sg, { R: (i < 4 ? [1.3, 1.7, 2.1] : [1.9, 2.4, 3.0])[(Math.random() * 3) | 0], span: [90, 115, 140][(Math.random() * 3) | 0], roll: rnd(-14, 14), w: 0.28, speed: 36, range: 28, yawOff: o + rnd(-6, 6), y: 1.0 + rnd(-0.2, 0.25) })); SND.qi(el, 0.8, i === 4); } })) },
     ];
   } else if (el === '岩') {
     const a1 = { u0: 0, u1: 0.62, wind: 0.55, arc: arc({ D0: dv(178, 70), D1: dv(0, -72), rH: 0.32, C: H0(0, -0.12, 0.12), lean0: -0.1, lean1: 0.48, low: 0.3, lowEnd: 0.1, lunge: 1.3 }) };
@@ -460,16 +588,17 @@ function waterRing(m) { // 迴潮輪：轉一圈，水環往外擴散，環經�
   E.panic(cx, cz, 40, null, 'gun');
 }
 function tidalWave(m) { // 萬頃潮：一道浪牆往前推 40 公尺，經過的人和車都被捲起來
-  const f = fwd(), p = P(), Wd = 10, Hh = 4.6, hits = new Set(), uni = { uA: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } }, mat = shaderMat(WAVE_FS, VS, uni, false), mesh = new THREE.Mesh(waveGeo(Wd, Hh), mat);
-  mesh.frustumCulled = false; mesh.renderOrder = 9; const pos = new V3(p.x, p.y, p.z).addScaledVector(f, 1.6); mesh.rotation.y = S.yaw; mesh.position.copy(pos);
-  const spd = 19, life = 2.2; SND.qi('水', 1.2, true); shake(0.35); flash(pos.x, pos.y + 2, pos.z, 2.2, 18, 0.5);
+  const f = fwd(), p = P(), Wd = 10, Hh = 4.6, hits = new Set(), uni = { uA: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } }, mat = shaderMat(WALL_FS, VS, uni, false), mesh = new THREE.Mesh(wallGeo(Wd * 1.12, Hh), mat); mat.uniforms.tS = TS; mat.side = THREE.DoubleSide; mat.depthWrite = true; const flip = Math.random() < 0.5 ? -1 : 1, mesh2 = new THREE.Mesh(mesh.geometry, mat); mesh2.scale.set(-0.62, 0.56, 0.6); mesh2.position.set(-2.1, 0, -1.5); mesh2.frustumCulled = false; mesh2.renderOrder = 10; mesh.add(mesh2); const sh = new THREE.Mesh(new THREE.PlaneGeometry(Wd * 1.25, 5.5), new THREE.ShaderMaterial({ uniforms: { uA: { value: 0 } }, vertexShader: VS, fragmentShader: 'uniform float uA; varying vec2 vUv; void main(){ vec2 p = (vUv - 0.5) * 2.0; gl_FragColor = vec4(0.0, 0.02, 0.07, uA * 0.6 * smoothstep(1.0, 0.25, length(p))); }', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); sh.rotation.x = -PI / 2; sh.position.set(0, 0.14, -1.2); sh.renderOrder = 8.5; sh.frustumCulled = false; sh.ownGeo = true; mesh.add(sh); let lt = 0; /* 後面再跟一道小一點、往另一邊捲的浪 */
+  mesh.frustumCulled = false; mesh.renderOrder = 9; const pos = new V3(p.x, p.y, p.z).addScaledVector(f, 2.6); mesh.rotation.y = S.yaw; mesh.position.copy(pos);
+  const spd = 19, life = 2.2; dim(0.5, 1.3, '水'); SND.qi('水', 1.2, true); shake(0.35); flash(pos.x, pos.y + 2, pos.z, 2.2, 18, 0.5);
   addFx({ mesh, dur: life, up: (dt, k) => {
-    pos.addScaledVector(f, spd * dt); const gy = gyAt(pos.x, pos.z, p.y + 2); mesh.position.set(pos.x, Math.min(gy, p.y + 1) - 0.1, pos.z); const rise = easeOut(sat(k / 0.14)) * (1 - smooth(0.82, 1, k)); mesh.scale.set(1, Math.max(0.02, rise), 1);
-    uni.uA.value = 0.92 * sat(k / 0.06) * (1 - smooth(0.85, 1, k)); uni.uT.value += dt; uni.uL.value = 0.45 + 0.55 * (G.vfx ? G.vfx.lit : 1);
+    pos.addScaledVector(f, spd * dt); const gy = gyAt(pos.x, pos.z, p.y + 2); mesh.position.set(pos.x, Math.min(gy, p.y + 1) - 0.1, pos.z); const rise = easeOut(sat(k / 0.14)) * (1 - smooth(0.82, 1, k)); mesh.scale.set(flip, Math.max(0.02, rise), 1);
+    uni.uA.value = 0.92 * sat(k / 0.06) * (1 - smooth(0.85, 1, k)); uni.uT.value += dt; uni.uL.value = 0.45 + 0.55 * (G.vfx ? G.vfx.lit : 1); sh.material.uniforms.uA.value = uni.uA.value; if ((lt -= dt) < 0) { lt = 0.12; flash(pos.x, pos.y + 2, pos.z, 1.6, 15, 0.3); }
     const side = new V3(f.z, 0, -f.x);
     herd(a => { const dx = a.x - pos.x, dz = a.z - pos.z, al = dx * f.x + dz * f.z; return al < 1 && al > -1.6 && Math.abs(dx * side.x + dz * side.z) < Wd / 2 + 0.3; }, f.x, f.z, 9);
     for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hits.has(n)) continue; const dx = n.x - pos.x, dz = n.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > 1.0 || al < -1.6 || Math.abs(lt) > Wd / 2 + 0.3) continue; hits.add(n); hurtN(n, BX.D, f.x, f.z, { el: '水', toss: 1.6, lift: 5 }); puffs('水', n.x, n.y + 1.2, n.z, 2, { n: 4 }); }
     for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const dx = v.x - pos.x, dz = v.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > v.spec.r || al < -v.spec.r - 1.5 || Math.abs(lt) > Wd / 2 + v.spec.r * 0.6) continue; hits.add(v); hurtV(v, BX.D, pos.x - f.x * 4, pos.z - f.z * 4, { k: 1 }); }
+    for (let i = 0; i < 3; i++) { const s = rnd(-0.52, 0.52) * Wd; puffs('水', pos.x + side.x * s - f.x * (1.9 - Math.abs(s) * 0.2), gy + rnd(0.1, 0.5), pos.z + side.z * s - f.z * (1.9 - Math.abs(s) * 0.2), 1.0, { n: 1, r: 0.35 }); } /* 浪腳下的水花 */
     for (let i = 0; i < 4; i++) { const s = rnd(-0.5, 0.5) * Wd, x = pos.x + side.x * s, z = pos.z + side.z * s; puffs('水', x + f.x * 0.8, mesh.position.y + Hh * rise * rnd(0.75, 1.05), z + f.z * 0.8, 0.7, { n: 1, r: 0.3 }); }
     if (W.rayHit(pos.x, p.y + 1.5, pos.z, f.x, 0, f.z, 1.2, true) < 1.2) { for (let i = 0; i < 20; i++) puffs('水', pos.x + side.x * rnd(-5, 5), p.y + rnd(0.5, 4), pos.z + side.z * rnd(-5, 5), 0.7, { n: 1 }); return false; } // 撞到建築物：浪碎開
   } });
@@ -478,22 +607,24 @@ function tidalWave(m) { // 萬頃潮：一道浪牆往前推 40 公尺，經過�
 function flameSlam(m) { // 炎爆落：落地那一刻炸開（跟飛彈同一套爆炸，火焰環往外推）
   const p = P(), f = fwd(), x = p.x + f.x * 1.2, z = p.z + f.z * 1.2, y = p.y + 0.4;
   if (A() && A().blast) A().blast(x, y, z, BX.R, BX.D, 'player', { noPlayer: true, kind: 'blade' }); else area(x, y, z, BX.R, { el: '炎' });
-  BX.stats.area++; ring(x, p.y + 0.15, z, { c: 0xff5a10, k: 0xfff0a0, r0: 0.6, r1: 8, dur: 0.55, wr: 0.28, a: 1.3, m: 0.6 }); ring(x, p.y + 1.2, z, { c: 0xff8020, k: 0xffffff, r0: 0.4, r1: 5.5, dur: 0.35, wr: 0.4, a: 1, m: 0.4 });
-  const V = VF(); if (V && V.flame) for (let i = 0; i < 6; i++) { const a = i / 6 * TW + rnd(-0.3, 0.3), r = rnd(2, 5); V.flame(x + Math.cos(a) * r, gyAt(x + Math.cos(a) * r, z + Math.sin(a) * r), z + Math.sin(a) * r, rnd(2.5, 4), rnd(0.6, 1.1)); }
+  BX.stats.area++; ring(x, p.y + 0.15, z, { c: 0xff5a10, k: 0xfff0a0, r0: 0.6, r1: 8, dur: 0.55, wr: 0.28, a: 1.3, m: 0.6 }); ring(x, p.y + 0.22, z, { c: 0xff8020, k: 0xffffff, r0: 0.4, r1: 5.5, dur: 0.35, wr: 0.4, a: 1, m: 0.4 });
+  const V = VF(); if (V && V.flame) for (let i = 0; i < 6; i++) { const a = i / 6 * TW + rnd(-0.3, 0.3), r = rnd(2, 5); V.flame(x + Math.cos(a) * r, gyAt(x + Math.cos(a) * r, z + Math.sin(a) * r), z + Math.sin(a) * r, rnd(1.6, 2.6), rnd(0.6, 1.1)).thin = true; }
   for (let i = 0; i < 26; i++) { const a = rnd(0, TW), r = rnd(0.5, 6); puffs('炎', x + Math.cos(a) * r, p.y + rnd(0.2, 2), z + Math.sin(a) * r, 0.5, { n: 1, r: 0.2 }); }
   shake(0.7); SND.slam(1);
 }
 function phoenix(m) { // 鳳翼焚空：一隻火鳥（兩片翅膀＋身體）往前飛，燒穿路上所有人和車，飛到底或撞牆炸開
   const p = P(), f = fwd(), side = new V3(f.z, 0, -f.x), g = new THREE.Group(), mats = [], hits = new Set();
-  const mk = (R, span, w, h, c, k, rot, x, y, z) => { const mm = glowMat(c, k, { m: 0.6 }), me = new THREE.Mesh(crescentGeo(R, span, w, h), mm); me.rotation.set(rot[0], rot[1], rot[2]); me.position.set(x, y, z); me.renderOrder = 10; g.add(me); mats.push(mm); return me; };
-  const wl = mk(3.0, 110, 0.9, 0.5, 0xff4a10, 0xfff2c0, [0, 0, 0.55], 1.3, 0.6, -0.6), wr = mk(3.0, 110, 0.9, 0.5, 0xff4a10, 0xfff2c0, [0, 0, -0.55], -1.3, 0.6, -0.6);
-  mk(1.5, 80, 0.7, 0.6, 0xff8020, 0xffffff, [PI / 2, 0, 0], 0, 0.4, 0.4); mk(2.2, 60, 0.45, 0.3, 0xff3a00, 0xffd080, [0, 0, PI / 2], 0, 0.5, -2.2);
+  const mk = (R, span, w, h, c, k, rot, x, y, z) => { const mm = brushMat('炎', { c, k }), me = new THREE.Mesh(slashGeo(R, span, 0.5 + w * 1.6), mm); void h; me.rotation.set(rot[0], rot[1], rot[2]); me.position.set(x, y, z); me.renderOrder = 10; g.add(me); mats.push(mm); return me; };
+  const wl = new THREE.Group(), wr = new THREE.Group(); wl.position.set(0.35, 0.5, -0.2); wr.position.set(-0.35, 0.5, -0.2); g.add(wl, wr);
+  /* 一邊翅膀五根羽毛，從肩膀往外散開，越後面越短、越往下垂；再加頭、脖子和三條尾羽 */
+  for (let i = 0; i < 5; i++) for (const sd of [1, -1]) { const L = 2.5 - i * 0.3, me = mk(L, 96, 0.42 - i * 0.035, 0.4, [0xff6a18, 0xff5210, 0xf03c0a, 0xd82c08, 0xb82008][i], [0xfffbe0, 0xfff0b8, 0xffd880, 0xffb850, 0xff9038][i], [0, 0, 0], 0, 0, 0), an = 0.62 - i * 0.3; me.position.set(sd * Math.cos(an) * L * 0.72, Math.sin(an) * L * 0.72 + 0.1, -i * 0.28); me.rotation.set(0, sd * i * 0.14, sd * an); g.remove(me); (sd > 0 ? wl : wr).add(me); }
+  mk(1.5, 80, 0.42, 0.6, 0xff8020, 0xffffff, [PI / 2, 0, 0], 0, 0.4, 0.4); const up = (R, sp, w, c, k, b, x, y, z) => mk(R, sp, w, 0, c, k, [-PI / 2, b, 0], x, y, z); up(0.95, 112, 0.1, 0xff7a18, 0xffffff, -PI / 2, -0.22, 1.5, 0.2); up(0.5, 92, 0.02, 0xff9020, 0xffffff, 0.45, 0.42, 2.36, 0.25); for (let i = 0; i < 3; i++) up(0.9, 52, -0.16, [0xffb030, 0xff6a18, 0xe03808][i], 0xfff0b8, -0.35 - i * 0.42, -0.2 - i * 0.1, 2.62 - i * 0.2, 0.2); const tail = new THREE.Group(); g.add(tail); for (const t of [up(2.7, 62, 0.1, 0xff5210, 0xffe8a0, PI / 2, 0.15, -1.35, -0.7), up(1.9, 88, 0.06, 0xe83a08, 0xffd080, PI * 0.72, 1.0, -0.95, -0.6), up(1.9, 88, 0.06, 0xe83a08, 0xffd080, -PI * 0.72, -1.0, -0.95, -0.6)]) tail.add(t);
   const pos = new V3(p.x, p.y + 1.6, p.z).addScaledVector(f, 2); g.position.copy(pos); g.rotation.y = S.yaw; g.traverse(o => { o.frustumCulled = false; });
-  SND.qi('炎', 1.3, true); shake(0.4); flash(pos.x, pos.y, pos.z, 3, 22, 0.6); let ended = false;
+  dim(0.55, 1.1, '炎'); SND.qi('炎', 1.3, true); shake(0.4); flash(pos.x, pos.y, pos.z, 3, 22, 0.6); let ended = false;
   const boomAt = (bx, by, bz) => { if (ended) return; ended = true; if (A() && A().blast) A().blast(bx, by, bz, BX.R, BX.D, 'player', { noPlayer: true, kind: 'blade' }); shake(0.6); SND.slam(0.9); };
   addFx({ mesh: g, dur: 1.9, up: (dt, k) => {
     const step = 24 * dt; if (W.rayHit(pos.x, pos.y, pos.z, f.x, 0, f.z, step + 0.5, true) < step + 0.5) { boomAt(pos.x, pos.y, pos.z); return false; }
-    pos.addScaledVector(f, step); g.position.copy(pos); const fl = Math.sin(k * 30) * 0.22; wl.rotation.z = 0.55 + fl; wr.rotation.z = -0.55 - fl; const a = sat(k / 0.08) * (1 - smooth(0.9, 1, k)); for (const mm of mats) { mm.uniforms.uA.value = a * 1.2; mm.uniforms.uT.value += dt * 2; }
+    pos.addScaledVector(f, step); g.position.copy(pos); const fl = Math.sin(k * 30) * 0.22; wl.rotation.z = 0.12 + fl * 1.6; wr.rotation.z = -0.12 - fl * 1.6; tail.rotation.z = Math.sin(k * 22) * 0.12; g.position.y += 0.75 - fl * 0.5; const a = sat(k / 0.08); for (const mm of mats) { mm.uniforms.uA.value = a; mm.uniforms.uG.value = 0.3 + k * 12; mm.uniforms.uD.value = k < 0.8 ? -0.1 + 0.28 * Math.abs(Math.sin(k * 40 + mm.uniforms.uH.value * 9)) : -0.1 + 1.3 * (k - 0.8) / 0.2; } if (Math.random() < 0.8) shards('炎', pos.x + side.x * rnd(-3, 3), pos.y, pos.z + side.z * rnd(-3, 3), 1, { r: 0.5, pow: 0.8 });
     herd(a => { const dx = a.x - pos.x, dz = a.z - pos.z, al = dx * f.x + dz * f.z; return al < 1.5 && al > -2.5 && Math.abs(dx * side.x + dz * side.z) < 4.2 && Math.abs(a.y + 1 - pos.y) < 3; }, f.x, f.z, 8);
     for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hits.has(n)) continue; const dx = n.x - pos.x, dz = n.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > 1.5 || al < -2.5 || Math.abs(lt) > 4.2 || n.y + 1 - pos.y > 3 || n.y + 1 - pos.y < -3) continue; hits.add(n); hurtN(n, BX.D, f.x, f.z, { el: '炎', toss: 1.2, lift: 4 }); }
     for (const v of G.vehicles) { if (v.dead || hits.has(v)) continue; const dx = v.x - pos.x, dz = v.z - pos.z, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al > v.spec.r + 1 || al < -v.spec.r - 2 || Math.abs(lt) > 4.2 + v.spec.r * 0.5) continue; hits.add(v); hurtV(v, BX.D, pos.x - f.x * 3, pos.z - f.z * 3, { k: 1 }); }
@@ -509,7 +640,11 @@ function dash(m, L) { // 閃步斬：一瞬間衝出去 12 公尺，路線上 1.
   herd(a => { const dx = a.x - x0, dz = a.z - z0, al = dx * f.x + dz * f.z; return al > -0.5 && al < d + 1.2 && Math.abs(dx * side.x + dz * side.z) < 1.9 && Math.abs(a.y - p.y) < 2.5; }, f.x, f.z);
   for (const n of G.npcs) { if (n.hp <= 0 || n.removed) continue; const dx = n.x - x0, dz = n.z - z0, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al < -0.5 || al > d + 1.2 || Math.abs(lt) > 1.6 + npcR(n)) continue; if (Math.abs(n.y - p.y) > 2.5) continue; hurtN(n, BX.D, side.x * Math.sign(lt || 1), side.z * Math.sign(lt || 1), { el: '雷', toss: 0.9, lift: 2.5 }); puffs('雷', n.x, n.y + 1.1, n.z, 2, { n: 4 }); }
   for (const v of G.vehicles) { if (v.dead) continue; const dx = v.x - x0, dz = v.z - z0, al = dx * f.x + dz * f.z, lt = dx * side.x + dz * side.z; if (al < -v.spec.r || al > d + v.spec.r || Math.abs(lt) > 1.6 + v.spec.r * 0.7) continue; hurtV(v, BX.D, x0, z0, { k: 0.8 }); }
-  for (let i = 0; i < 3; i++) bolt(new V3(x0, p.y + rnd(0.5, 1.6), z0), new V3(x1, p.y + rnd(0.5, 1.6), z1), { w: 0.14, dur: 0.3, lv: 5, amp: 0.12, branch: 2 });
+  for (let i = 0; i < 3; i++) bolt(new V3(x0, p.y + rnd(0.5, 1.6), z0), new V3(x1, p.y + rnd(0.5, 1.6), z1), { w: 0.24, dur: 0.42, lv: 4, amp: 0.11, branch: 3 });
+  { const qd = new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, new V3(0, 1, 0), f)), ro = new Q4(), ahead = FPV.active() ? 1.6 : 0.5; dim(0.5, 0.75, '雷');
+    stayFx(slashGeo(3.6, 130, 0.9), '雷', new V3(x1, p.y + 1.15, z1).addScaledVector(f, ahead), qd.clone().multiply(ro.setFromAxisAngle(new V3(0, 0, 1), -0.3)), { delay: 0.06, dur: 0.62, hold: 0.26 });
+    stayFx(slashGeo(2.7, 120, 0.5), '雷', new V3(x1, p.y + 1.25, z1).addScaledVector(f, ahead + 0.5), qd.clone().multiply(ro.setFromAxisAngle(new V3(0, 0, 1), 0.42)), { delay: 0.13, dur: 0.55, hold: 0.2 });
+    shards('雷', x1 + f.x * 1.5, p.y + 1.2, z1 + f.z * 1.5, 10, { r: 1.2, pow: 1.3 }); }
   for (let i = 0; i < 16; i++) { const t = i / 15; puffs('雷', lerp(x0, x1, t), p.y + rnd(0.3, 1.8), lerp(z0, z1, t), 0.6, { n: 1, r: 0.3 }); }
   E.panic(x1, z1, 40, null, 'gun');
 }
@@ -519,7 +654,7 @@ function chainLightning(q, n0, v0) { // 連環雷：打中第一個之後，雷�
   const hop = () => { if (hops >= 4) return; let best = null, bd = 12; if (G.horde && G.horde.list.length) G.horde.foe(last, 12, true);
     for (const n of G.npcs) { if (n.hp <= 0 || n.removed || hit.has(n) || q.hits.has(n) || n.type === 'giver' || spare(n)) continue; const d = Math.hypot(n.x - last.x, n.z - last.z); if (d < bd && !W.segHit(last.x, last.z, n.x, n.z)) { bd = d; best = n; } }
     if (!best) for (const v of G.vehicles) { if (v.dead || hit.has(v) || q.hits.has(v) || spare(v)) continue; const d = Math.hypot(v.x - last.x, v.z - last.z); if (d < bd) { bd = d; best = v; } }
-    if (!best) return; hit.add(best); q.hits.add(best); hops++; bolt(lp(last), lp(best), { w: 0.12, dur: 0.25, lv: 5, amp: 0.25, branch: 1 }); SND.crack(0.4 * vol(best.x, best.z));
+    if (!best) return; hit.add(best); q.hits.add(best); hops++; bolt(lp(last), lp(best), { w: 0.26, dur: 0.36, lv: 4, amp: 0.22, branch: 2 }); SND.crack(0.4 * vol(best.x, best.z));
     if (best.spec) hurtV(best, BX.D, last.x, last.z, { k: 0.6 }); else hurtN(best, BX.D, best.x - last.x, best.z - last.z, { el: '雷', toss: 0.6 });
     puffs('雷', best.x, (best.y || 0) + 1.1, best.z, 2, { n: 3 }); last = best; BX.stats.chain = (BX.stats.chain || 0) + 1; setTimeout(hop, 70); };
   setTimeout(hop, 60);
@@ -528,16 +663,16 @@ function skyStrike(m, i) { // 九天鼓：七道雷從天上打下來，先打�
   const p = P(), f = fwd(); m.used = m.used || new Set(); let tgt = null, bd = 28; if (G.horde && G.horde.list.length) G.horde.foe({ x: p.x + f.x * 13, z: p.z + f.z * 13 }, 13, true);
   for (const n of G.npcs) { if (n.hp <= 0 || n.removed || m.used.has(n) || n.type === 'giver' || spare(n)) continue; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz); if (d > bd || (dx * f.x + dz * f.z) < -2) continue; const hostile = n.und || n.type === 'cop' || n.gang || n.aggr || n.state === 'fight'; const sc = d - (hostile ? 12 : 0); if (!tgt || sc < tgt.sc) tgt = { n, sc }; }
   let x, z; if (tgt) { m.used.add(tgt.n); x = tgt.n.x; z = tgt.n.z; } else { let vb = null; for (const v of G.vehicles) { if (v.dead || m.used.has(v) || spare(v)) continue; const dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz); if (d < 24 && dx * f.x + dz * f.z > 0 && (!vb || d < vb.d)) vb = { v, d }; } if (vb) { m.used.add(vb.v); x = vb.v.x; z = vb.v.z; } else { const a = S.yaw + rnd(-0.6, 0.6), r = rnd(6, 20); x = p.x + Math.sin(a) * r; z = p.z + Math.cos(a) * r; } }
-  const gy = gyAt(x, z, p.y + 2); bolt(new V3(x + rnd(-3, 3), gy + 45, z + rnd(-3, 3)), new V3(x, gy + 0.05, z), { w: 0.34, dur: 0.34, lv: 6, amp: 0.2, branch: 4 }); flash(x, gy + 4, z, 4, 30, 0.35);
+  const gy = gyAt(x, z, p.y + 2); bolt(new V3(x + rnd(-3, 3), gy + 45, z + rnd(-3, 3)), new V3(x, gy + 0.05, z), { w: 0.66, dur: 0.42, lv: 5, amp: 0.25, branch: 6 }); flash(x, gy + 4, z, 4, 30, 0.35);
   ring(x, gy + 0.1, z, { c: 0xffd21a, k: 0xffffff, r0: 0.3, r1: 4.5, dur: 0.4, wr: 0.3, a: 1.2, m: 0.2 }); const V = VF(); if (V && V.decal) V.decal('scorch', x, gy, z, { size: 2.4, life: 40, alpha: 0.75 });
   for (let k = 0; k < 10; k++) puffs('雷', x, gy + 0.3, z, 0.6, { n: 1, r: 0.6 }); area(x, gy + 0.8, z, 4.2, { el: '雷', toss: 0.7, lift: 4 }); SND.crack(0.9 * vol(x, z) + 0.3); shake(0.3);
 }
 function tornado(m) { // 旋風捲：前面 5 公尺生出龍捲風，慢慢往前走，把人和車捲上天
   const f = fwd(), p = P(), pos = new V3(p.x, p.y, p.z).addScaledVector(f, 5), g = new THREE.Group(), mats = [], hits = new Set();
-  for (const [rb, rt, h, c] of [[0.5, 2.4, 8.5, 0x7a9284], [0.8, 3.4, 9.5, 0xa6c2b2], [1.1, 4.4, 10, 0xcfe6d9]]) { const uni = { uC: { value: new THREE.Color(c) }, uA: { value: 0 }, uT: { value: rnd(0, 5) } }, mm = shaderMat(TORN2_FS, TORN_VS, uni, false), me = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 32, 18, true), mm); mm.side = THREE.DoubleSide; me.ownGeo = true; me.position.y = h / 2; me.frustumCulled = false; me.renderOrder = 9; g.add(me); mats.push({ uni, me, sp: rnd(4, 7) }); }
+  const st = STY['風'], uni = { uC: { value: RAW(new THREE.Color(), st.c) }, uK: { value: RAW(new THREE.Color(), st.k) }, uN: { value: RAW(new THREE.Color(), st.n) }, uA: { value: 0 }, uD: { value: -0.1 }, uT: { value: rnd(0, 5) } }, me = new THREE.Mesh(twistGeo(), shaderMat(TWIST_FS, TWIST_VS, uni, false)); me.frustumCulled = false; me.renderOrder = 10; g.add(me); mats.push(uni); dim(0.5, 1.6, '風');
   g.position.copy(pos); SND.qi('風', 1.3, true); E.panic(pos.x, pos.z, 50, null, 'gun');
   addFx({ mesh: g, dur: 2.6, up: (dt, k) => {
-    pos.addScaledVector(f, 4 * dt); g.position.set(pos.x, gyAt(pos.x, pos.z, p.y + 1), pos.z); const a = sat(k / 0.1) * (1 - smooth(0.82, 1, k)); for (const q of mats) { q.uni.uA.value = a * 0.85; q.uni.uT.value += dt; q.me.rotation.y += q.sp * dt; }
+    pos.addScaledVector(f, 4 * dt); g.position.set(pos.x, gyAt(pos.x, pos.z, p.y + 1), pos.z); uni.uA.value = sat(k / 0.06); uni.uT.value += dt; uni.uD.value = k < 0.72 ? -0.1 : -0.1 + 1.3 * (k - 0.72) / 0.28; me.scale.set(0.5 + 0.5 * easeOut(sat(k / 0.16)), easeOut(sat(k / 0.14)), 0.5 + 0.5 * easeOut(sat(k / 0.16))); if (Math.random() < 0.8) { const an = rnd(0, TW), y = rnd(0.3, 7), r = 0.6 + y * 0.42; shards('風', pos.x + Math.cos(an) * r, g.position.y + y, pos.z + Math.sin(an) * r, 1, { f: { x: -Math.sin(an) * 1.5, z: Math.cos(an) * 1.5 }, r: 0.2 }); }
     herd(a => Math.hypot(pos.x - a.x, pos.z - a.z) < 5, f.z, -f.x, 8);
     for (const n of G.npcs) { if (n.hp <= 0 || n.removed || spare(n)) continue; const dx = pos.x - n.x, dz = pos.z - n.z, d = Math.hypot(dx, dz); if (d > 5) continue;
       if (!hits.has(n)) { hits.add(n); if (n.type !== 'giver' && !(n.und && n.und.big)) { n.vx = dx / (d + 0.1) * 3 + f.z * 6; n.vz = dz / (d + 0.1) * 3 - f.x * 6; n.vy = 9; n.air = true; n.y += 0.1; } E.hurtNPC(n, BX.D, 'player', 'blade', -dx / (d + 0.1), -dz / (d + 0.1)); BX.stats.hitN++; BX.lastHit = { n, dmg: BX.D, raw: BX.D, t: G.t, und: !!n.und, el: '風' }; } }
@@ -572,7 +707,7 @@ function crater(m) { // 崩山墜：從空中砸下來，地面炸出大坑，�
   [3.2, 5.2, 7.4, 9.2].forEach((r, i) => { const n = Math.round(r * 2.6); for (let k = 0; k < n; k++) { const a = k / n * TW + rnd(-0.15, 0.15); spike(cx + Math.cos(a) * r, cz + Math.sin(a) * r, rnd(1.8, 3.4) * (1 - i * 0.15), rnd(0.9, 1.5) * (1 - i * 0.1), i * 0.05, 2.0); } });
   const V = VF(); if (V) { if (V.debris) for (let i = 0; i < 18; i++) V.debris(cx + rnd(-1.5, 1.5), gy + 0.5, cz + rnd(-1.5, 1.5), 1.3, false, 'rock'); if (V.decal) { V.decal('scorch', cx, gy, cz, { size: 7, life: 60, alpha: 0.7 }); V.decal('ring', cx, gy, cz, { size: 9, life: 40, alpha: 0.5 }); } }
   for (let i = 0; i < 40; i++) { const a = rnd(0, TW), r = rnd(0.5, 9); puffs('岩', cx + Math.cos(a) * r, gy + rnd(0.2, 1.5), cz + Math.sin(a) * r, 0.6, { n: 1, r: 0.3 }); }
-  ring(cx, gy + 0.12, cz, { c: 0xd08040, k: 0xfff0d0, r0: 0.6, r1: 11, dur: 0.6, wr: 0.22, a: 1.2 }); ring(cx, gy + 0.6, cz, { c: 0xa07050, k: 0xffe8c8, r0: 0.4, r1: 7, dur: 0.45, wr: 0.45, a: 0.7 });
+  ring(cx, gy + 0.12, cz, { c: 0xd08040, k: 0xfff0d0, r0: 0.6, r1: 11, dur: 0.6, wr: 0.22, a: 1.2 }); ring(cx, gy + 0.17, cz, { c: 0xa07050, k: 0xffe8c8, r0: 0.4, r1: 7, dur: 0.45, wr: 0.45, a: 0.7 });
   area(cx, gy + 0.8, cz, 10, { el: '岩', toss: 1.2, lift: 7 });
 }
 function flameLand(m) { flameSlam(m); }
@@ -595,21 +730,21 @@ function shadowCut(m) {
   for (let i = 0; i < 12; i++) puffs('霞', cx, p.y + rnd(0.3, 1.8), cz, 0.6, { n: 1, r: 1.2 });
 }
 function mistDome(m) { // 霞月千斬：霧的圓頂罩住周圍，裡面一道道刀光，最後升起一彎月
-  const p = P(), cx = p.x, cz = p.z, gy = p.y, R = 8.5, uni = { uC: { value: new THREE.Color(0x8c7de0) }, uA: { value: 0 }, uT: { value: 0 } }, mat = shaderMat(DOME_FS, DOME_VS, uni, true), mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 16, 0, TW, 0, PI / 2), mat);
+  const p = P(), cx = p.x, cz = p.z, gy = p.y, R = 8.5, uni = { uC: { value: new THREE.Color(0x8c7de0) }, uA: { value: 0 }, uT: { value: 0 } }, mat = shaderMat(DOME_FS, DOME_VS, uni, false), mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 16, 0, TW, 0, PI / 2), mat);
   mesh.ownGeo = true; mesh.position.set(cx, gy, cz); mesh.frustumCulled = false; mesh.renderOrder = 9; let acc = 0; const hits = new Set();
-  SND.qi('霞', 1.2, true); E.panic(cx, cz, 50, null, 'gun');
+  dim(0.55, 1.2, '霞'); SND.qi('霞', 1.2, true); E.panic(cx, cz, 50, null, 'gun');
   addFx({ mesh, dur: 1.6, up: (dt, k) => { const r = R * easeOut(sat(k / 0.18)); mesh.scale.set(r, r * 0.62, r); uni.uA.value = sat(k / 0.1) * (1 - smooth(0.8, 1, k)) * 0.42; uni.uT.value += dt;
     for (let i = 0; i < 2; i++) puffs('霞', cx + rnd(-r, r) * 0.7, gy + rnd(0.2, 3), cz + rnd(-r, r) * 0.7, 0.5, { n: 1, r: 0.3 });
-    acc += dt; while (acc > 0.035 && k < 0.78) { acc -= 0.035; const a = rnd(0, TW), rr = rnd(0, r * 0.85), x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr, y = gy + rnd(0.4, 2.6), mm = glowMat(0xc8bcff, 0xffffff, { m: 0.8 }), me = new THREE.Mesh(crescentGeo(rnd(0.8, 1.6), 110, 0.12, 0.08), mm);
-      me.position.set(x, y, z); me.rotation.set(rnd(0, TW), rnd(0, TW), rnd(0, TW)); me.frustumCulled = false; me.renderOrder = 10; addFx({ mesh: me, dur: 0.16, up: (d2, kk) => { mm.uniforms.uA.value = Math.sin(kk * PI) * 1.3; me.scale.setScalar(0.7 + kk * 0.6); } }); if (Math.random() < 0.3) SND.swing(0.25); }
+    acc += dt; while (acc > 0.05 && k < 0.78) { acc -= 0.065; const a = rnd(0, TW), rr = rnd(0, r * 0.7), x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr, y = gy + rnd(0.4, 2.6), mm = brushMat('霞'), me = new THREE.Mesh(slashGeo(1.7, 120, 0.8, '霞'), mm), s0 = rnd(0.9, 1.7);
+      me.position.set(x, y, z); me.rotation.set(rnd(0, TW), rnd(0, TW), rnd(0, TW)); me.frustumCulled = false; me.renderOrder = 10; addFx({ mesh: me, dur: 0.34, up: (d2, kk) => { mm.uniforms.uG.value = 0.3 + kk * 5; mm.uniforms.uD.value = kk < 0.35 ? -0.1 : -0.1 + 1.3 * (kk - 0.35) / 0.65; me.scale.setScalar(s0 * (0.85 + kk * 0.3)); } }); if (Math.random() < 0.5) shards('霞', x, y, z, 2, { r: 0.3, pow: 0.7 }); if (Math.random() < 0.3) SND.swing(0.25); }
     if (k > 0.76 && !m.domeHit) { m.domeHit = true; area(cx, gy + 1, cz, R, { el: '霞', toss: 0.8, lift: 3.5, hits }); }
   } });
 }
 function moonRise(m) {
-  const p = P(), f = fwd(), mm = glowMat(0xe4dcff, 0xffffff, { m: 0.3 }), me = new THREE.Mesh(crescentGeo(4.2, 150, 1.2, 0.5), mm), pos = new V3(p.x, p.y + 3, p.z).addScaledVector(f, 3);
+  const p = P(), f = fwd(), mm = brushMat('霞', { c: 0xb090ff }), me = new THREE.Mesh(slashGeo(4.2, 150, 2.6), mm), pos = new V3(p.x, p.y + 3, p.z).addScaledVector(f, 3);
   me.position.copy(pos); me.quaternion.setFromRotationMatrix(_m4.makeBasis(new V3(0, 1, 0), f.clone(), new V3(f.z, 0, -f.x))); /* 月牙立在前方、正對著玩家 */ me.frustumCulled = false; me.renderOrder = 10;
   flash(pos.x, pos.y, pos.z, 2.5, 24, 0.7); SND.qi('霞', 1.4, true); shake(0.3);
-  addFx({ mesh: me, dur: 1.3, up: (dt, k) => { me.position.y = pos.y + k * 2.5; mm.uniforms.uA.value = sat(k / 0.1) * (1 - smooth(0.6, 1, k)) * 1.3; mm.uniforms.uT.value += dt; } });
+  addFx({ mesh: me, dur: 1.3, up: (dt, k) => { me.position.y = pos.y + k * 2.5; mm.uniforms.uG.value = 0.3 + k * 7; mm.uniforms.uD.value = k < 0.4 ? -0.1 : -0.1 + 1.3 * (k - 0.4) / 0.6; } }); shards('霞', pos.x, pos.y, pos.z, 24, { r: 2 }); dim(0.5, 0.5, '霞');
 }
 
 /* ---------- 連段的狀態機 ---------- */
@@ -626,7 +761,7 @@ function start(i) {
   S.id = p.cur; S.yaw = G.cam ? G.cam.yaw : p.yaw; if (G.prey && G.prey.blade) S.yaw = G.prey.blade(S.yaw); /* 附近有怪物：先砍牠（prey.js） */ p.yaw = S.yaw; S.queued = false; S.lx = p.x; S.lz = p.z; S.rec = 0;
   const m = S.mv = { def, d, i, t: 0, dur: def.dur, fired: new Set(), from, ends: null };
   p.atkT = def.dur; p.atkDur = def.dur; p.atkKind = 'blade'; p.lastAtk = G.t;
-  if (def.form) { banner(d, def.form, def.name); BX.stats.forms[def.name] = (BX.stats.forms[def.name] || 0) + 1; E.panic(p.x, p.z, 30, null, 'gun'); }
+  if (def.form) { dim(0.3 + 0.07 * def.form, def.dur * 0.7, d.el); banner(d, def.form, def.name); BX.stats.forms[def.name] = (BX.stats.forms[def.name] || 0) + 1; E.panic(p.x, p.z, 30, null, 'gun'); }
   else E.panic(p.x, p.z, 12);
   BX.stats.moves++; BX.log.push({ t: G.t, i, name: def.name, id: d.id }); if (BX.log.length > 40) BX.log.shift();
   SND.swing(1, !!def.form); pips(i + 1, d);
@@ -641,9 +776,10 @@ function stepMove(dt) {
   const m = S.mv, p = P(), def = m.def; m.t += dt;
   // 跳起來砸地（炎爆落、崩山墜）：起跳 → 空中 → 落地那一刻砸下去，時間照實際落地
   if (def.leap) { const L = def.leap, lp = m.leap;
-    if (lp.state === 0 && m.t >= L.at * def.dur) { lp.state = 1; lp.t0 = m.t; p.vy = L.vy; p.jumpT = 0; const f = fwd(), wd = W.rayHit(p.x, p.y + 1, p.z, f.x, 0, f.z, L.drift + 0.6, true); lp.dx = f.x * Math.max(0, Math.min(L.drift, wd - 0.6)); lp.dz = f.z * Math.max(0, Math.min(L.drift, wd - 0.6)); lp.x0 = p.x; lp.z0 = p.z; SND.swing(0.8, true); puffs(m.d.el, p.x, p.y + 0.2, p.z, 3, { n: 4, r: 0.6 }); }
+    if (lp.state === 0 && m.t >= L.at * def.dur) { lp.state = 1; lp.t0 = m.t; p.vy = L.vy; p.jumpT = 0; const f = fwd(), wd = W.rayHit(p.x, p.y + 1, p.z, f.x, 0, f.z, L.drift + 0.6, true); lp.dx = f.x * Math.max(0, Math.min(L.drift, wd - 0.6)); lp.dz = f.z * Math.max(0, Math.min(L.drift, wd - 0.6)); lp.x0 = p.x; lp.z0 = p.z; SND.swing(0.8, true); dim(0.5, 1.05, m.d.el); ring(p.x, p.y + 0.08, p.z, { r0: 0.4, r1: 3.4, dur: 0.45, wr: 0.34, a: 1 }); { const el = m.d.el, f2 = fwd(), sd = new V3(f2.z, 0, -f2.x), qv = new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 1, 0), sd.clone().negate(), f2)); stayFx(slashGeo(3.4, 100, 0.9, el), el, new V3(p.x, p.y + 2.5, p.z).addScaledVector(sd, 0.75), qv, { dur: 0.7, hold: 0.28 }); shards(el, p.x, p.y + 0.5, p.z, 14, { r: 1.2, pow: 1.1 }); } }
     if (lp.state === 1) { const air = m.t - lp.t0, T = 2 * L.vy / 17; p.x = lp.x0 + lp.dx * sat(air / T); p.z = lp.z0 + lp.dz * sat(air / T); S.lx = p.x; S.lz = p.z;
-      if (Math.random() < 0.6) puffs(m.d.el, p.x, p.y + 1.2, p.z, 0.6, { n: 1, r: 0.4 });
+      lp.sw = (lp.sw || 0) - dt; if (lp.sw <= 0) { lp.sw = 0.1; lp.sn = (lp.sn || 0) + 1; const el = m.d.el, up = p.vy > 0, qa = new Q4().setFromEuler(new THREE.Euler(up ? -0.42 : 0.5, S.yaw + lp.sn * 2.3, (lp.sn % 2 ? 0.3 : -0.3), 'YXZ')); stayFx(slashGeo(up ? 1.5 : 2.1, 170, up ? 0.6 : 0.8, el), el, new V3(p.x, p.y + (up ? 0.5 : 1.7), p.z), qa, { dur: 0.46, hold: 0.14 }); shards(el, p.x, p.y + 0.4, p.z, 4, { r: 1.1, pow: 0.6 }); }
+      if (m.d.el === '炎' && Math.random() < 0.5) puffs('炎', p.x, p.y + 0.3, p.z, 0.5, { n: 1, r: 0.3 });
       if ((air > 0.25 && p.jumpT === undefined && p.vy <= 0) || air > T + 0.6) { lp.state = 2; lp.t1 = m.t; m.dur = m.t + 0.62; p.atkDur = m.dur; L.onLand(m); } }
   }
   const u = Math.min(1, m.t / m.dur);
@@ -690,7 +826,7 @@ function groundGlow(p, blade) {
   o.visible = a > 0.01; o.position.set(_gv.x, gy + 0.03, _gv.z); const sc = 3.2 + hgt * 0.8 + BX.glow * 0.8; o.scale.set(sc, sc, 1); o.material.uniforms.uC.value.copy(am.uniforms.uC.value); o.material.uniforms.uA.value = a;
 }
 /* ---------- 每格（在人物更新之前：連段、劍氣、範圍招式都在這裡結算） ---------- */
-function warmUp() { const u = () => ({ uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } }); keep(glowMat(0xffffff, 0xffffff)); keep(shaderMat(WAVE_FS, VS, u(), false)); keep(Object.assign(shaderMat(RINGW_FS, VS, u(), false), { side: THREE.DoubleSide })); keep(Object.assign(shaderMat(TORN2_FS, TORN_VS, u(), false), { side: THREE.DoubleSide })); keep(shaderMat(DOME_FS, DOME_VS, u(), true)); }
+function warmUp() { const u = () => ({ uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } }); keep(glowMat(0xffffff, 0xffffff)); keep(shaderMat(WAVE_FS, VS, u(), false)); keep(Object.assign(shaderMat(WALL_FS, VS, u(), false), { side: THREE.DoubleSide })); keep(Object.assign(shaderMat(RINGW_FS, VS, u(), false), { side: THREE.DoubleSide })); keep(Object.assign(shaderMat(TORN2_FS, TORN_VS, u(), false), { side: THREE.DoubleSide })); keep(shaderMat(DOME_FS, DOME_VS, u(), false)); keep(brushMat('水')); keep(boltMat({})); dimMesh(); keep(DM.mesh.material); if (!SHD.mesh) shardInit(); keep(shaderMat(TWIST_FS, TWIST_VS, Object.assign(u(), { uK: { value: new THREE.Color() }, uN: { value: new THREE.Color() }, uD: { value: 0 } }), false)); loadBrush(); }
 function preTick(dt) {
   const p = P(); if (!p) return; const wd = WEAPONS[p.cur], blade = wd && wd.blade;
   if (S.mv && (!blade || p.cur !== S.id || p.veh || p.dead || p.downT > 0 || G.busy || p.skip || held())) cancel();
@@ -702,7 +838,7 @@ function preTick(dt) {
   const two = !!blade && (!!S.mv || S.rec > 0 || BX.readyT > 0.22);
   BX.tpW += ((two ? 1 : 0) - BX.tpW) * (1 - Math.exp(-dt * (two ? 16 : 7)));
   BX.pose = blade ? curPose() : null; BX.u = S.mv ? Math.min(1, S.mv.t / S.mv.dur) : 0;
-  stepQi(dt); stepFx(dt); stepSpikes(dt);
+  stepQi(dt); stepFx(dt); stepSpikes(dt); stepDim(dt); stepShards(dt);
   // 刀身發光：平常微微亮，基本斬亮一點，招式最亮（第一、第三人稱同一個材質）
   const m = S.mv, tg = !blade ? 0.1 : m ? (m.def.form ? 0.9 + 0.6 * Math.sin(m.t * 18) * 0.5 + (m.def.form === 3 ? 0.5 : 0) : 0.45) : 0.12;
   BX.glow += (tg - BX.glow) * (1 - Math.exp(-dt * 9));
@@ -769,28 +905,37 @@ function holdBlade(h, inst, id) {
   }; }
 
 /* ---------- 刀光（揮刀時刀身掃過的光帶；第三人稱在世界裡，第一人稱在手的小場景裡） ---------- */
-const TRAIL_FS = 'uniform vec3 uC; uniform vec3 uK; varying float vA; varying vec2 vUv; void main(){ float y = vUv.y; float edge = pow(y, 2.0); float core = smoothstep(0.8, 1.0, y); vec3 col = mix(uC, uK, core); gl_FragColor = vec4(col, clamp(vA * (0.12 + 0.88 * edge), 0.0, 1.0)); }';
+const TRAIL_FS = 'uniform sampler2D tS; uniform vec3 uC; uniform vec3 uK; uniform vec3 uN; varying float vA; varying vec2 vUv; void main(){ vec3 s = texture2D(tS, vec2(0.12 + vUv.x * 0.76, 0.1 + vUv.y * 0.87)).rgb; float cut = smoothstep(0.0, 0.55, vA + s.g * 0.5 - 0.35), y = vUv.y, body = s.g * cut, core = max(s.r, smoothstep(0.9, 1.0, y) * 0.8) * cut, ik = s.b * 0.8 * cut * (1.0 - core); vec3 col = mix(uC * (0.4 + 0.6 * y), uK, clamp(core * 1.1, 0.0, 1.0)); col = mix(col, uN, ik); float a = clamp(max(body * (0.25 + 0.75 * y), ik), 0.0, 1.0) * clamp(vA * 2.2, 0.0, 1.0); gl_FragColor = vec4(col * a + uC * y * y * vA * 0.25, a); }';
 const TRAIL_VS = 'attribute float aA; varying float vA; varying vec2 vUv; void main(){ vA = aA; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 function mkTrail(N) {
   const pos = new Float32Array(N * 6), al = new Float32Array(N * 2), uv = new Float32Array(N * 4), idx = [];
   for (let i = 0; i < N; i++) { uv[i * 4] = i / (N - 1); uv[i * 4 + 1] = 0; uv[i * 4 + 2] = i / (N - 1); uv[i * 4 + 3] = 1; }
   for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('aA', new THREE.BufferAttribute(al, 1).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
-  const m = new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Color() }, uK: { value: new THREE.Color() } }, vertexShader: TRAIL_VS, fragmentShader: TRAIL_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  const m = new THREE.ShaderMaterial({ uniforms: { tS: TS, uC: { value: new THREE.Color() }, uK: { value: new THREE.Color() }, uN: { value: new THREE.Color() } }, vertexShader: TRAIL_VS, fragmentShader: TRAIL_FS, transparent: true, depthWrite: false, premultipliedAlpha: true, side: THREE.DoubleSide, fog: false });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 12; mesh.visible = false; return { mesh, N, pos, al };
 }
 const TR = { tp: null, fp: null };
 function trailSamples(map) { // 最近 0.11 秒刀身的位置（照招式曲線算，不受畫面更新快慢影響）
-  const m = S.mv; if (!m || m.def.leap && m.leap.state === 1) return null; const N = 20, out = [], span = 0.11 / m.dur, u = Math.min(1, m.t / m.dur);
+  const m = S.mv; if (!m || m.def.leap && m.leap.state === 1) return null; const N = 20, out = [], span = 0.15 / m.dur, u = Math.min(1, m.t / m.dur);
   for (let i = 0; i < N; i++) { const uu = Math.max(0, u - span * i / (N - 1)), pz = m.def.leap ? curPose() : evalMove(m, uu), pz2 = m.def.leap ? pz : evalMove(m, Math.max(0, uu - 0.01)), sp = pz.D.angleTo(pz2.D) / (0.01 * m.dur);
     const spin = m.def.spin ? m.def.spin.turns * TW * smooth(m.def.spin.u0, m.def.spin.u1, uu) - (m.spinA || 0) : 0;
     out.push({ pose: pz, a: Math.pow(1 - i / (N - 1), 1.4) * sat((sp - 3) / 9), spin }); }
+  return smoothTrail(out, TRN);
+}
+/* 揮得最快的那一小段取樣太稀，弧線會變成折線：照「轉了多少角度」重新平均分點，中間的點沿著圓弧補 */
+const TRN = 52, _tq = new Q4(), _tI = new Q4();
+function smoothTrail(src, M) {
+  const L = [0], K = src.length; for (let i = 1; i < K; i++) L.push(L[i - 1] + src[i].pose.D.angleTo(src[i - 1].pose.D) + Math.abs(src[i].spin - src[i - 1].spin) + 0.012); const all = L[K - 1], out = []; let j = 0;
+  for (let i = 0; i < M; i++) { const w = all * i / (M - 1); while (j < K - 2 && L[j + 1] < w) j++; const A = src[j], B = src[j + 1], t = sat((w - L[j]) / Math.max(1e-5, L[j + 1] - L[j])); _tq.setFromUnitVectors(_tA.copy(A.pose.D).normalize(), _tB.copy(B.pose.D).normalize()); _tI.identity().slerp(_tq, t);
+    out.push({ pose: { H: A.pose.H.clone().lerp(B.pose.H, t), D: A.pose.D.clone().applyQuaternion(_tI) }, a: lerp(A.a, B.a, t), spin: lerp(A.spin, B.spin, t) }); }
   return out;
 }
+const _tA = new V3(), _tB = new V3();
 const _pa = new V3(), _pb = new V3();
 function drawTrail(T, sm, toWorld, d, mapFn, noSpin) {
-  const smp = trailSamples(); if (!smp) { T.mesh.visible = false; return; }
-  const st = STY[d.el]; T.mesh.material.uniforms.uC.value.setHex(st.c); T.mesh.material.uniforms.uK.value.setHex(st.k); let any = 0;
+  const smp = trailSamples(); if (!smp || BX.qi.some(q => q.life < 0.25)) { T.mesh.visible = false; return; }
+  const st = STY[d.el]; RAW(T.mesh.material.uniforms.uC.value, st.c); RAW(T.mesh.material.uniforms.uK.value, st.k); RAW(T.mesh.material.uniforms.uN.value, st.n); let any = 0;
   for (let i = 0; i < T.N; i++) { const s = smp[Math.min(i, smp.length - 1)], pz = s.pose, H = mapFn(sm.clone().add(pz.H)), D = mapFn(pz.D.clone(), true);
     _pa.copy(H).addScaledVector(D, 0.125 + 0.05); _pb.copy(H).addScaledVector(D, 0.125 + BL.tipY + 0.02);
     if (s.spin && !noSpin) { _pa.applyAxisAngle(new V3(0, 1, 0), s.spin); _pb.applyAxisAngle(new V3(0, 1, 0), s.spin); }
@@ -798,7 +943,7 @@ function drawTrail(T, sm, toWorld, d, mapFn, noSpin) {
   T.mesh.geometry.attributes.position.needsUpdate = true; T.mesh.geometry.attributes.aA.needsUpdate = true; T.mesh.visible = any > 0.05;
 }
 G.onTick.push(function () { // 第三人稱的刀光（角色位置這一格已經定了）
-  const p = P(); if (!TR.tp) { TR.tp = mkTrail(20); G.scene.add(TR.tp.mesh); }
+  const p = P(); if (!TR.tp) { TR.tp = mkTrail(TRN); G.scene.add(TR.tp.mesh); }
   const wd = WEAPONS[p.cur], inst = p.h && p.h.sk; if (!wd || !wd.blade || !S.mv || FPV.active() || !inst || !inst.bones.armL || p.veh) { TR.tp.mesh.visible = false; return; }
   inst.root.updateWorldMatrix(true, false); const RM = inst.root.matrixWorld.clone(), sm = smOf(inst);
   try { drawTrail(TR.tp, sm, v => v.applyMatrix4(RM), wd.blade, v => v); } catch (e) { report(e); }
@@ -863,12 +1008,12 @@ FPV.bladeVM = function (root, rig, dt, bx, by) {
   const pull = k => { pz.H.lerpVectors(H0, r0.H, k); pz.D.lerpVectors(D0, r0.D, k); if (pz.D.lengthSq() < 1e-4) pz.D.copy(D0); pz.D.normalize(); pz.Ed.lerpVectors(E0, r0.Ed, k); }, H0 = pz.H.clone(), D0 = pz.D.clone(), E0 = pz.Ed.clone();
   FPW.k = Math.max(0, (FPW.k || 0) - dt * 6); pull(FPW.k); let bd = put1(), k1 = FPW.k, b1 = bd; /* 收最少：從少試到多，一夠就停；怎麼收都太彎時用最不彎的那個（收太多前臂會擋在鏡頭前面） */
   for (let n = 0; n < 9 && bd > BX.fpBend && (S.mv || S.rec > 0) && FPW.k < 0.8; n++) { FPW.k = Math.min(0.8, FPW.k + 0.04 + n * 0.015); pull(FPW.k); bd = put1(); if (bd < b1) { b1 = bd; k1 = FPW.k; } } if (k1 !== FPW.k) { FPW.k = k1; pull(k1); put1(); } if (FPW.dbg) FPW.dbg.k = FPW.k;
-  if (vm && vm.scene) { if (!TR.fp) { TR.fp = mkTrail(20); } if (TR.fp.mesh.parent !== vm.scene) vm.scene.add(TR.fp.mesh);
+  if (vm && vm.scene) { if (!TR.fp) { TR.fp = mkTrail(TRN); } if (TR.fp.mesh.parent !== vm.scene) vm.scene.add(TR.fp.mesh);
     try { const rH = r0.H, rD = r0.D; const fw = (v, dir) => FPW.on ? (dir ? v.applyQuaternion(FPW.q) : v.sub(FPW.p).applyQuaternion(FPW.q).add(FPW.p).add(FPW.dp)) : v; drawTrail(TR.fp, new V3(), v => v, wd.blade, (v, dir) => dir ? fw(fpAim(fpDir(rD.clone().lerp(v, FPM.kd * (1 - FPW.k)).normalize())), true) : fw(fpHand(fpPt(rH.clone().lerp(v, FPM.kh * (1 - FPW.k))), vm.cam)), true); } catch (e) { report(e); } } /* 刀光跟第一人稱的刀走同一條（縮小過的）路線 */
 };
 G.onTick.push(function () { if (TR.fp && (!FPV.active() || !S.mv)) TR.fp.mesh.visible = false; if (BX.banner) placeBan(); /* 招式名還亮著就一直讓開字幕（招式名的淡出用的是真實時間） */ });
 
 /* 自我測試、拍照用 */
 BX.state = () => ({ mv: S.mv ? { name: S.mv.def.name, i: S.mv.i, t: S.mv.t, dur: S.mv.dur, form: S.mv.def.form || 0 } : null, chain: S.chain, qi: BX.qi.length, fx: BX.fx.length, tpW: BX.tpW });
-BX.clear = function () { for (const q of BX.qi) { G.scene.remove(q.mesh); q.mesh.material.dispose(); } BX.qi.length = 0; for (const o of BX.fx) killFx(o); BX.fx.length = 0; S.mv = null; S.chain = 0; S.rec = 0; S.lastEnd = -9; if (BX.hidden) { BX.hidden = false; showBody(true); } };
+BX.clear = function () { for (const q of BX.qi) { glowOff(q); G.scene.remove(q.mesh); q.mesh.material.dispose(); } DM.hold = 0; DM.v = 0; if (DM.mesh) DM.mesh.visible = false; for (let i = 0; i < SHD.a.length; i++) if (SHD.a[i]) SHD.a[i].life = 0; BX.qi.length = 0; for (const o of BX.fx) killFx(o); BX.fx.length = 0; S.mv = null; S.chain = 0; S.rec = 0; S.lastEnd = -9; if (BX.hidden) { BX.hidden = false; showBody(true); } };
 })();
