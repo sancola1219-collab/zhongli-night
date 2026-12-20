@@ -21,9 +21,9 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
     if (US) { const ks = ['hgrowl', 'hhowl', 'hbite', 'fire', 'neigh', 'hoof', 'troar', 'slurp', 'crack', 'sshriek'], bads = ks.filter(k => { const q = Sfx.ctx ? US.buf[k] || US.make(k) : US.make(k); if (!q) return true; const a = q.getChannelData ? q.getChannelData(0) : q; let s = 0; for (let i = 0; i < a.length; i += 3) { if (!isFinite(a[i])) return true; s += a[i] * a[i]; } return Math.sqrt(s / (a.length / 3)) < 0.02; }); ok('新聲音（三重低吼、嚎叫、噴火、馬嘶、馬蹄、巨吼、觸手、水泥碎裂、尖叫）都算得出來', !bads.length, bads.join() || ks.length + ' 種'); }
 
     /* 樓梯怪：位置 */
-    { for (let i = 0; i < 400 && !BS.sitesDone; i++) BS.genSites(4000); const L = (BS.sites || []).filter(q => !q.night) /* 白天就有的；晚上才有的另外算 */, near = L.map(q => ({ q, d: hyp(q.x - ST.x, q.z - ST.z) })).sort((a, b) => a.d - b.d).slice(0, 40); for (const o of near) if (o.q.ok === undefined) BS.validate(o.q); const V = near.filter(o => o.q.ok).map(o => o.q);
+    { if (W.bldsNear) W.bldsNear(ST.x, ST.z, 2600); /* 地圖分區載入：先拆開附近 2.6 公里 */ for (let i = 0; i < 400 && !BS.sitesDone; i++) BS.genSites(4000); const L = (BS.sites || []).filter(q => !q.night) /* 白天就有的；晚上才有的另外算 */, near = L.map(q => ({ q, d: hyp(q.x - ST.x, q.z - ST.z) })).sort((a, b) => a.d - b.d).slice(0, 40); for (const o of near) if (o.q.ok === undefined) BS.validate(o.q); const V = near.filter(o => o.q.ok).map(o => o.q);
       let badS = V.filter(q => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw); for (const lz of [-1.2, 0, 1]) { const x = q.x + s * lz, z = q.z + c * lz; if (W.onRoad(x, z) || W.roomAt(x, z) || W.waterBlock(x, z, 0.3)) return true; } return UD.nearReal(q.x, q.z, 45); }).length, gap = 1e9; for (let i = 0; i < V.length; i++) for (let j = i + 1; j < V.length; j++) gap = Math.min(gap, hyp(V[i].x - V[j].x, V[i].z - V[j].z));
-      ok('城裡很多處有樓梯怪：靠著房子的牆、在人行道上（不在車道、水裡、室內，離真人 NPC 遠），彼此隔開', L.length >= 300 && V.length >= 15 && !badS && gap >= 100, '全地圖 ' + L.length + ' 處候選、車站附近 40 處有 ' + V.length + ' 處放得下、不合格 ' + badS + '、最近兩處隔 ' + gap.toFixed(0) + ' 公尺');
+      ok('城裡很多處有樓梯怪：靠著房子的牆、在人行道上（不在車道、水裡、室內，離真人 NPC 遠），彼此隔開', L.length >= 300 && V.length >= 15 && !badS && gap >= 100, (W.bldsNear ? '已載入的地方 ' : '全地圖 ') + L.length + ' 處候選、車站附近 40 處有 ' + V.length + ' 處放得下、不合格 ' + badS + '、最近兩處隔 ' + gap.toFixed(0) + ' 公尺');
       c.site = V.find(q => hyp(q.x - ST.x, q.z - ST.z) > 30 && !G.vehicles.some(v => hyp(v.x - q.x, v.z - q.z) < 6)) || V[0]; }
     const site = c.site; let st = null;
     if (site) {
@@ -36,7 +36,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
       { const cop = E.spawnCop ? E.spawnCop(at(5).x, at(5).z) : civAt(at(5).x, at(5).z), f = UD._.foeOf(cop, 30); ok('警察、幫派不會把裝成樓梯的怪物當敵人（不會對著樓梯開槍）', f !== st, f ? '把 ' + f.name + ' 當敵人' : '沒有敵人'); E.removeNPC(cop); }
       /* 玩家走近：變身 */
       const w = [], hp0 = p.hp; tpAt(2.8); let barEarly = 0, barOn = 0; const t1 = until(4, t => { w.push(r.st.wake); const bb = BS.bar() === st; if (bb && r.st.wake < 0.3) barEarly++; if (bb) barOn++; return r.st.wake >= 1; }), w05 = w[30] || 0;
-      ok('玩家走近就變身：踏階裂開、眼睛張開、扶手抬起變手臂、六隻腳把樓梯撐起來（有過程，大約 2～3 秒）；還像樓梯時不出血條', !barEarly && barOn > 0 && t1 > 1.6 && t1 < 3.4 && w05 > 0.05 && w05 < 0.45 && !u.hide && !(u.cols || []).length && r.st.eyeK > 0.9 && r.st.h > 0.3, '變身 ' + t1.toFixed(2) + ' 秒、0.5 秒時 ' + w05.toFixed(2) + '、身體抬高 ' + (r.st.h || 0).toFixed(2) + ' 公尺、還像樓梯時有血條 ' + barEarly + ' 格');
+      ok('玩家走近就變身：踏階裂開、眼睛張開、扶手抬起變手臂、六隻腳把樓梯撐起來（有過程，大約 2～3 秒）；還像樓梯時不出血條', !barEarly && barOn > 0 && t1 > 1.6 && t1 < 3.4 && w05 > 0.05 && w05 < 0.45 && !u.hide && !(u.cols || []).length && r.st.eyeK > 0.9 && r.st.h > 0.3, '變身 ' + t1.toFixed(2) + ' 秒、0.5 秒時 ' + w05.toFixed(2) + '、身體抬高 ' + (r.st.h || 0).toFixed(2) + ' 公尺、眼睛 ' + (r.st.eyeK || 0).toFixed(2) + '、碰撞盒 ' + (u.cols || []).length + '、血條 ' + barOn + ' 格、還像樓梯時有血條 ' + barEarly + ' 格');
       let hurt = 0, acts = {}; until(8, () => { if (p.hp < 100) { hurt++; heal(); } if (u.atk) acts[u.atk.k] = 1; return false; });
       ok('變身後會追玩家，用扶手的尖爪刺、撲咬', hurt >= 2 && (acts.stab || acts.bite), '受傷 ' + hurt + ' 次、招式 ' + Object.keys(acts).join('、'));
       /* 玩家走遠：爬回原位、縮回去 */
@@ -46,7 +46,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
       tpAt(22); u.calm = 0; G.sim(0.2); const o = civAt(at(2).x, at(2).z), e0 = BS.stats.eaten, w0 = BS.stats.wake; let woke = -1; const ft = at(1.6); const t2 = until(14, t => { if (woke < 0 && !u.hide) woke = t; if (u.hide && !o.removed) { o.x = ft.x; o.z = ft.z; o.indoor = false; if (o.h && o.h.g) o.h.g.position.set(o.x, o.y, o.z); } return o.removed; }); /* 路人站在樓梯口（不然瀏覽器裡路人會自己走開、走進店裡） */
       ok('路人走近也會變身，抓住路人吃掉', woke >= 0 && t2 > 0 && BS.stats.eaten > e0, (woke < 0 ? '路人離樓梯 ' + hyp(o.x - st.x, o.z - st.z).toFixed(1) + ' 公尺、' + (o.removed ? '已移除、' : '') + (o.indoor ? '在室內、' : '') + '狀態 ' + o.state + '、冷靜還有 ' + ((u.calm || 0) - G.t).toFixed(1) + ' 秒、玩家離 ' + hyp(p.x - st.x, p.z - st.z).toFixed(0) + ' 公尺；' : '') + '變身 ' + woke.toFixed(1) + ' 秒、吃掉 ' + (t2 > 0 ? t2.toFixed(1) + ' 秒' : '沒有'));
       /* 打牠：先打偽裝的（醒來、傷害打折），再打死 */
-      until(30, () => u.hide); const hpA = st.hp; u.hitTick = -1; E.hurtNPC(st, 100, 'player', 'gun', 1, 0); const dA = hpA - st.hp;
+      { let k = 0; until(30, () => { if (!(k++ % 30)) clearAround(site.x, site.z, 40); /* 一直有路人經過，牠就不會縮回去 */ return u.hide; }); } const hpA = st.hp; u.hitTick = -1; E.hurtNPC(st, 100, 'player', 'gun', 1, 0); const dA = hpA - st.hp;
       ok('開槍打裝成樓梯的：牠會醒過來，水泥擋掉大部分傷害', !u.hide && dA > 5 && dA < 60, '扣 ' + dA.toFixed(0) + ' 血');
       for (let i = 0; i < 40 && st.hp > 0; i++) E.hurtNPC(st, 120, 'player', 'gun', 1, 0); until(4, () => false);
       ok('樓梯怪打得死：倒下、留下錢和急救包，那個位置過一陣子才會再有', st.hp <= 0 && r.mode === 'rag' && site.dead > G.t - 10 && G.pickups.some(q => hyp(q.x - st.x, q.z - st.z) < 8), '血 ' + st.hp.toFixed(0));

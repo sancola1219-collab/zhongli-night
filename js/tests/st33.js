@@ -77,7 +77,16 @@ G.tests.push({ n: 33, name: '任務光環、地圖上的國道', run(c) {
     ok('大地圖：國道是橘色粗線（不是跟一般路一樣的顏色），有國道1號、五楊高架和交流道名稱', tot > 20 && hit / tot > 0.6 && sh.has('國道1號') && sh.has('五楊高架') && ['中壢交流道', '中豐交流道', '內壢交流道'].every(k => ics.includes(k)), '取樣 ' + tot + ' 點、橘色 ' + hit + '；' + [...sh].join('、') + '；' + ics.join('、'));
     const lg = document.getElementById('maplegend').getBoundingClientRect(), mr = bc.getBoundingClientRect(); ok('大地圖開著時有圖例，不會蓋到地圖、不會超出畫面', lg.width > 60 && lg.left >= -1 && lg.bottom <= innerHeight + 1 && (lg.right <= mr.left + 1 || lg.top >= mr.bottom - 1), Math.round(lg.left) + ',' + Math.round(lg.top) + ' ' + Math.round(lg.width) + '×' + Math.round(lg.height));
     const I0 = I.icons.find(q => q.qs.includes(E0)); G.waypoint = null; UI.pickMap(I0.X + 3, I0.Y - 2, { x: E0.x + 10, z: E0.z }); const wp = G.waypoint;
-    ok('大地圖點匝道入口的圖示：直接設成導航點（對準入口）', !!wp && wp.hw === E0 && U.dist(wp.x, wp.z, E0.x, E0.z) < 0.1, wp && wp.name); UI.toggleMap(false);
+    ok('大地圖點匝道入口的圖示：直接設成導航點（對準入口）', !!wp && wp.hw === E0 && U.dist(wp.x, wp.z, E0.x, E0.z) < 0.1, wp && wp.name); G.waypoint = null;
+    { // 一路縮到最小：整個五區都看得到（不被手機右邊的按鈕擋住），名字和圖示不互相蓋到
+      const bad = [], o = []; let n = 0; if (G.docks) G.docks.all(); for (const s of [0.13, 0.09, 0.0605, 0.0405, 1e-4]) { UI.bv.cx = ST.x; UI.bv.cz = ST.z; UI.bv.s = s; UI.drawMaps(); const M = UI.bigO, L = [], box = (t, X, Y, r) => L.push([t, X - r, Y - r, 2 * r, 2 * r]);
+        for (const k of ['station', 'nlStation', 'tyStation']) { const a = W.anchors[k]; if (!a) continue; const t = M.toPx(a.cx, a.cz), r = 8 * M.k; for (const q of W.placeLabels(M.toPx, M)) if (UI.mapHit([q.box], t[0] - r, t[1] - r, 2 * r, 2 * r)) bad.push(M.sc.toFixed(3) + ' ' + q.d.name + '＋' + (a.label || a.name || k) + '圖示'); }
+        for (const r of M.labs) if (UI.mapHit(M.shopB, r[0] + 1, r[1] + 1, r[2] - 2, r[3] - 2)) bad.push(M.sc.toFixed(3) + ' 名字＋店家圖示');
+        for (const q of W.placeLabels(M.toPx, M)) L.push([q.d.name, ...q.box]); for (const q of MK.bigDrawn) { if (q.label) L.push(['任務名字', ...q.label]); if (M.far) box('任務圖示', q.X, q.Y, q.r * 0.8); } for (const q of HM.bigInfo.ics) L.push([q.name, ...q.r]); for (const q of HM.bigInfo.icons) box('國道入口', q.X, q.Y, q.r * 0.8); if (G.boat) for (const q of G.boat.drawn) box('碼頭', q.X, q.Y, q.r * 0.8);
+        n += L.length; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (UI.mapHit([L[i].slice(1)], L[j][1] + 1, L[j][2] + 1, L[j][3] - 2, L[j][4] - 2)) bad.push(M.sc.toFixed(3) + ' ' + L[i][0] + '＋' + L[j][0]);
+        if (s < 0.001) { const a = M.toPx(W.bounds[0], W.bounds[1]), z = M.toPx(W.bounds[2], W.bounds[3]); o.push('最小比例 ' + M.sc.toFixed(4) + '、地圖 ' + a.concat(z).map(Math.round).join(',') + '、可用寬 ' + Math.round(S - M.rIn)); if (a[0] < 0 || a[1] < 0 || z[0] > S - M.rIn + 1 || z[1] > S) bad.push('五區沒有全部在畫面裡'); if (M.far && HM.bigInfo.ics.length) bad.push('縮到最小還寫交流道名字'); } }
+      ok('大地圖縮到最小：整個五區都看得到，名字、圖示不互相蓋到', !bad.length, o.join() + '、檢查 ' + n + ' 個' + (bad.length ? '；疊到 ' + bad.length + ' 對：' + bad.slice(0, 8).join('、') : '')); }
+    UI.toggleMap(false);
     T.tp(ST.x, ST.z, 0); G.waypoint = null; G.sim(0.1); UI.drawMaps(); const ar = HM.miniInfo.arrow, nr = HM.nearest(p.x, p.z);
     ok('小地圖：附近沒有匝道入口時，邊緣有箭頭指向最近的入口和距離', !!ar && ar.id === nr.q.id && near(ar.d, nr.d, 1), ar ? nr.q.ic + ' ' + MK.dist(ar.d) : '沒有箭頭');
     { // 任務的人和國道入口在同一個方向：圖示錯開、兩個距離的字不能疊在一起（1.9公里 疊 580公尺 會看成 1580公尺）

@@ -187,8 +187,8 @@
   #bigmap #maplegend { position: absolute; right: calc(100% + 10px); top: 0; margin: 0; padding: 10px 14px 10px 10px; opacity: 1; text-align: left; white-space: nowrap; display: flex; flex-direction: column; gap: 5px; background: rgba(10,12,18,.92); border: 1px solid rgba(255,255,255,.3); border-radius: 12px; }
   #maplegend b { font-size: 14px; color: #ffe14d; margin-left: 2px; } #maplegend span { display: flex; align-items: center; gap: 7px; font-size: 13px; } #maplegend i, #maplegend svg { width: 20px; height: 20px; display: block; flex: none; }
   #maplegend em { font-style: normal; margin-left: -7px; }
-  @media (max-height: 520px) and (min-aspect-ratio: 5/4) { #bigmap #maplegend { top: auto; bottom: 0; display: grid; grid-template-rows: repeat(6, auto); grid-auto-flow: column; gap: 2px 12px; padding: 7px 10px 7px 7px; } #maplegend b, #maplegend em { display: none; } #maplegend span { font-size: 12px; } #maplegend i, #maplegend svg { width: 17px; height: 17px; } } /* 手機橫拿：左下角兩欄，不蓋小地圖、裝備列和任務目標 */
-  @media (max-height: 520px) and (min-aspect-ratio: 5/4) and (max-width: 780px) { #bigmap #maplegend { grid-template-rows: repeat(11, auto); gap: 0; } }
+  @media (max-height: 520px) and (min-aspect-ratio: 5/4) { #bigmap #maplegend { top: auto; bottom: 0; display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; gap: 1px 12px; padding: 7px 10px 7px 7px; } #maplegend b, #maplegend em { display: none; } #maplegend span { font-size: 12px; } #maplegend i, #maplegend svg { width: 17px; height: 17px; } } /* 手機橫拿：左下角兩欄，不蓋小地圖、裝備列和任務目標 */
+  @media (max-height: 520px) and (min-aspect-ratio: 5/4) and (max-width: 780px) { #bigmap #maplegend { grid-template-rows: repeat(13, auto); gap: 0; } }
   @media (max-aspect-ratio: 5/4) { #bigmap #maplegend { right: 0; left: 0; top: calc(100% + 8px); flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 4px 12px; padding: 7px 10px; } #maplegend b { display: none; } #maplegend span { font-size: 12.5px; } }
   /* 直立的手機：選角色面板改成在下方，上半部看人物 */
   @media (max-width: 760px), (max-height: 520px) {
@@ -243,11 +243,13 @@
 <span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#3a1600" stroke-width="10"/><path d="M1 12h22" stroke="#ff8a1f" stroke-width="6.5"/></svg></i>國道</span>
 <span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#3a1600" stroke-width="10"/><path d="M1 12h22" stroke="#ffb02e" stroke-width="6.5"/></svg></i>五楊高架</span>
 <span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#3a1600" stroke-width="6.5"/><path d="M1 12h22" stroke="#ffd98a" stroke-width="3.6"/></svg></i>匝道</span>
+<span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#3a1600" stroke-width="10"/><path d="M1 12h22" stroke="#f0553f" stroke-width="6.5"/></svg></i>台66線</span>
+<span><i><svg viewBox="0 0 24 24"><path d="M1 12h6m3 0h5m3 0h5" stroke="#c9b95a" stroke-width="2.4"/></svg></i>區界</span>
 <span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#0b7a3f" stroke="#fff" stroke-width="2.4"/><path d="M14.4 17.5v-8M8 17.5q.4-4 5.4-5.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M14.4 5l3.2 5h-6.4z" fill="#fff"/></svg></i>國道入口<em>（點了就導航）</em></span>
 <span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6" fill="#1390d4" stroke="#fff" stroke-width="2"/><path d="M5 12.6l14.4-1.2q-2 5.2-5.6 5.3H7z M9.2 11.4l2-4.2h2.2l1.4 3.6z" fill="#fff"/></svg></i>快艇碼頭<em>（點了就導航）</em></span>
 <span><i><svg viewBox="0 0 24 24"><path d="M1 12h22" stroke="#ffd23d" stroke-width="4"/></svg></i>建議路線</span>
 <span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#7dd3ff" stroke="#000"/><path d="M12 5.5l1.9 4.2 4.6.5-3.4 3 1 4.5-4.1-2.3-4.1 2.3 1-4.5-3.4-3 4.6-.5z" fill="#000"/></svg></i>導航點</span>
-</div><div>滾輪縮放（放大才有小店、廁所）・拖曳移動・左鍵導航（右鍵清除）・綠色圖示＝國道入口・藍色小船＝快艇碼頭　[M] 關閉</div></div>
+</div><div>滾輪縮放（放大才有小店、廁所）・拖曳移動・左鍵導航（右鍵清除）　[M] 關閉</div></div>
 <div id="gps" class="ui"><div id="gpsI">↑</div><div><div id="gpsM"></div><div id="gpsS"></div></div></div>
 <div id="cross" class="ui"></div>
 <div id="tired" class="ui"></div>
@@ -291,6 +293,7 @@
 <script src="js/region.js"></script>
 <script src="assets/map/base.js"></script>
 <script src="assets/map/zhongli.js"></script>
+<script src="js/brands.js"></script>
 <script src="js/city.js"></script>
 <script src="js/cityb.js"></script>
 <script src="js/landmarks.js"></script>

@@ -70,14 +70,15 @@ W.setupAnchors = function () {
 };
 /* ---------- 後來加的行政區的地標 ----------
    [代號, 行政區, 地圖上的名字, 找法（店家地標、公車站牌的名字，依序試）, 半徑, 商店代號]。都只用來逛、搭車、看病、加油、上香、吃東西，任務不放在這些真實地點。
+   量販店、百貨、遊樂園的名字是原創的（找法那一欄是地圖資料裡的原名，打包時才用得到）。
    路邊位置要查建築碰撞，所以打包地圖時就算好放在骨幹（M.spots），開場不用等那幾區下載完。 */
 const MORE = [
-  ['nlStation', 'neili', '內壢火車站', [/^內壢火車站$/, /^內壢$/], 90], ['nlYzu', 'neili', '元智大學', [/^元智大學$/], 200], ['nlCarre', 'neili', '內壢家樂福', [/^內壢家樂福$/, /^家樂福/], 70], ['nlMarket', 'neili', '內壢菜市場', [/^內壢菜市場$/], 60, 'dmarket'], ['nlCulture', 'neili', '內壢文化公園', [/^內壢文化公園$/], 90],
+  ['nlStation', 'neili', '內壢火車站', [/^內壢火車站$/, /^內壢$/], 90], ['nlYzu', 'neili', '元智大學', [/^元智大學$/], 200], ['nlCarre', 'neili', '內壢滿載量販', [/^內壢家樂福$/, /^家樂福/], 70], ['nlMarket', 'neili', '內壢菜市場', [/^內壢菜市場$/], 60, 'dmarket'], ['nlCulture', 'neili', '內壢文化公園', [/^內壢文化公園$/], 90],
   ['nlTemple', 'neili', '內壢復興宮', [/^內壢復興宮$/, /^復興宮$/], 40, 'temple'], ['nlPark', 'neili', '內壢自強公園', [/^內壢自強公園$/], 80], ['nlHigh', 'neili', '內壢高中', [/^內壢高中$/], 100], ['nlJunior', 'neili', '內壢國中', [/^內壢國中$/], 90], ['nlGas', 'neili', null, 'fuel', 25, 'gas'],
   ['tyStation', 'taoyuan', '桃園車站', [/^(臺鐵|台鐵)?桃園(火車站|車站)?$/], 130], ['tyGov', 'taoyuan', '桃園市政府', [/^桃園市政府$/], 80], ['tyTemple', 'taoyuan', '桃園景福宮（大廟）', [/^(桃園)?景福宮/], 40, 'temple'], ['tyNight', 'taoyuan', '桃園觀光夜市', [/^桃園觀光夜市/, /^觀光夜市$/], 80, 'food'],
-  ['tyMall', 'taoyuan', '統領商圈', [/^統領(百貨|廣場|購物)/], 70], ['tyArt', 'taoyuan', '中正藝文特區', [/^中正藝文特區$/, /^桃園展演中心/], 130], ['tyHosp', 'taoyuan', '桃園醫院', [/^(衛生福利部|衛福部)桃園醫院$/, /^桃園醫院$/], 80, 'hospital'], ['tyTiger', 'taoyuan', '虎頭山公園', [{ stop: /^虎頭山公園$/ }, /^虎頭山公園$/], 140], ['tyGas', 'taoyuan', null, 'fuel', 25, 'gas'],
-  ['bdOffice', 'bade', '八德區公所', [/^八德區公所/], 50], ['bdTemple', 'bade', '八德三元宮', [/^(八德)?三元宮/], 40, 'temple'], ['bdMarket', 'bade', '大湳市場', [/^大湳市場$/], 70, 'dmarket'], ['bdPond', 'bade', '八德埤塘生態公園', [/^八德埤塘/], 150], ['bdMall', 'bade', '廣豐新天地', [/^廣豐新天地/, /^國賓影城/], 70], ['bdArmy', 'bade', '國防大學', [/^國防大學/], 150], ['bdGas', 'bade', null, 'fuel', 25, 'gas'],
-  ['ltPond', 'longtan', '龍潭大池', [/^龍潭大池$/, /^龍潭大池/, /^龍潭觀光大池/], 220], ['ltOffice', 'longtan', '龍潭區公所', [/^龍潭區公所$/], 50], ['ltTemple', 'longtan', '龍潭龍元宮', [/^(龍潭)?龍元宮/], 40, 'temple'], ['ltOld', 'longtan', '三坑老街', [/^三坑老街$/, /^三坑$/], 80, 'dmarket'], ['ltHakka', 'longtan', '客家文化館', [/客家文化館$/, /^桃園市客家/], 80], ['ltFun', 'longtan', '小人國', [/^小人國(主題樂園)?$/, /^小人國/], 150], ['ltDam', 'longtan', '石門大草坪', [/^石門大草坪/, /石門大草原/, /^石門水庫服務中心/], 130], ['ltHosp', 'longtan', '國軍桃園總醫院', [/^國軍桃園總醫院$/], 90, 'hospital'], ['ltGas', 'longtan', null, 'fuel', 25, 'gas'],
+  ['tyMall', 'taoyuan', '中正路商圈', [/^統領(百貨|廣場|購物)/], 70], ['tyArt', 'taoyuan', '中正藝文特區', [/^中正藝文特區$/, /^桃園展演中心/], 130], ['tyHosp', 'taoyuan', '桃園醫院', [/^(衛生福利部|衛福部)桃園醫院$/, /^桃園醫院$/], 80, 'hospital'], ['tyTiger', 'taoyuan', '虎頭山公園', [{ stop: /^虎頭山公園$/ }, /^虎頭山公園$/], 140], ['tyGas', 'taoyuan', null, 'fuel', 25, 'gas'],
+  ['bdOffice', 'bade', '八德區公所', [/^八德區公所/], 50], ['bdTemple', 'bade', '八德三元宮', [/^(八德)?三元宮/], 40, 'temple'], ['bdMarket', 'bade', '大湳市場', [/^大湳市場$/], 70, 'dmarket'], ['bdPond', 'bade', '八德埤塘生態公園', [/^八德埤塘/], 150], ['bdMall', 'bade', '新廣場商場', [/^廣豐新天地/, /^國賓影城/], 70], ['bdArmy', 'bade', '國防大學', [/^國防大學/], 150], ['bdGas', 'bade', null, 'fuel', 25, 'gas'],
+  ['ltPond', 'longtan', '龍潭大池', [/^龍潭大池$/, /^龍潭大池/, /^龍潭觀光大池/], 220], ['ltOffice', 'longtan', '龍潭區公所', [/^龍潭區公所$/], 50], ['ltTemple', 'longtan', '龍潭龍元宮', [/^(龍潭)?龍元宮/], 40, 'temple'], ['ltOld', 'longtan', '三坑老街', [/^三坑老街$/, /^三坑$/], 80, 'dmarket'], ['ltHakka', 'longtan', '客家文化館', [/客家文化館$/, /^桃園市客家/], 80], ['ltFun', 'longtan', '迷你台灣樂園', [/^小人國(主題樂園)?$/, /^小人國/], 150], ['ltDam', 'longtan', '石門大草坪', [/^石門大草坪/, /石門大草原/, /^石門水庫服務中心/], 130], ['ltHosp', 'longtan', '國軍桃園總醫院', [/^國軍桃園總醫院$/], 90, 'hospital'], ['ltGas', 'longtan', null, 'fuel', 25, 'gas'],
   ['pzOffice', 'pingzhen', '平鎮區公所', [/^平鎮區公所/], 50], ['pzPolice', 'pingzhen', '平鎮分局', [/平鎮分局/], 45], ['pzPark', 'pingzhen', '新勢公園', [/^新勢公園$/, /新勢公園/], 90], ['pzMarket', 'pingzhen', '和平市場', [/^和平市場$/], 60, 'dmarket'], ['pzTemple', 'pingzhen', '平鎮褒忠祠', [/褒忠(祠|亭)/, /義民廟/], 50, 'temple'], ['pzYunnan', 'pingzhen', '雲南文化公園', [/^雲南文化公園/], 80], ['pzHosp', 'pingzhen', '聯新醫院', [/^聯新(國際)?醫院$/], 70, 'hospital'], ['pzGas', 'pingzhen', null, 'fuel', 25, 'gas'],
 ];
 W.moreSpots = [];
@@ -86,6 +87,12 @@ const ZONES = [{ id: 'neili', name: '內壢', in: 'zhongli', c: [3150, -2300, 1]
 W.places = []; { const z = ZONES.filter(q => W.districts.length > 1 && W.districts.some(d => d.id === q.in)); for (const d of W.districts) { W.places.push(d); for (const q of z) if (q.in === d.id) W.places.push(q); } }
 /* 這裡是哪裡（行政區，或區裡面另外叫得出名字的地方，例如內壢） */
 W.placeAt = (x, z) => { const d = W.districtAt(x, z); if (d) for (const q of W.places) if (q.in === d.id && q.rings.some(r => W.geo.pip(r, x, z))) return q; return d; };
+/* 內壢的店有一部分是原本中壢的資料：現在算新加的一區，真實連鎖品牌一樣換成原創店名（brands.js） */
+if (window.BRANDS && M.first && W.places.some(q => q.id === 'neili')) {
+  const nl = q => q.x > 1900 && q.x < 5600 && q.z > -4600 && q.z < -900 && (W.placeAt(q.x, q.z) || {}).id === 'neili';
+  for (let i = 0; i < M.first.pois && i < M.pois.length; i++) { const q = M.pois[i]; if (!q.name || !nl(q)) continue; const n0 = q.name; q.name = window.BRANDS.shop(n0, q.c); q.br = q.name !== n0; }
+  for (let i = 0; i < M.first.buses && i < W.busStops.length; i++) { const b = W.busStops[i]; if (nl(b)) b.name = window.BRANDS.sub(b.name); }
+}
 W.findSpots = function () { // 打包地圖時呼叫（tools/packmap.js）：回傳 [代號, x, z, 路邊 x, 路邊 z, 朝向, 原名]
   const out = [], miss = [], P = M.pois, r2 = v => Math.round(v * 100) / 100;
   for (const [id, d, label, how] of MORE) {
@@ -99,7 +106,7 @@ W.findSpots = function () { // 打包地圖時呼叫（tools/packmap.js）：回
 function moreSpots(S) {
   W.moreSpots.length = 0; const got = new Map((M.spots || []).map(q => [q[0], q])), ICON = { temple: ['廟', '#ff9f40', { r: 3 }], food: ['食', '#ff7a3d', { r: 3 }], dmarket: ['食', '#ff7a3d', { r: 3 }], hospital: ['醫', '#ff5a5a', { r: 3 }], gas: ['油', '#ffb347', { r: 8, veh: true }] };
   for (const [id, d, label, , r, shop] of MORE) {
-    const q = got.get(id); if (!q) continue; A[id] = { id, d, x: q[1], z: q[2], cx: q[3], cz: q[4], cyaw: q[5], label: label || null, r, name: label || q[6] }; W.moreSpots.push(id);
+    const q = got.get(id); if (!q) continue; A[id] = { id, d, x: q[1], z: q[2], cx: q[3], cz: q[4], cyaw: q[5], label: label || null, r, name: label || (window.BRANDS ? window.BRANDS.shop(q[6], 'fuel') : q[6]) }; W.moreSpots.push(id);
     if (shop) S(shop, A[id], shop === 'temple' ? label + '　上香' : shop === 'hospital' ? label + ' 急診' : A[id].name || '加油站', ICON[shop][0], ICON[shop][1], ICON[shop][2]);
   }
 }
@@ -112,14 +119,14 @@ W.nearestSpot = function (ids, x, z) { let b = ids[0], bd = 1e18; for (const id 
 const TOP = ['station', 'tyStation', 'ltPond', 'bdOffice', 'pzOffice'];
 W.labelOk = (id, a, sc) => sc >= 0.075 || TOP.includes(id);
 /* 大大的區名放哪裡：避開可接任務的人、國道入口的圖示（大地圖上會往旁邊錯開，所以每個人留寬一點），也不要互相疊在一起；挪也只挪到自己那一區裡面（不然「中壢區」會跑到平鎮） */
-const LBOFF = []; for (const dy of [0, 1, -1, 2, -2, 3, -3, 4, -4]) for (const dx of [0, 0.7, -0.7, 1.4, -1.4]) LBOFF.push([dx, dy * 34]); LBOFF.sort((a, b) => Math.hypot(a[0] * 60, a[1]) - Math.hypot(b[0] * 60, b[1]));
-W.placeLabels = (toPx, sc) => { if (sc >= 0.16 || W.districts.length < 2) return []; const MS = G.missions, hit = (R, L) => L.some(o => o[0] < R[0] + R[2] && o[0] + o[2] > R[0] && o[1] < R[1] + R[3] && o[1] + o[3] > R[1]), busy = (!MS || MS.active ? [] : MS.givers.map(g => toPx(g.x, g.z)).map(q => [q[0] - 44, q[1] - 40, 88, 80])).concat(((G.hwmap || {}).entries || []).map(e => toPx(e.x, e.z)).map(q => [q[0] - 14, q[1] - 14, 28, 28])) /* 國道入口的綠色圖示也避開 */, out = [], k0 = toPx(1000, 0)[0] - toPx(0, 0)[0] > 0 ? (toPx(1000, 0)[0] - toPx(0, 0)[0]) / 1000 : 1; /* k0：每公尺幾個像素（大地圖北朝上，沒有旋轉） */
-  for (const d of W.places) { const q = toPx(d.c[0], d.c[1] + (d.in ? -700 : 900)), w = d.name.length * 23 + 8; let R = null; for (const [fx, dy] of LBOFF) { const dx = fx * w, T = [q[0] + dx - w / 2, q[1] + dy - 14, w, 28]; if (!hit(T, busy) && !hit(T, out.map(o => o.box)) && [-0.5, 0, 0.5].every(f => W.placeAt(d.c[0] + (dx + f * w) / k0, d.c[1] + (d.in ? -700 : 900) + dy / k0) === d)) { R = T; break; } } if (!R) R = [q[0] - w / 2, q[1] - 14, w, 28]; out.push({ d, x: R[0] + w / 2, y: R[1] + 14, box: R }); }
+const LBOFF = []; for (let dy = -14; dy <= 14; dy++) for (let dx = -6; dx <= 6; dx++) LBOFF.push([dx * 0.25, dy * 10]); LBOFF.sort((a, b) => Math.hypot(a[0] * 60, a[1]) - Math.hypot(b[0] * 60, b[1]));
+W.placeLabels = (toPx, o) => { const sc = o.sc, fk = o.k || 1, kk = fk > 1 ? 1.4 : 1; /* kk：手機上字放大 */ if (o.places) return o.places; /* 這一次畫圖已經排好了 */ if (sc >= 0.16 || W.districts.length < 2) return []; const MS = G.missions, gv = !MS || MS.active ? [] : MS.givers.map(g => toPx(g.x, g.z)), hit = (R, L) => L.some(o => o[0] < R[0] + R[2] && o[0] + o[2] > R[0] && o[1] < R[1] + R[3] && o[1] + o[3] > R[1]), busy = (o.occ || []).concat(o.far && G.marks ? G.marks.jobBoxes(gv, fk) : gv.map(q => [q[0] - 44 * fk, q[1] - 40 * fk, 88 * fk, 80 * fk])).concat(((G.hwmap || {}).entries || []).map(e => toPx(e.x, e.z)).map(q => [q[0] - 14 * kk, q[1] - 14 * kk, 28 * kk, 28 * kk])) /* 國道入口的綠色圖示也避開 */.concat(['station', 'nlStation', 'tyStation'].filter(k => A[k]).map(k => toPx(A[k].cx, A[k].cz)).map(q => [q[0] - 10 * fk, q[1] - 10 * fk, 20 * fk, 20 * fk])) /* 車站的圖示也避開 */, out = [], k0 = toPx(1000, 0)[0] - toPx(0, 0)[0] > 0 ? (toPx(1000, 0)[0] - toPx(0, 0)[0]) / 1000 : 1; /* k0：每公尺幾個像素（大地圖北朝上，沒有旋轉） */
+  for (const d of W.places) { const q = toPx(d.c[0], d.c[1] + (d.in ? -700 : 900)), w = (d.name.length * 23 + 8) * kk, h = 28 * kk; let R = null; for (const F of [[-0.5, 0, 0.5], [-0.25, 0, 0.25], [0]]) { /* 先找整個名字都在自己那一區裡的位置，放不下才放寬 */ if (R) break; for (const [fx, dy0] of LBOFF) { const dy = dy0 * kk * 0.8, dx = fx * w, T = [q[0] + dx - w / 2, q[1] + dy - h / 2, w, h]; if (T[0] > 2 && T[1] > 2 && T[0] + w < o.S - 2 && T[1] + h < o.S - 2 && !hit(T, busy) && !hit(T, out.map(o => o.box)) && F.every(f => W.placeAt(d.c[0] + (dx + f * w) / k0, d.c[1] + (d.in ? -700 : 900) + dy / k0) === d)) { R = T; break; } } } if (!R) for (const [fx, dy0] of LBOFF) { const dx = fx * w, dy = dy0 * kk * 0.5, T = [q[0] + dx - w / 2, q[1] + dy - h / 2, w, h]; if (Math.hypot(dx, dy) < 70 * kk && T[0] > 2 && T[1] > 2 && T[0] + w < o.S - 2 && T[1] + h < o.S - 2 && !hit(T, busy) && !hit(T, out.map(o => o.box))) { R = T; break; } } /* 自己那一區太小（縮到最小時的內壢）：放在旁邊一點點，也不要壓到圖示 */ if (!R) R = [q[0] - w / 2, q[1] - h / 2, w, h]; if (R[0] < 0 || R[1] < 0 || R[0] + w > o.S || R[1] + h > o.S) continue; /* 會被地圖邊緣切掉的就不寫 */ out.push({ d, x: R[0] + w / 2, y: R[1] + h / 2, box: R, f: 22 * kk }); } o.places = out;
   return out; };
-W.placeBoxes = (toPx, sc) => W.placeLabels(toPx, sc).map(o => o.box); /* 大大的區名佔的地方：其他的字要避開（ui.js） */
+W.placeBoxes = (toPx, o) => W.placeLabels(toPx, o).map(q => q.box); /* 大大的區名佔的地方：其他的字要避開（ui.js） */
 G.mapMarks.push((c, toPx, o) => {
   if (o.mini || o.sc >= 0.16 || W.districts.length < 2) return; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-  for (const { d, x, y } of W.placeLabels(toPx, o.sc)) { c.font = '900 22px ' + W.FONT; c.lineWidth = 5; c.strokeStyle = 'rgba(16,20,26,.85)'; c.strokeText(d.name, x, y); c.fillStyle = '#ffe9a8'; c.fillText(d.name, x, y); } c.restore();
+  for (const { d, x, y, f } of W.placeLabels(toPx, o)) { c.font = '900 ' + f + 'px ' + W.FONT; c.lineWidth = f * 0.23; c.strokeStyle = 'rgba(16,20,26,.85)'; c.strokeText(d.name, x, y); c.fillStyle = '#ffe9a8'; c.fillText(d.name, x, y); } c.restore();
 });
 /* 目的地選單（計程車、公車）：鍵盤只能選 1～9，所以先列目前這一區的前幾個，其他放在下一頁，別區各自一頁。
    o：{ title, note, list: [{ n 名稱, x, z, d 行政區代號 }], item(目的地) → 選單項目 } */

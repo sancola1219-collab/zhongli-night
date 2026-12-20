@@ -143,14 +143,16 @@ HM.miniIcons = function (c, toPx, S) {
 
 /* ================= 大地圖 ================= */
 /* 沿著一條路線找一個看得到、不會蓋到別人的地方放盾牌。畫面上同一條路線每隔一段放一個 */
+/* 入口圖示（靠太近的合成一個，字寫在一起）：先算好位置、佔住地方，別的名字才不會寫在上面 */
+HM.prep = function (toPx, o) {
+  const S = o.S, k = o.fs || 1, v = o.sc, P = []; for (const q of HM.entries) { const t = toPx(q.x, q.z); if (t[0] < -8 || t[1] < -8 || t[0] > S + 8 || t[1] > S + 8 || (o.under && o.under(t[0], t[1]))) continue; const r = (v < 0.12 ? 8 : 10.5) * k, g = P.find(a => Math.hypot(a.X - t[0], a.Y - t[1]) < r * (v < 0.12 ? 2.1 : 1.8)); if (g) { g.qs.push(q); continue; } P.push({ X: t[0], Y: t[1], r, qs: [q] }); }
+  for (const a of P) o.occ.push([a.X - a.r - 2, a.Y - a.r - 2, a.r * 2 + 4, a.r * 2 + 4]); return (o.ents = P);
+};
 HM.labels = function (c, toPx, o) {
-  const S = o.S, k = o.fs || 1, v = o.sc, I = HM.bigInfo = { shields: [], ics: [], icons: [], entries: 0, far: null };
-  // 入口圖示（靠太近的合成一個，字寫在一起）
-  const P = []; for (const q of HM.entries) { const t = toPx(q.x, q.z); if (t[0] < -8 || t[1] < -8 || t[0] > S + 8 || t[1] > S + 8) continue; const r = (v < 0.12 ? 8 : 10.5) * k, g = P.find(a => Math.hypot(a.X - t[0], a.Y - t[1]) < r * 1.5); if (g) { g.qs.push(q); continue; } P.push({ X: t[0], Y: t[1], r, qs: [q] }); }
-  for (const a of P) { o.occ.push([a.X - a.r - 2, a.Y - a.r - 2, a.r * 2 + 4, a.r * 2 + 4]); I.entries += a.qs.length; }
+  const S = o.S, k = o.fs || 1, v = o.sc, I = HM.bigInfo = { shields: [], ics: [], icons: [], entries: 0, far: null }, P = o.ents || HM.prep(toPx, o); for (const a of P) I.entries += a.qs.length;
   I.icons = P; if (!P.length) farSign(c, toPx, o, I);
-  // 交流道名稱（綠底白字，像路上的牌子）
-  for (const q of HM.ics) { if (!q.n && v < 0.3) continue; const t = toPx(q.x, q.z); if (t[0] < 0 || t[1] < 0 || t[0] > S || t[1] > S) continue; const l = UI.mapLabel(c, o, t[0], t[1], (v < 0.2 ? 12 : 30) * k, q.name, { size: 13.5 * k, color: '#fff', bg: '#0b6b38', border: '#fff', must: q.n > 0 }); if (l) I.ics.push({ name: q.name, r: l }); }
+  // 交流道名稱（綠底白字，像路上的牌子）。縮到手機看得到整個五區的時候只留圖示；縮小時放不下的就不寫，不要硬疊上去
+  if (!o.far) for (const q of HM.ics) { if (!q.n && v < 0.3) continue; const t = toPx(q.x, q.z); if (t[0] < 0 || t[1] < 0 || t[0] > S || t[1] > S) continue; const l = UI.mapLabel(c, o, t[0], t[1], (v < 0.2 ? 12 : 30) * k, q.name, { size: 13.5 * k, color: '#fff', bg: '#0b6b38', border: '#fff', must: q.n > 0 && v >= 0.12 }); if (l) I.ics.push({ name: q.name, r: l }); }
   for (const a of P) HM.icon(c, a.X, a.Y, a.r, G.waypoint && a.qs.includes(G.waypoint.hw));
   if (v >= 0.1) for (const a of P) { const D = []; for (const q of a.qs) for (const d of q.dir.split('、')) if (!D.includes(d)) D.push(d); UI.mapLabel(c, o, a.X, a.Y, a.r + 3, D.join('、') + '入口', { size: 11.5 * k, color: '#0b3d20', bg: '#d8ffe6', border: '#0b7a3f' }); }
   // 盾牌＋路線名稱：沿著線每 20 公尺一個候選點，挑離其他盾牌夠遠、沒有壓到字的
@@ -158,9 +160,10 @@ HM.labels = function (c, toPx, o) {
   const put = [], keys = [...by.values()].sort((a, b) => a[0].key.length - b[0].key.length), gap = 300 * Math.sqrt(k);
   for (const [t, L] of keys) { const cand = []; for (const q of L) { if (q.bb[2] < o.x0 || q.bb[0] > o.x1 || q.bb[3] < o.z0 || q.bb[1] > o.z1) continue; const p = R[q.ri].p; let lx = -1e9, ly = 0; for (let i = 0; i < p.length; i += 2) { const s = toPx(p[i], p[i + 1]); if (s[0] < 50 || s[1] < 34 || s[0] > S - 50 || s[1] > S - 50 || Math.hypot(s[0] - lx, s[1] - ly) < 24) continue; lx = s[0]; ly = s[1]; cand.push(s); } }
     let n = 0; const mid = S / 2; cand.sort((a, b) => Math.hypot(a[0] - mid, a[1] - mid) - Math.hypot(b[0] - mid, b[1] - mid));
-    for (const s of cand) { if (n >= 4) break; if (put.some(q => Math.hypot(q[0] - s[0], q[1] - s[1]) < (q[2] === t.key ? gap : 64 * k))) continue;
-      const r = 13 * k, size = 13 * k; c.font = '900 ' + size + 'px ' + W.FONT; const w = r * 2 + c.measureText(t.name).width + 10 * k, h = r * 2, x = s[0] - r, y = s[1] - r; if (x + w > S - 4 || UI.mapHit(o.occ, x, y, w, h)) continue;
+    for (const s of cand) { if (n >= (o.far ? 2 : 4)) break; if (put.some(q => Math.hypot(q[0] - s[0], q[1] - s[1]) < (q[2] === t.key ? gap : 64 * k))) continue;
+      const r = 13 * k, size = 13 * k; c.font = '900 ' + size + 'px ' + W.FONT; const w = o.far ? r * 2 : r * 2 + c.measureText(t.name).width + 10 * k, h = r * 2, x = s[0] - r, y = s[1] - r; if (x + w > S - 4 || UI.mapHit(o.occ, x, y, w, h)) continue;
       o.occ.push([x, y, w, h]); put.push([s[0], s[1], t.key]); n++; I.shields.push({ name: t.name, X: s[0], Y: s[1] });
+      if (o.far) { HM.shield(c, s[0], s[1], r, t); c.textAlign = 'center'; continue; } /* 縮到很小：只留盾牌和號碼 */
       const x1 = s[0] + r * 0.5, w1 = w - r * 1.5, y1 = s[1] - 9.5 * k; c.fillStyle = 'rgba(30,12,0,.9)'; c.fillRect(x1, y1, w1, 19 * k); c.strokeStyle = t.kind === 'exp' ? HM.C.exp : t.key === '1h' ? HM.C.five : HM.C.main; c.lineWidth = 1.6 * k; c.strokeRect(x1, y1, w1, 19 * k);
       c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(t.name, s[0] + r + 3 * k, s[1] + 1); HM.shield(c, s[0], s[1], r, t); c.textAlign = 'center'; } }
 };

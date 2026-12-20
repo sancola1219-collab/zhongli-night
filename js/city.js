@@ -254,9 +254,13 @@ const bboxTiles = (p, pad, fn) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9
 M.waterP.forEach(w => { w.poly = true; w.bb = bboxTiles(w.p, 0, k => push(waterTile, k, w)); });
 M.waterL.forEach(w => { w.bb = bboxTiles(w.p, w.w, k => push(waterTile, k, w)); });
 M.rails.forEach(r => { r.bb = bboxTiles(r.p, 4, k => push(railTile, k, r)); });
-M.pois.forEach(q => { q.name = NAMES[q.n] || ''; push(poiGrid, key(Math.floor(q.x / CELL), Math.floor(q.z / CELL)), q); push(poiTile, key(Math.floor(q.x / TILE), Math.floor(q.z / TILE)), q); });
+/* 後來加的幾區：真實連鎖品牌換成原創店名（brands.js；打包地圖時沒有載入，用原名）。中壢原本的店照舊 */
+const BR = window.BRANDS, B0 = M.first || { pois: 1e9, buses: 1e9, bld: 1e9 }; if (BR) BR.count(M.pois.slice(B0.pois).map(q => [NAMES[q.n] || '', q.c]));
+W.bname = b => b.n < 0 ? '' : BR && W.newArea(b) ? BR.sub(NAMES[b.n]) : NAMES[b.n]; // 大樓的名字
+W.newArea = b => b.i >= B0.bld || (W.placeAt(b.cx, b.cz) || {}).id === 'neili'; // 這一棟在新加的幾區裡（內壢的舊資料也算）
+M.pois.forEach((q, i) => { q.name = NAMES[q.n] || ''; if (BR && i >= B0.pois) { q.more = true; const n0 = q.name; q.name = BR.shop(n0, q.c); q.br = q.name !== n0; } push(poiGrid, key(Math.floor(q.x / CELL), Math.floor(q.z / CELL)), q); push(poiTile, key(Math.floor(q.x / TILE), Math.floor(q.z / TILE)), q); });
 W.waterTile = waterTile; W.railTile = railTile; W.poiTile = poiTile; W.poiGrid = poiGrid; W.pois = M.pois;
-W.busStops = M.buses.map(b => ({ x: b.x, z: b.z, name: NAMES[b.n] || '公車站' }));
+W.busStops = M.buses.map((b, i) => ({ x: b.x, z: b.z, name: (BR && i >= B0.buses ? BR.sub(NAMES[b.n]) : NAMES[b.n]) || '公車站' }));
 W.bounds = M.bounds; W.boundary = M.boundary; W.credit = M.credit;
 /* 這一點在哪一區（行政區邊界）；都不在就回傳 null */
 const DIST = W.districts = M.districts; DIST.forEach(d => { d.bb = d.rings.map(p => bboxTiles(p, 0, () => {})); });
@@ -999,7 +1003,7 @@ W.areaName = function (x, z) {
     const a = segGrid.get(key(i, j)); if (!a) continue;
     for (const v of a) { const r = R[v >> 12]; if (r.n < 0 || r.c > 9) continue; const si = v & 4095, p = r.p, q = near(x, z, p[2 * si], p[2 * si + 1], p[2 * si + 2], p[2 * si + 3]); const d = q[3] + r.c * 8; if (d < bd) { bd = d; best = NAMES[r.n]; } }
   }
-  if (!best) { const l = W.landAt(x, z); if (l && l.n >= 0) best = NAMES[l.n]; else { const d = W.districtAt(x, z); best = d ? d.name : DIST[0].name; } }
+  if (!best) { const l = W.landAt(x, z); if (l && l.n >= 0) best = BR && (W.districtAt(x, z) || DIST[0]) !== DIST[0] ? BR.sub(NAMES[l.n]) : NAMES[l.n]; else { const d = W.districtAt(x, z); best = d ? d.name : DIST[0].name; } }
   if (nameCache.size > 4000) nameCache.clear(); nameCache.set(ck, best);
   return best;
 };
@@ -1090,7 +1094,7 @@ function drawMapTile(i, j) {
   for (const rl of railTile.get(key(i, j)) || []) { if (rl.tu) continue; x.strokeStyle = '#8a7f6a'; x.lineWidth = 3; x.setLineDash([6, 4]); x.beginPath(); x.moveTo(rl.p[0] - X0, rl.p[1] - Z0); for (let k = 2; k < rl.p.length; k += 2) x.lineTo(rl.p[k] - X0, rl.p[k + 1] - Z0); x.stroke(); x.setLineDash([]); }
   return c;
 }
-RG.onFile = () => { W._big = null; for (const m of [mapTiles, midTiles]) m.forEach((c, k) => { if (c.part) m.delete(k); }); };
+RG.onFile = () => { W._big = W._bigS = null; for (const m of [mapTiles, midTiles]) m.forEach((c, k) => { if (c.part) m.delete(k); }); };
 W.mapTile = function (i, j) { const k = key(i, j); let c = mapTiles.get(k); if (!c) { if (mapTiles.size > 140) mapTiles.delete(mapTiles.keys().next().value); c = drawMapTile(i, j); mapTiles.set(k, c); } return c; };
 /* 小地圖：以 (cx,cz) 為中心、半徑 R 公尺，畫到 ctx 的 S×S 像素 */
 W.drawMini = function (ctx, cx, cz, Rm, S) {
@@ -1100,10 +1104,10 @@ W.drawMini = function (ctx, cx, cz, Rm, S) {
 };
 /* 大地圖：整張地圖畫一次 */
 W.BIG = 1600;
-W.bigMap = function () {
-  if (W._big) return W._big;
-  const bb = M.bounds, S = W.BIG, sc = S / Math.max(bb[2] - bb[0], bb[3] - bb[1]), c = document.createElement('canvas'); c.width = Math.ceil((bb[2] - bb[0]) * sc); c.height = Math.ceil((bb[3] - bb[1]) * sc); const x = c.getContext('2d');
-  const T = (px, pz) => [(px - bb[0]) * sc, (pz - bb[1]) * sc]; W.bigT = T; W.bigS = sc;
+W.bigMap = function (small) { /* small：看整個五區用的小張，大馬路畫粗一點、巷子畫淡一點，縮小才看得出路網 */
+  const K = small ? '_bigS' : '_big'; if (W[K]) return W[K];
+  const bb = M.bounds, S = small ? 760 : W.BIG, sc = S / Math.max(bb[2] - bb[0], bb[3] - bb[1]), c = document.createElement('canvas'); c.width = Math.ceil((bb[2] - bb[0]) * sc); c.height = Math.ceil((bb[3] - bb[1]) * sc); const x = c.getContext('2d');
+  const T = (px, pz) => [(px - bb[0]) * sc, (pz - bb[1]) * sc]; if (!small) { W.bigT = T; W.bigS = sc; }
   x.fillStyle = '#1d2024'; x.fillRect(0, 0, c.width, c.height);
   const path = p => { x.beginPath(); let q = T(p[0], p[1]); x.moveTo(q[0], q[1]); for (let k = 2; k < p.length; k += 2) { q = T(p[k], p[k + 1]); x.lineTo(q[0], q[1]); } };
   const RINGS = [].concat(...M.districts.map(d => d.rings)); x.fillStyle = '#2b2f35'; for (const b of RINGS) { path(b); x.fill(); }
@@ -1112,10 +1116,10 @@ W.bigMap = function () {
   for (const w of M.waterP) { path(w.p); x.closePath(); x.fillStyle = WM; x.fill(); }
   x.strokeStyle = WM; for (const w of M.waterL) { x.lineWidth = Math.max(0.8, w.w * sc); path(w.p); x.stroke(); }
   x.lineCap = 'round'; x.lineJoin = 'round';
-  for (const pass of [11, 9, 7, 5, 3, 1]) for (const r of R) { if (r.tu || r.c > pass || r.c <= pass - 2) continue; x.strokeStyle = RCOL(r.c); x.lineWidth = Math.max(r.c <= 5 ? 1.4 : 0.6, r.w * sc); path(r.p); x.stroke(); }
-  x.strokeStyle = '#a08f6a'; x.lineWidth = 2; for (const rl of M.rails) { if (rl.tu) continue; path(rl.p); x.stroke(); }
+  for (const pass of [11, 9, 7, 5, 3, 1]) for (const r of R) { if (r.tu || r.c > pass || r.c <= pass - 2) continue; x.strokeStyle = RCOL(r.c); x.lineWidth = small ? (r.c <= 4 ? 2.2 : r.c === 5 ? 1.7 : r.c <= 7 ? 0.8 : 0.35) : Math.max(r.c <= 5 ? 1.4 : 0.6, r.w * sc); path(r.p); x.stroke(); }
+  x.strokeStyle = '#a08f6a'; x.lineWidth = small ? 1.6 : 2; for (const rl of M.rails) { if (rl.tu) continue; path(rl.p); x.stroke(); }
   x.strokeStyle = 'rgba(255,225,77,.55)'; x.lineWidth = 2; x.setLineDash([8, 6]); for (const b of RINGS) { path(b); x.stroke(); } x.setLineDash([]);
-  W._big = c; return c;
+  W[K] = c; return c;
 };
 /* 中圖：2048 公尺一塊、每點 4 公尺。整張縮圖涵蓋五個區，放大一點就糊了，所以看到哪裡就補畫哪裡 */
 const MID = 2048, MPX = 4, midTiles = new Map();
@@ -1139,8 +1143,8 @@ function drawMid(i, j) {
 }
 /* 大地圖遠看（畫面中心 cx,cz、每公尺 s 個像素、畫布 S×S）：整張縮圖打底；放大到縮圖會糊的程度就疊上中圖，每格最多補畫 8 毫秒 */
 W.drawFar = function (ctx, cx, cz, s, S) {
-  const big = W.bigMap(), bb = M.bounds, ks = W.bigS, r = S / 2 / s; ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(big, 0, 0, big.width, big.height, S / 2 + (bb[0] - cx) * s, S / 2 + (bb[1] - cz) * s, big.width / ks * s, big.height / ks * s);
+  const big = W.bigMap(), bb = M.bounds, ks = W.bigS, r = S / 2 / s, im = s < ks * 0.72 ? W.bigMap(true) : big; ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(im, 0, 0, im.width, im.height, S / 2 + (bb[0] - cx) * s, S / 2 + (bb[1] - cz) * s, big.width / ks * s, big.height / ks * s);
   if (s < ks * 1.15) return; const t0 = performance.now();
   for (let i = Math.floor(Math.max(bb[0], cx - r) / MID); i <= Math.floor(Math.min(bb[2], cx + r) / MID); i++) for (let j = Math.floor(Math.max(bb[1], cz - r) / MID); j <= Math.floor(Math.min(bb[3], cz + r) / MID); j++) {
     const k = key(i, j); let c = midTiles.get(k); if (!c) { if (performance.now() - t0 > 8) continue; if (midTiles.size >= 60) midTiles.delete(midTiles.keys().next().value); midTiles.set(k, c = drawMid(i, j)); } else if (midTiles.size > 50) { midTiles.delete(k); midTiles.set(k, c); }

@@ -272,17 +272,26 @@ MK.mini = function (c, toPx, S) {
   MK.miniDrawn = L.map(a => ({ kind: a.q.kind, out: a.e.out, X: a.e.X, Y: a.e.Y, r: a.r, name: a.q.n && a.q.n.name })); tags(c, S, L);
 };
 const nameOf = q => (q.giver && q.giver.name) || q.name || (q.n && q.n.name) || ''; // 標地點（沒有人）的話用 q.name
-/* 大地圖：圓牌加名字。靠太近的會互相推開，用一條細線連回真正的位置 */
+/* 靠在一起的點合成一群（d：多近算同一群） */
+const groups = (L, d) => { const G0 = []; for (const a of L) { const hit = G0.filter(g => g.some(b => Math.hypot(a.x0 - b.x0, a.y0 - b.y0) < d)), g = [a]; for (const h of hit) { g.push(...h); G0.splice(G0.indexOf(h), 1); } G0.push(g); } return G0; };
+/* 縮到很小的大地圖上，可接任務的人佔的地方（大大的區名要避開） */
+MK.jobBoxes = (L, k) => groups(L.map(q => ({ x0: q[0], y0: q[1] })), 26 * k).map(g => { const x = g.reduce((s, a) => s + a.x0, 0) / g.length, y = g.reduce((s, a) => s + a.y0, 0) / g.length; return [x - 15 * k, y - 15 * k, 30 * k, 30 * k]; });
+/* 大地圖：圓牌加名字。靠太近的會互相推開，用一條細線連回真正的位置。縮到很小時（o.far）靠在一起的人合成一個「！」，寫幾個人 */
 MK.big = function (c, toPx, o) {
-  const all = (MK.all || []).filter(q => q.kind !== ROAD), k = o.fs || 1, S = o.S, P = []; MK.bigDrawn = P;
-  for (const q of all) { const t = toPx(q.x, q.z); if (t[0] < -10 || t[1] < -10 || t[0] > S + 10 || t[1] > S + 10) continue; const en = q.kind === ENEMY; P.push({ q, x0: t[0], y0: t[1], X: t[0], Y: t[1], r: (en ? 6 : 11) * k, en }); }
-  for (let it = 0; it < 14; it++) for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const a = P[i], b = P[j]; if (a.en || b.en) continue; let dx = b.X - a.X, dy = b.Y - a.Y, d = Math.hypot(dx, dy); const w = a.r + b.r + 5; if (d >= w) continue; if (d < 0.5) { dx = 1; dy = 0.2; d = 1; } const s = (w - d) / 2 / d; a.X -= dx * s; a.Y -= dy * s; b.X += dx * s; b.Y += dy * s; }
+  const k = o.fs || 1, P = o.jobs || MK.prep(toPx, o);
   for (const a of P) if (Math.hypot(a.X - a.x0, a.Y - a.y0) > 4) { c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 4; c.beginPath(); c.moveTo(a.x0, a.y0); c.lineTo(a.X, a.Y); c.stroke(); c.strokeStyle = HEX[a.q.kind]; c.lineWidth = 2; c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(a.x0, a.y0, 2.6, 0, 7); c.fill(); }
-  for (const a of P) o.occ.push([a.X - a.r - 2, a.Y - a.r - 2, a.r * 2 + 4, a.r * 2 + 4]);
-  for (const a of P.slice().reverse()) MK.disc(c, { X: a.X, Y: a.Y }, a.r, HEX[a.q.kind], a.en ? null : a.q.giver ? a.q.giver.icon : ICH[a.q.icon] || '找', { pulse: a.q.main, ink: a.q.kind === FIND ? '#00332e' : undefined });
+  for (const a of P.slice().reverse()) MK.disc(c, { X: a.X, Y: a.Y }, a.r, HEX[a.q.kind], a.en ? null : a.grp ? '！' : a.q.giver ? a.q.giver.icon : ICH[a.q.icon] || '找', { pulse: a.q.main, ink: a.q.kind === FIND ? '#00332e' : undefined });
   const names = new Set();
-  for (const a of P) { const nm = nameOf(a.q); if (!nm || (a.en && names.has(nm))) continue; names.add(nm); const t = a.q.kind === JOB && o.sc >= 0.22 && k < 1.3 ? nm + '（可接任務）' : nm; a.label = UI.mapLabel(c, o, a.X, a.Y, a.r + 3, t, { size: 13 * k, color: HEX[a.q.kind], bg: 'rgba(10,12,18,.88)', border: HEX[a.q.kind], must: !a.en }); }
+  for (const a of P) { const nm = a.grp ? '可接任務 ' + a.grp.length + ' 人' : nameOf(a.q); if (!nm || (a.en && names.has(nm))) continue; names.add(nm); const t = a.q.kind === JOB && o.sc >= 0.22 && k < 1.3 ? nm + '（可接任務）' : nm; a.label = UI.mapLabel(c, o, a.X, a.Y, a.r + 3, t, { size: 13 * k, color: HEX[a.q.kind], bg: 'rgba(10,12,18,.88)', border: HEX[a.q.kind], must: !a.en && (a.q.kind === FIND || o.sc >= 0.12) }); } /* 縮小時放不下的名字就不寫（圖示還在） */
+};
+/* 先算好圓牌的位置、佔住地方：車站、地標的名字才不會被蓋住 */
+MK.prep = function (toPx, o) {
+  const all = (MK.all || []).filter(q => q.kind !== ROAD), k = o.fs || 1, S = o.S, P = [], J = []; MK.bigDrawn = P;
+  for (const q of all) { const t = toPx(q.x, q.z); if (t[0] < -10 || t[1] < -10 || t[0] > S + 10 || t[1] > S + 10) continue; const en = q.kind === ENEMY; ((o.far || o.grp) && q.kind === JOB ? J : P).push({ q, x0: t[0], y0: t[1], X: t[0], Y: t[1], r: (en ? 6 : 11) * k, en }); }
+  for (const g of groups(J, 26 * k)) { const a = g[0]; if (g.length > 1) { a.x0 = g.reduce((s, b) => s + b.x0, 0) / g.length; a.y0 = g.reduce((s, b) => s + b.y0, 0) / g.length; a.grp = g.map(b => b.q); a.r = 12 * k; a.X = a.x0; a.Y = a.y0; for (let i = 0, n = 0; i < 220; i++) { const t = i * 2.4, d = 3.2 * k * Math.sqrt(i), x = a.x0 + Math.cos(t) * d, y = a.y0 + Math.sin(t) * d; if (!UI.mapHit(o.occ, x - a.r, y - a.r, 2 * a.r, 2 * a.r)) { a.X = x; a.Y = y; n = 1; } if (n) break; } } P.push(a); } /* 合成一群：放在正中間，壓到國道入口就往旁邊挪 */
+  for (let it = 0; it < 14; it++) for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const a = P[i], b = P[j]; if (a.en || b.en) continue; let dx = b.X - a.X, dy = b.Y - a.Y, d = Math.hypot(dx, dy); const w = a.r + b.r + 5; if (d >= w) continue; if (d < 0.5) { dx = 1; dy = 0.2; d = 1; } const s = (w - d) / 2 / d; a.X -= dx * s; a.Y -= dy * s; b.X += dx * s; b.Y += dy * s; }
+  for (const a of P) o.occ.push([a.X - a.r - 2, a.Y - a.r - 2, a.r * 2 + 4, a.r * 2 + 4]); return (o.jobs = P);
 };
 /* 大地圖上點到誰：回傳 { x, z, name }（點圖示就把導航點設在他身上） */
-MK.hit = function (X, Y, fs) { let b = null, bd = 1e9; for (const a of MK.bigDrawn || []) { if (a.en) continue; const d = Math.hypot(a.X - X, a.Y - Y); if (d < a.r + 6 * (fs || 1) && d < bd) { bd = d; b = a; } } return b ? { x: b.q.x, z: b.q.z, name: nameOf(b.q) || W.areaName(b.q.x, b.q.z) } : null; };
+MK.hit = function (X, Y, fs) { let b = null, bd = 1e9; for (const a of MK.bigDrawn || []) { if (a.en) continue; const d = Math.hypot(a.X - X, a.Y - Y); if (d < a.r + 6 * (fs || 1) && d < bd) { bd = d; b = a; } } if (!b) return null; const p = G.player, q = b.grp ? b.grp.slice().sort((u, v) => U.dist(u.x, u.z, p.x, p.z) - U.dist(v.x, v.z, p.x, p.z))[0] : b.q; return { x: q.x, z: q.z, name: nameOf(q) || W.areaName(q.x, q.z), grp: b.grp ? b.grp.length : 0 }; };
 })();

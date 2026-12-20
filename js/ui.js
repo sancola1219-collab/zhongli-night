@@ -238,6 +238,8 @@ const UI = {
   },
   /* 大地圖的字：畫布 760 像素，手機上縮成一半寬，字要放大才看得清楚 */
   bigFs() { const cv = this.el.bigc, w = cv.clientWidth || cv.width; return U.clamp(cv.width / w, 1, 1.9); },
+  bigK() { const fs = this.bigFs(); return fs > 1.3 ? fs : 1; }, /* 手機的大地圖顯示得比畫布小很多：固定大小的字、圖示要照比例放大；電腦不變 */
+  bigMin() { const b = G.world.bounds; return Math.min(0.05, this.el.bigc.width * 0.96 / Math.max(b[2] - b[0], b[3] - b[1])); }, /* 縮到最小：剛好看得到整張地圖 */
   mapHit(occ, x, y, w, h) { for (const o of occ) if (x < o[0] + o[2] && x + w > o[0] && y < o[1] + o[3] && y + h > o[1]) return true; return false; },
   /* 在 (X,Y) 旁邊放一個標籤：下、上、右、左、四個角、再遠一點，挑第一個不會壓到別的字的位置；都壓到就不畫（must：還是畫在下面）。回傳位置 */
   mapLabel(c, o, X, Y, gap, text, s) {
@@ -250,7 +252,7 @@ const UI = {
   /* 大地圖上點一下：點到匝道入口、任務人物就設在他身上；點在國道的線上就導航到最近的入口；其他地方照點的位置 */
   pickMap(X, Y, w) {
     const HM = G.hwmap, MK = G.marks, fs = this.bigFs(), q = HM && HM.hit(X, Y, w.x, w.z, fs); if (q) return HM.go(q);
-    const m = MK && MK.hit(X, Y, fs); if (m) return (G.waypoint = m);
+    const m = MK && MK.hit(X, Y, fs); if (m) { if (m.grp) UI.sub('這裡有 ' + m.grp + ' 個人可以接任務，先導航到最近的【' + m.name + '】。把地圖放大可以選別人。', 5); return (G.waypoint = m); }
     const bk = G.boat && G.boat.hit(X, Y, fs); if (bk) return G.boat.go(bk); // 快艇碼頭
     const l = HM && this.bv.s >= 0.12 && HM.onLine(w.x, w.z); if (l) { HM.go(l); UI.sub('國道要從匝道口開上去：先導航到最近的入口【' + l.ic + ' ' + l.dir + '】', 5); return G.waypoint; }
     return (G.waypoint = { x: w.x, z: w.z, name: G.world.areaName(w.x, w.z) });
@@ -269,7 +271,7 @@ const UI = {
   initBig() {
     this._bigInit = true; const cv = this.el.bigc, V = () => this.bv;
     const toW = (ev) => { const r = cv.getBoundingClientRect(), k = cv.width / r.width, X = (ev.clientX - r.left) * k, Y = (ev.clientY - r.top) * k, v = V(); return { x: v.cx + (X - cv.width / 2) / v.s, z: v.cz + (Y - cv.height / 2) / v.s }; };
-    const zoomAt = (cxp, cyp, f) => { const v = V(), a = toW({ clientX: cxp, clientY: cyp }); v.s = U.clamp(v.s * f, Math.min(0.05, cv.width * 0.96 / Math.max(G.world.bounds[2] - G.world.bounds[0], G.world.bounds[3] - G.world.bounds[1])), 3); const b = toW({ clientX: cxp, clientY: cyp }); v.cx += a.x - b.x; v.cz += a.z - b.z; };
+    const zoomAt = (cxp, cyp, f) => { const v = V(), a = toW({ clientX: cxp, clientY: cyp }); v.s = U.clamp(v.s * f, this.bigMin(), 3); const b = toW({ clientX: cxp, clientY: cyp }); v.cx += a.x - b.x; v.cz += a.z - b.z; };
     cv.addEventListener('wheel', ev => { ev.preventDefault(); zoomAt(ev.clientX, ev.clientY, ev.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
     const pts = new Map(); let drag = null, pinch = 0;
     cv.addEventListener('pointerdown', ev => { ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (er) { /* ignore */ } pts.set(ev.pointerId, [ev.clientX, ev.clientY]); if (pts.size === 1) drag = { x: ev.clientX, y: ev.clientY, moved: 0, btn: ev.button }; else { drag = null; const q = [...pts.values()]; pinch = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); } });
@@ -292,7 +294,10 @@ const UI = {
   },
   drawBig() {
     const W = G.world, p = G.player, MS = G.missions, b = this.bm, cv = this.el.bigc, S = cv.width, v = this.bv, pulse = 1 + Math.sin(performance.now() / 180) * 0.25;
-    const bb = W.bounds, mg = Math.max(0, S / 2 / v.s - 600), mx = Math.min(mg, (bb[2] - bb[0]) / 2), mz = Math.min(mg, (bb[3] - bb[1]) / 2); v.cx = U.clamp(v.cx, bb[0] + mx, bb[2] - mx); v.cz = U.clamp(v.cz, bb[1] + mz, bb[3] - mz); // 縮到最小時整張地圖在正中間
+    v.s = Math.max(v.s, this.bigMin()); const fs = this.bigFs(), lk = this.bigK(), es = v.s / lk, F13 = 'bold ' + 13 * lk + 'px ' + W.FONT; // lk：手機上字和圖示放大幾倍；es：換算成電腦畫面的比例（決定哪些東西要標）
+    const bts = []; if (G.touch && G.touch.on) { const r0 = cv.getBoundingClientRect(), k = S / (r0.width || S); for (const e of document.querySelectorAll('.bm-btns button')) { const r = e.getBoundingClientRect(); if (r.width) bts.push([(r.left - r0.left) * k, (r.top - r0.top) * k, r.width * k, r.height * k]); } } // 手機右邊那排按鈕：字和地圖都不要跑到底下
+    const rIn = bts.length ? U.clamp(S - Math.min(...bts.map(q => q[0])) + 4, 0, S * 0.35) : 0; // 右邊被按鈕佔掉多寬
+    const bb = W.bounds, hw = (bb[2] - bb[0]) / 2, mg = Math.max(0, S / 2 / v.s - 600), mx = Math.min(mg, hw), mz = Math.min(mg, (bb[3] - bb[1]) / 2), full = mx / hw; v.cx = U.clamp(v.cx, bb[0] + mx + full * rIn / 2 / v.s, bb[2] - mx + (1 - full / 2) * rIn / v.s); v.cz = U.clamp(v.cz, bb[1] + mz, bb[3] - mz); // 縮到最小時整張地圖在正中間（手機是按鈕左邊那一塊的正中間）
     const toPx = (x, z) => [S / 2 + (x - v.cx) * v.s, S / 2 + (z - v.cz) * v.s];
     b.fillStyle = '#1d2024'; b.fillRect(0, 0, S, S);
     if (v.s < 0.55) { // 遠看：整區縮圖
@@ -303,42 +308,50 @@ const UI = {
       for (let i = Math.floor((v.cx - r) / T); i <= Math.floor((v.cx + r) / T); i++) for (let j = Math.floor((v.cz - r) / T); j <= Math.floor((v.cz + r) / T); j++) b.drawImage(W.mapTile(i, j), i * T, j * T, T + 0.5, T + 0.5);
       b.restore();
     }
-    const HM = G.hwmap, MK = G.marks, vr = S / 2 / v.s, fs = this.bigFs(), mo = { mini: false, S, sc: v.s, fs, occ: [], x0: v.cx - vr, z0: v.cz - vr, x1: v.cx + vr, z1: v.cz + vr }; // occ：已經有字的地方，後面的標籤會避開
-    if (HM) HM.lines(b, toPx, Object.assign({ min: 5.5 * Math.sqrt(fs), rmin: 2.6 * Math.sqrt(fs) }, mo));
+    const HM = G.hwmap, MK = G.marks, vr = S / 2 / v.s, mo = { mini: false, S, sc: v.s, fs, k: lk, far: v.s / fs < 0.0215, occ: bts.concat([[0, S - (lk > 1 ? 32 : 26), lk > 1 ? 430 : 340, 40], [S - 190, S - (lk > 1 ? 46 : 34), 190, 50]]), x0: v.cx - vr, z0: v.cz - vr, x1: v.cx + vr, z1: v.cz + vr }; // occ：已經有字的地方，後面的標籤會避開。far：縮得很小（手機看整個五區），只留圖示和區名
+    mo.grp = mo.far || es < 0.045; // 接任務的人擠在一起時合成一個
+    mo.under = (x, y) => bts.some(q => x > q[0] - 7 * lk && x < q[0] + q[2] + 7 * lk && y > q[1] - 7 * lk && y < q[1] + q[3] + 7 * lk); // 剛好在手機按鈕底下的圖示不畫（地圖拖一下就出來）
+    this.bigO = mo; mo.toPx = toPx; mo.rIn = rIn; if (HM) HM.lines(b, toPx, Object.assign({ min: 5.5 * Math.sqrt(fs), rmin: 2.6 * Math.sqrt(fs) }, mo));
     if (G.nav && G.nav.route) G.nav.drawRoute(b, toPx, 4 * Math.sqrt(fs));
-    b.font = 'bold 13px ' + W.FONT; b.textAlign = 'center'; b.textBaseline = 'middle';
+    b.font = F13; b.textAlign = 'center'; b.textBaseline = 'middle';
     // 地名：地標
-    mo.occ.push(...W.placeBoxes(toPx, v.s)); // 大大的區名
+    if (HM) HM.prep(toPx, mo); // 國道入口的圖示先佔位子，後面的名字都會避開
+    const pp = toPx(p.x, p.z), hm = W.anchors.home; mo.occ.push([pp[0] - 12 * lk, pp[1] - 12 * lk, 24 * lk, 24 * lk]); for (const k of ['station', 'nlStation', 'tyStation'].concat(hm && es >= this.shopAt({ id: 'home' }) ? ['home'] : [])) { const a = W.anchors[k]; if (a) { const q = toPx(a.cx !== undefined ? a.cx : a.x, a.cz !== undefined ? a.cz : a.z); mo.occ.push([q[0] - 9 * lk, q[1] - 9 * lk, 18 * lk, 18 * lk]); } }
+    const shopB = []; if (!mo.far) for (const s of W.shops) if (!s.room && !s.noBig && this.shopAt(s) <= 0.2 && es >= this.shopAt(s)) { const q = toPx(s.x, s.z); if (q[0] > -10 && q[1] > -10 && q[0] < S + 10 && q[1] < S + 10) shopB.push([q[0] - 8 * lk, q[1] - 8 * lk, 16 * lk, 16 * lk]); }
+    mo.occ.push(...shopB); mo.shopB = shopB; const labs = mo.labs = []; // 加油站、醫院、廟這些店的圖示：名字不要寫在上面
+    mo.occ.push(...W.placeBoxes(toPx, mo)); // 大大的區名：避開國道入口、車站、自己的位置
+    if (MK) MK.prep(toPx, mo); // 接任務的人的圖示先排好，車站、地標的名字才不會被蓋住
     // 重要的（車站、醫院、分局、加油站）有圖示、名字寫在圖示下面，先排；其他地標跟別人擠在一起時就先不寫，放大才出現
-    const gv = MS.active ? [] : MS.givers.map(g => toPx(g.x, g.z)).map(q => [q[0] - 13, q[1] - 13, 26, 26]), ov = R => mo.occ.concat(gv).some(o => o[0] < R[0] + R[2] && o[0] + o[2] > R[0] && o[1] < R[1] + R[3] && o[1] + o[3] > R[1]); // 接任務的人的圖示等一下才畫，名字先避開
+    const ov = R => mo.occ.some(o => o[0] < R[0] + R[2] && o[0] + o[2] > R[0] && o[1] < R[1] + R[3] && o[1] + o[3] > R[1]);
     const ST = ['站', '#9fdcff'], PO = ['警', '#7fb0ff'], AI = { station: ST, nlStation: ST, tyStation: ST, hospital: null, tyHosp: null, ltHosp: null, pzHosp: null, police: PO, pzPolice: PO, gas: null }, AK = Object.keys(AI).filter(k => W.anchors[k]), icons = [];
     for (const k of AK.concat(Object.keys(W.anchors).filter(k => !(k in AI)))) {
       const a = W.anchors[k], im = k in AI; if (!a || (!a.label && !im)) continue; const q = toPx(im && a.cx !== undefined ? a.cx : a.x, im && a.cz !== undefined ? a.cz : a.z); if (q[0] < -40 || q[1] < -20 || q[0] > S + 40 || q[1] > S + 20) continue;
-      if (im) { mo.occ.push([q[0] - 9, q[1] - 9, 18, 18]); if (AI[k]) icons.push([q, AI[k]]); }
-      if (!a.label || !W.labelOk(k, a, v.s)) continue; /* 縮到很小只留區名和車站 */ const w = b.measureText(a.label).width + 8, at = im || (a.icon && v.s >= 0.2) ? [[0, 19], [0, -19], [w / 2 + 14, 0], [-w / 2 - 14, 0], [0, 34], [0, -34], [w / 2 + 28, 16], [0, 50]] : [[0, 0]]; let R = null; // 重要的：圖示下面放不下就換上面、旁邊
-      for (const [dx, dy] of at) { const T = [q[0] + dx - w / 2, q[1] + dy - 9, w, 18]; if (!ov(T)) { R = T; break; } } if (!R) continue;
-      mo.occ.push(R); b.fillStyle = 'rgba(0,0,0,.65)'; b.fillRect(...R); b.fillStyle = '#fff'; b.fillText(a.label, R[0] + w / 2, R[1] + 10);
+      if (im && !(mo.far && AI[k] !== ST)) { mo.occ.push([q[0] - 9 * lk, q[1] - 9 * lk, 18 * lk, 18 * lk]); if (AI[k] && !mo.under(...q)) icons.push([q, AI[k]]); }
+      if (!a.label || !W.labelOk(k, a, es) || (mo.far && AI[k] !== ST)) continue; /* 縮到很小只留區名和車站 */ const w = b.measureText(a.label).width + 8 * lk, g = w / 2 + 14 * lk, at = im || (a.icon && es >= 0.2) ? [[0, 19], [0, -19], [g, 0], [-g, 0], [0, 34], [0, -34], [g + 14 * lk, 16], [0, 50]] : [[0, 0], [0, 19], [0, -19]]; let R = null; // 重要的：圖示下面放不下就換上面、旁邊
+      for (const [dx, dy] of at) { const T = [q[0] + dx - w / 2, q[1] + dy * lk - 9 * lk, w, 18 * lk]; if (T[0] > 2 && T[1] > 2 && T[0] + w < S - 2 && T[1] + T[3] < S - 2 && !ov(T)) { R = T; break; } } /* 會被地圖邊緣切掉的就不寫 */ if (!R) continue;
+      mo.occ.push(R); labs.push(R); b.fillStyle = 'rgba(0,0,0,.65)'; b.fillRect(...R); b.fillStyle = '#fff'; b.fillText(a.label, R[0] + w / 2, R[1] + 10 * lk);
     }
     // 近看時標主要路名
-    if (v.s >= 0.55) { b.font = '11px ' + W.FONT; const seen = new Set(); for (const r of W.roads) { if (r.c > 5 || r.c <= 2 || r.n < 0 || r.tu) continue; const nmx = W.name(r.n); if (seen.has(nmx)) continue; const m = Math.floor(r.p.length / 4) * 2, q = toPx(r.p[m], r.p[m + 1]); if (q[0] < 20 || q[1] < 20 || q[0] > S - 20 || q[1] > S - 20) continue; seen.add(nmx); b.fillStyle = 'rgba(20,20,20,.7)'; const w = b.measureText(nmx).width + 6; b.fillRect(q[0] - w / 2, q[1] - 7, w, 14); b.fillStyle = '#e8e8e8'; b.fillText(nmx, q[0], q[1] + 1); } b.font = 'bold 13px ' + W.FONT; }
-    const BB = (x, z, color, r, ch) => {
-      const q = toPx(x, z); if (q[0] < -10 || q[1] < -10 || q[0] > S + 10 || q[1] > S + 10) return;
+    if (v.s >= 0.55) { b.font = 11 * lk + 'px ' + W.FONT; const seen = new Set(), rn = [], rh = 14 * lk; for (const r of W.roads) { if (r.c > 5 || r.c <= 2 || r.n < 0 || r.tu) continue; const nmx = W.name(r.n); if (seen.has(nmx)) continue; const m = Math.floor(r.p.length / 4) * 2, q = toPx(r.p[m], r.p[m + 1]); if (q[0] < 20 || q[1] < 20 || q[0] > S - 20 || q[1] > S - 20) continue; const w = b.measureText(nmx).width + 6 * lk, R = [q[0] - w / 2, q[1] - rh / 2, w, rh]; if (this.mapHit(rn, ...R) || this.mapHit(mo.occ, ...R)) continue; /* 跟別的字疊在一起就換這條路的下一段 */ rn.push(R); seen.add(nmx); b.fillStyle = 'rgba(20,20,20,.7)'; b.fillRect(...R); b.fillStyle = '#e8e8e8'; b.fillText(nmx, q[0], q[1] + 1); } b.font = F13; }
+    const hid = (q, r) => (mo.jobs || []).some(a => !a.en && Math.hypot(a.X - q[0], a.Y - q[1]) < a.r + r - 4 * lk); // 會被任務人物的圖示蓋掉一塊的小圖示：先不畫，放大才出現
+    const BB = (x, z, color, r0, ch) => { const r = (ch ? Math.max(r0, 7.5) : r0) * lk; // 有字的至少比字大一圈，才看得到底色
+      const q = toPx(x, z); if (q[0] < -10 || q[1] < -10 || q[0] > S + 10 || q[1] > S + 10 || mo.under(...q)) return;
       b.fillStyle = color; b.beginPath(); b.arc(q[0], q[1], r, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1; b.stroke();
-      if (ch) { b.fillStyle = '#000'; b.font = 'bold 11px sans-serif'; b.fillText(ch, q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
+      if (ch) { b.fillStyle = '#000'; b.font = 'bold ' + 11 * lk + 'px sans-serif'; b.fillText(ch, q[0], q[1] + 0.5); b.font = F13; }
     };
-    for (const s of W.shops) if (!s.room && v.s >= this.shopAt(s)) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 攤販、廁所、水龍頭太多，放大才畫
-    for (const [q, i] of icons) { b.fillStyle = i[1]; b.beginPath(); b.arc(q[0], q[1], 9, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1.2; b.stroke(); b.fillStyle = '#000'; b.font = 'bold 12px ' + W.FONT; b.fillText(i[0], q[0], q[1] + 0.5); b.font = 'bold 13px ' + W.FONT; }
-    for (const f of G.mapMarks) f(b, toPx, { mini: false, S, sc: v.s, pulse, mark: BB, occ: mo.occ });
-    for (const q of MS.blips()) if (!MK || !(q.npc || (q.pulse && MK.covers(q.x, q.z)))) BB(q.x, q.z, q.color, q.r * pulse, q.ch || null);
-    const pp = toPx(p.x, p.z); mo.occ.push([pp[0] - 12, pp[1] - 12, 24, 24]);
-    if (G.touch && G.touch.on) { const r0 = this.el.bigc.getBoundingClientRect(), k = S / (r0.width || S); for (const e of document.querySelectorAll('.bm-btns button')) { const r = e.getBoundingClientRect(); if (r.width) mo.occ.push([(r.left - r0.left) * k, (r.top - r0.top) * k, r.width * k, r.height * k]); } } // 手機右邊那排按鈕：字不要跑到底下
+    if (!mo.far) for (const s of W.shops) if (!s.room && es >= this.shopAt(s) && !hid(toPx(s.x, s.z), (s.noBig ? 4 : 8) * lk) && !icons.some(([o]) => { const t = toPx(s.x, s.z); return Math.hypot(o[0] - t[0], o[1] - t[1]) < 13 * lk; })) BB(s.x, s.z, s.color, s.noBig ? 4 : 8, s.noBig ? null : s.icon); // 攤販、廁所、水龍頭太多，放大才畫
+    for (const [q, i] of icons) { if (hid(q, 9 * lk)) continue; b.fillStyle = i[1]; b.beginPath(); b.arc(q[0], q[1], 9 * lk, 0, 7); b.fill(); b.strokeStyle = '#000'; b.lineWidth = 1.2 * lk; b.stroke(); b.fillStyle = '#000'; b.font = 'bold ' + 12 * lk + 'px ' + W.FONT; b.fillText(i[0], q[0], q[1] + 0.5); b.font = F13; }
+    for (const f of G.mapMarks) f(b, toPx, { mini: false, S, sc: v.s, pulse, mark: BB, occ: mo.occ, k: lk, far: mo.far, places: mo.places, under: mo.under });
+    for (const o of mo.places || []) labs.push(o.box); const stB = []; for (const k of ['station', 'nlStation', 'tyStation']) { const a = W.anchors[k]; if (a) { const q = toPx(a.cx, a.cz); stB.push([q[0] - 9 * lk, q[1] - 9 * lk, 18 * lk, 18 * lk]); } }
+    const tr = q => { const t = toPx(q.x, q.z); return q.train && this.mapHit(labs.concat(stB), t[0] - 8 * lk, t[1] - 8 * lk, 16 * lk, 16 * lk); }; // 火車開到名字、車站圖示底下時先不畫
+    for (const q of MS.blips()) if (!tr(q) && !(mo.far && (q.train || q.ch === '黑')) && (!MK || !(q.npc || (q.pulse && MK.covers(q.x, q.z))))) BB(q.x, q.z, q.color, q.r * (q.train ? 1 : pulse), q.ch || null); // 縮得很小時不標火車、黑市（會蓋住車站和自己的位置）
     if (MK) MK.big(b, toPx, mo); // 可接任務的人（加名字）、任務要找的人、敵人
     if (HM) HM.labels(b, toPx, mo); // 匝道入口、交流道名稱、國道編號
     for (const f of G.mapLabels || []) f(b, toPx, mo); // 最後排的名字（快艇碼頭）：避開上面所有的字、按鈕
-    if (G.waypoint) BB(G.waypoint.x, G.waypoint.z, '#7dd3ff', 9 * pulse * Math.sqrt(fs), '★');
-    this.arrow(b, pp[0], pp[1], p.veh ? p.veh.yaw : p.yaw, 12);
-    b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(6, S - 22, 330, 18); b.fillStyle = '#ddd'; b.font = '11px ' + W.FONT; b.textAlign = 'left'; b.fillText(W.credit || '地圖資料 © OpenStreetMap contributors', 10, S - 12); b.textAlign = 'center';
+    if (G.waypoint) BB(G.waypoint.x, G.waypoint.z, '#7dd3ff', 9 * pulse * (lk > 1 ? 1 : Math.sqrt(fs)), '★');
+    this.arrow(b, pp[0], pp[1], p.veh ? p.veh.yaw : p.yaw, 12 * lk);
+    { const t = W.credit || '地圖資料 © OpenStreetMap contributors', h = lk > 1 ? 24 : 18; b.font = (lk > 1 ? 17 : 11) + 'px ' + W.FONT; const w = lk > 1 ? b.measureText(t).width + 8 : 330; b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(6, S - h - 4, w, h); b.fillStyle = '#ddd'; b.textAlign = 'left'; b.fillText(t, 10, S - h / 2 - 3); b.textAlign = 'center'; }
     // 比例尺
-    const m = v.s > 1 ? 50 : v.s > 0.3 ? 200 : v.s > 0.12 ? 500 : 1000, L = m * v.s; b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(S - L - 26, S - 30, L + 20, 24); b.fillStyle = '#fff'; b.fillRect(S - L - 16, S - 12, L, 3); b.font = '11px sans-serif'; b.fillText(m >= 1000 ? m / 1000 + ' 公里' : m + ' 公尺', S - 16 - L / 2, S - 21);
+    const m = v.s > 1 ? 50 : v.s > 0.3 ? 200 : v.s > 0.12 ? 500 : v.s > 0.05 ? 1000 : 5000, L = m * v.s, hk = lk > 1 ? 1.5 : 1; b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(S - L - 26, S - 6 - 24 * hk, L + 20, 24 * hk); b.fillStyle = '#fff'; b.fillRect(S - L - 16, S - 12, L, 3); b.font = 11 * hk + 'px sans-serif'; b.fillText(m >= 1000 ? m / 1000 + ' 公里' : m + ' 公尺', S - 16 - L / 2, S - 12 - 9 * hk);
   },
 };

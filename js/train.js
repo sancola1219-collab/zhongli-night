@@ -949,7 +949,7 @@ function buildStations() {
     pb(b, 'paint'); for (const e of [-1.25, 1.25]) { const c = at2(e, -0.45); b.cyl(c[0], 1.4, c[1], 0.05, 0.05, 2.8, 10, { color: 0x3d5a57 }); }
     { const c = at2(0, 0.05); b.setM(Batch.M(c[0], 2.82, c[1], 0.12, yaw, 0)); b.box(0, 0, 0, 2.8, 0.06, 1.5, { color: 0x9aa2a6 }); b.box(0, -0.06, 0.74, 2.8, 0.1, 0.04, { color: 0x3d5a57 }); pb(b, 'light'); b.box(0, -0.05, 0.3, 2.2, 0.02, 0.1, { color: C.lamp }); b.setM(null); }
     // 站名立牌（跟月台站名牌同一款）
-    { const c = at2(-1.9, 0.1); pb(b, 'paint'); b.cyl(c[0], 1.2, c[1], 0.045, 0.045, 2.4, 8, { color: 0x333333 }); const c2 = at2(-1.9, 0.12); nb.setM(Batch.M(c2[0], 2.15, c2[1], 0, yaw, 0)); nb.quadUV([-0.8, -0.25, 0], [0.8, -0.25, 0], [0.8, 0.25, 0], [-0.8, 0.25, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], col, [0, 0], [1, 0], [1, 1], [0, 1]); nb.setM(null); b.setM(Batch.M(c[0], 2.15, c[1], 0, yaw, 0)); b.box(0, 0, -0.01, 1.66, 0.56, 0.03, { color: 0x2a2f33 }); b.setM(null); }
+    { const c = at2(-1.9, 0.1), cp = at2(-1.9, 0.02); pb(b, 'paint'); b.cyl(cp[0], 1.2, cp[1], 0.045, 0.045, 2.4, 8, { color: 0x333333 }); /* 柱子在牌子後面，不擋站名 */ const c2 = at2(-1.9, 0.12); nb.setM(Batch.M(c2[0], 2.15, c2[1], 0, yaw, 0)); nb.quadUV([-0.8, -0.25, 0], [0.8, -0.25, 0], [0.8, 0.25, 0], [-0.8, 0.25, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], col, [0, 0], [1, 0], [1, 1], [0, 1]); nb.setM(null); b.setM(Batch.M(c[0], 2.15, c[1], 0, yaw, 0)); b.box(0, 0, -0.01, 1.66, 0.56, 0.03, { color: 0x2a2f33 }); b.setM(null); }
     const m = b.mesh(G.mat.pbr); m.castShadow = true; scene.add(m); const m2 = tb.mesh(GF.tvmMat); scene.add(m2); const m3 = nb.mesh(nm.get(st)); scene.add(m3); st.meshes = [m, m2, m3];
     { const c4 = [[-1.0, -0.4], [1.0, -0.4], [1.0, 0.3], [-1.0, 0.3]].map(([lx, lz]) => at2(lx, lz)); W.addPoly([].concat(...c4), 2.2, owner); } // 售票機是實心的
   }
@@ -1224,7 +1224,7 @@ TR.update = function (dt) {
 };
 /* 開場：資料在載入時算好；模型等場景建好（標題畫面時）再做，玩的時候不會卡 */
 /* 小地圖、大地圖上的火車位置（加在任務光點旁邊） */
-{ const MS0 = G.missions; if (MS0 && MS0.blips) { const b0 = MS0.blips; MS0.blips = function () { const a = b0.apply(this, arguments); if (TR.ready) for (const t of TR.trains) if (t.mode !== 'off' && t.cars[1]) a.push({ x: t.cars[1].x, z: t.cars[1].z, color: '#33d6c8', r: 3.4, ch: '車' }); return a; }; } }
+{ const MS0 = G.missions; if (MS0 && MS0.blips) { const b0 = MS0.blips; MS0.blips = function () { const a = b0.apply(this, arguments); if (TR.ready) for (const t of TR.trains) if (t.mode !== 'off' && t.cars[1]) a.push({ x: t.cars[1].x, z: t.cars[1].z, color: '#33d6c8', r: 3.4, ch: '車', train: true }); return a; }; } }
 TR._dbg = { buildXingGear, dropXingGear, buildCatChunk, stamp }; // 測試、量效能用
 TR.pct = (a, q) => { if (!a || !a.length) return 0; const b = a.slice().sort((u, v) => u - v); return b[Math.min(b.length - 1, Math.floor(b.length * q))]; };
 /* 路線變長（到桃園）之後，列車數跟著加，等車的時間才不會變久：大約每 7.3 公里一列，補在最空的地方 */

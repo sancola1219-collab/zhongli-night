@@ -125,8 +125,8 @@
 
     /* ---------- 2. 街廓裡的空地 ---------- */
     const GREEN = [0x3f7d35, 0x4a8a3c, 0x55963f, 0x47863a, 0x3a7440, 0x5a9a48];
-    const bush = (x, z, s, seed) => { const g = GREEN[Math.floor(H(seed, 11) * GREEN.length)], y = gy(x, z); vc.ell(x, y + 0.35 * s, z, 0.55 * s, 0.42 * s, 0.55 * s, { color: g, color2: G.models.shade(g, 0.86), w: 6, h: 3 }); vc.ell(x + 0.3 * s, y + 0.3 * s, z - 0.2 * s, 0.38 * s, 0.32 * s, 0.38 * s, { color: G.models.shade(g, 1.08), w: 5, h: 3 }); };
-    const flowers = (x, z, seed) => { const y = gy(x, z); det.ell(x, y + 0.08, z, 0.5, 0.1, 0.45, { color: 0x4a8a3c, w: 6, h: 2, t1: Math.PI / 2 }); for (let k = 0; k < 6; k++) { const a = H(seed + k, 3) * TAU, r = 0.1 + H(seed + k, 5) * 0.35; det.box(x + Math.cos(a) * r, y + 0.19, z + Math.sin(a) * r, 0.09, 0.06, 0.09, { color: [0xe84a7a, 0xf4d03f, 0xffffff, 0xe67e22, 0xc070d0][(seed + k) % 5], bottom: false }); } };
+    const bush = (x, z, s, seed, y0) => { const g = GREEN[Math.floor(H(seed, 11) * GREEN.length)], y = gy(x, z) + (y0 || 0); vc.ell(x, y + 0.35 * s, z, 0.55 * s, 0.42 * s, 0.55 * s, { color: g, color2: G.models.shade(g, 0.86), w: 6, h: 3 }); vc.ell(x + 0.3 * s, y + 0.3 * s, z - 0.2 * s, 0.38 * s, 0.32 * s, 0.38 * s, { color: G.models.shade(g, 1.08), w: 5, h: 3 }); };
+    const flowers = (x, z, seed, y0, s) => { s = s || 1; const y = gy(x, z) + (y0 || 0); det.ell(x, y + 0.08, z, 0.5 * s, 0.1, 0.45 * s, { color: 0x4a8a3c, w: 6, h: 2, t1: Math.PI / 2 }); for (let k = 0; k < 6; k++) { const a = H(seed + k, 3) * TAU, r = (0.1 + H(seed + k, 5) * 0.35) * s; det.box(x + Math.cos(a) * r, y + 0.19, z + Math.sin(a) * r, 0.09, 0.06, 0.09, { color: [0xe84a7a, 0xf4d03f, 0xffffff, 0xe67e22, 0xc070d0][(seed + k) % 5], bottom: false }); } };
     const pots = (x, z, ry, n, seed) => { const cs = Math.cos(ry), sn = Math.sin(ry), y = gy(x, z); for (let k = 0; k < n; k++) { const u = (k - (n - 1) / 2) * 0.48, px = x + u * cs, pz = z - u * sn, pc = [0xb5651d, 0x8a4a2a, 0x2f6b8a, 0xd8d2c4][(seed + k) % 4]; vc.cyl(px, y + 0.18, pz, 0.15, 0.19, 0.36, 6, { color: pc, caps: false }); const g = GREEN[(seed + k) % GREEN.length]; vc.ell(px, y + 0.52, pz, 0.24, 0.26, 0.24, { color: g, color2: G.models.shade(g, 0.85), w: 5, h: 3 }); } };
     const weeds = (x, z, seed) => { const y = gy(x, z); for (let k = 0; k < 3; k++) { const a = H(seed + k, 7) * TAU, r = H(seed + k, 9) * 0.6; det.ell(x + Math.cos(a) * r, y + 0.1, z + Math.sin(a) * r, 0.16, 0.12, 0.16, { color: [0x6a7a3a, 0x7a8a40, 0x5a6a30][k % 3], w: 4, h: 2 }); } };
     const OPEN_SKIP = { 4: 1, 5: 1, 6: 1, 11: 1, 12: 1, 13: 1, 15: 1, 16: 1, 17: 1 };
@@ -190,7 +190,7 @@
       } else if (kind === 'pots') { // 鄰居種的盆栽、花台、小樹
         quadFlat(base, flat, 0.035, S.concrete, 0xd8d2c6, 8); // 鋪水泥的小院子
         if (rnd(30) < 0.7) { const q = at(31); if (free(q[0], q[1], 1.6)) pots(q[0], q[1], rnd(32) < 0.5 ? 0 : Math.PI / 2, 5, seed); }
-        if (rnd(33) < 0.5) { const q = at(34); if (free(q[0], q[1], 1.1)) { vc.box(q[0], y + 0.3, q[1], 1.8, 0.6, 0.6, { color: 0xc8c2b4 }); vc.box(q[0], y + 0.6, q[1], 1.7, 0.04, 0.5, { color: 0x5a3a24 }); bush(q[0], q[1], 0.7, seed); flowers(q[0] + 0.5, q[1], seed + 3); W.addCollider(q[0] - 0.9, q[1] - 0.3, q[0] + 0.9, q[1] + 0.3, 0.6, false, T); } }
+        if (rnd(33) < 0.5) { const q = at(34); if (free(q[0], q[1], 1.1)) { vc.box(q[0], y + 0.3, q[1], 1.8, 0.6, 0.6, { color: 0xc8c2b4 }); vc.box(q[0], y + 0.6, q[1], 1.7, 0.04, 0.5, { color: 0x5a3a24 }); bush(q[0] - 0.35, q[1], 0.62, seed, 0.5); bush(q[0] + 0.15, q[1], 0.5, seed + 5, 0.52); flowers(q[0] + 0.56, q[1], seed + 3, 0.56, 0.56); /* 種在土上（高 0.6） */ W.addCollider(q[0] - 0.9, q[1] - 0.3, q[0] + 0.9, q[1] + 0.3, 0.6, false, T); } }
         if (rnd(35) < 0.4) { const t = at(36); if (free(t[0], t[1], 1.0)) tree2(t[0], t[1], 0.6 + rnd(37) * 0.3); }
       }
       if (++nl % 3 === 0) yield 'deco-lot';
@@ -218,7 +218,7 @@
     function planter(x, z, ry, seed) { cnt('planter');
       const y = gy(x, z); vc.box(x, y + 0.3, z, 2.0, 0.6, 0.7, { color: 0xbfb8aa, ry }); vc.box(x, y + 0.61, z, 2.06, 0.05, 0.76, { color: 0xa8a294, ry }); vc.box(x, y + 0.6, z, 1.86, 0.04, 0.56, { color: 0x4a3020, ry });
       const cs = Math.cos(ry), sn = Math.sin(ry); for (const u of [-0.6, 0, 0.6]) { const bx = x + u * cs, bz = z - u * sn, g = GREEN[(seed + Math.round(u * 5) + 9) % GREEN.length]; vc.ell(bx, y + 0.86, bz, 0.4, 0.3, 0.3, { color: g, color2: G.models.shade(g, 0.86), w: 7, h: 4 }); }
-      flowers(x, z, seed); rotPoly(x, z, 2.0, 0.7, ry, 0.65);
+      flowers(x + 0.3 * cs, z - 0.3 * sn, seed, 0.6, 0.6); flowers(x - 0.3 * cs, z + 0.3 * sn, seed + 2, 0.6, 0.6); rotPoly(x, z, 2.0, 0.7, ry, 0.65);
     }
     function bollards(x, z, ry) { cnt('bollards'); // 人行道口的紅白車阻
       const cs = Math.cos(ry), sn = Math.sin(ry), y = gy(x, z);

@@ -388,7 +388,7 @@ function genSites(budget) {
 }
 /* 走近才檢查：最長的三面牆、每面試三個位置，第一個合格的就是樓梯的位置（之後都固定在那裡） */
 function validate(q) {
-  const p = q.p; for (const e of q.E) { const j = (e.i + 2) % p.length, dx = (p[j] - p[e.i]) / e.l, dz = (p[j + 1] - p[e.i + 1]) / e.l, nx = dz, nz = -dx, yaw = atan2(nx, nz);
+  const p = q.p, sf = W.sfSide && W.sfSide.get(q.b); for (const e of q.E) { if (sf !== undefined && e.i === sf * 2) continue; /* 不擋住鐵捲門 */ const j = (e.i + 2) % p.length, dx = (p[j] - p[e.i]) / e.l, dz = (p[j + 1] - p[e.i + 1]) / e.l, nx = dz, nz = -dx, yaw = atan2(nx, nz);
     for (const f of q.night ? [0.5, 0.3, 0.7, 0.15, 0.85] : [0.5, 0.3, 0.7]) { if (e.l * min(f, 1 - f) < 0.9) continue; const x = p[e.i] + dx * e.l * f + nx * SITE.back, z = p[e.i + 1] + dz * e.l * f + nz * SITE.back; if (siteOk(x, z, yaw)) { q.x = x; q.z = z; q.yaw = yaw; return q.ok = true; } } }
   return q.ok = false;
 }
