@@ -727,6 +727,7 @@ function npcAttach(inst, set) { const mt = mats(), g = anchor(inst, set.M, set.b
   if (set.sling && !lite()) { const s = skinnedMesh(inst, set.M, set.sling, mt.fab); if (s) q.objs.push(s); } return q; }
 /* 這個人身上該有哪些武器 */
 function npcWeapons(n) {
+  if (n.lootN && n.type !== 'cop') return []; /* 在家裡的屋主：球棒是臨時抓的，身上不背帶子 */
   const out = [], cop = n.type === 'cop', id = n.weapon || (cop && n.gear && n.gear.L && n.gear.L.weapon) || n.gw;
   const v = cop ? (n.gear && n.gear.vest ? 'cv' : n.gear && n.gear.hiviz ? 'ch' : 'c') : 'g';
   if (id && id !== 'fist' && WEAPONS[id]) out.push([id, v]); if (cop && id !== 'pistol') out.push(['pistol', v]);

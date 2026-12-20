@@ -761,7 +761,7 @@ function faceTex(A, C, hairC, skinC, st) { // st＝路人用：每 st 格取一�
   const GA = gA ? gainLUT(gA) : null, GC = gainLUT(gC), HLa = T ? hairLUT(T, HA.hair.L) : null, HLc = T ? hairLUT(T, HC.hair.L) : null, HLx = hairLUT(T || HC.hair.rgb, HA.hair.L);
   const cs = HC.skin.rgb.map(v => v | 0), cL = LUM(cs[0], cs[1], cs[2]) * 0.62;
   for (let y = 0, o = 0; y < sA.h; y += st) { const row = Math.floor(y * ky) * HA.W, mr = mk ? (oh - 1 - y / st) * ow * 4 : 0; for (let x = 0; x < sA.w; x += st, o += 4) {
-    const i = (y * sA.w + x) * 4, j = row + xs[x], pa = HA.prob[j]; out[o + 3] = 255; if (pa === 255) { out[o] = a[i]; out[o + 1] = a[i + 1]; out[o + 2] = a[i + 2]; continue; } // 眼睛、牙齒：原樣
+    const i = (y * sA.w + x) * 4, j = row + xs[x], pa = HA.prob[j]; out[o + 3] = 255; if (pa === 255) { out[o] = a[i]; out[o + 1] = a[i + 1]; out[o + 2] = a[i + 2]; if (mk && neckZ(x / sA.w, y / sA.h)) mk[mr + x / st * 4] = 255; continue; } // 眼睛、牙齒：原樣
     const z = Z[j], r = a[i], g = a[i + 1], b = a[i + 2], hA = z === 3 ? pa / 250 : z === 0 ? HA.sc[j] / 250 : 0; // 換色的頭髮：頭皮上連起來的頭髮＋眉毛（臉中間的鬍渣、項鍊不動）
     let R = GA ? GA[r] : r, Gg = GA ? GA[256 + g] : g, Bb = GA ? GA[512 + b] : b; // A 自己的皮膚
     if (HLa && hA > 0.02) { const L = LUM(r, g, b) * 3; R += (HLa[L] - R) * hA; Gg += (HLa[L + 1] - Gg) * hA; Bb += (HLa[L + 2] - Bb) * hA; } // A 自己的頭髮、眉毛換色
@@ -923,6 +923,12 @@ function xfm(R, B) { // R 的每根骨頭 → (B 同名骨頭的綁定位置) ×
   });
   return (LK.xf[key] = M);
 }
+/* 路人換臉時，上下眼皮照樣跟著身體那副骨架的眼皮骨頭（睡著才閉得起來）；站著時的位置和原本算在頭上的完全一樣 */
+function lidMap(R, B) {
+  const key = R.name + '>' + B.name + '眼皮'; LK.xf = LK.xf || {}; if (LK.xf[key]) return LK.xf[key]; const M = {};
+  R.names.forEach((n, i) => { const j = /EyeBlink(Top|Bottom)$/.test(n) ? B.idx[n] : undefined; if (j === undefined || !R.face[i] || !B.rel[j]) return; M[i] = { j, m: B.inv[j].clone().invert().multiply(B.rel[j].clone().invert()).multiply(R.rel[i]).multiply(R.inv[i]) }; });
+  return (LK.xf[key] = M);
+}
 /* 換別人的褲子時：褲頭、屁股那一截常常比上衣寬（寬鬆短褲配合身西裝），會從上衣下襬一塊塊凸出來。
    量上衣（B 剩下的身體）每個方向、每個高度離身體中線多遠、下襬最低到哪裡；褲子在下襬以上的點收進上衣裡面（綁定姿勢的公分） */
 function tuckLegs(B, bBody, pos, s0, s1) {
@@ -965,7 +971,7 @@ function buildGeo(B, A, C, opt) {
   parts.forEach(([S, tris, mat, fitTo, push]) => {
     if (!tris.length) return;
     const start = o, a = S.mesh.geometry.attributes, P = a.position.array, Nn = a.normal.array, U = a.uv.array, SI = a.skinIndex.array, SW = a.skinWeight.array;
-    const R = fitTo || S, M = S === B ? null : xfm(R, B);
+    const R = fitTo || S, M = S === B ? null : xfm(R, B), lid = opt.lid && M && S === A ? lidMap(A, B) : null;
     let fit = null;
     if (fitTo && fitTo !== S) { // C 的頭髮 → A 的頭：在頭骨頭座標裡照兩顆頭表面的差移過去（hairShift）
       const mIn = new THREE.Matrix4().multiplyMatrices(S.inv[S.head], S.bindM), mOut = A.bind[A.head];
@@ -990,7 +996,7 @@ function buildGeo(B, A, C, opt) {
       for (let c = 0; c < 4; c++) {
         const w = SW[v * 4 + c]; if (!(w > 0)) { si[o * 4 + c] = 0; sw[o * 4 + c] = 0; continue; }
         let ri = SI[v * 4 + c]; if (R !== S) { const nm = S.face[ri] ? 'Bip01_Head' : S.names[ri]; ri = R.idx[nm] !== undefined ? R.idx[nm] : R.head; }
-        const X = M[ri]; q.copy(p).applyMatrix4(X.m); acc.addScaledVector(q, w); qn.copy(n).transformDirection(X.m); an.addScaledVector(qn, w);
+        const X = lid && lid[ri] || M[ri]; q.copy(p).applyMatrix4(X.m); acc.addScaledVector(q, w); qn.copy(n).transformDirection(X.m); an.addScaledVector(qn, w);
         si[o * 4 + c] = X.j; sw[o * 4 + c] = w;
       }
       acc.applyMatrix4(bInv); an.applyMatrix3(bInvR).normalize();
@@ -1266,11 +1272,13 @@ function bodyMask(B) { // 身體：皮膚、上衣、褲子（bodyStats 的遮�
   }
   return (B.bodyMask = maskTex(d, W, W));
 }
+/* 眼睛、牙齒那一塊（zones 的 2）裡面其實還有一角是脖子左邊：路人染膚色時也要染，不然脖子上會有一塊四方形顏色不一樣（x、y 從左上角量，0～1） */
+const neckZ = (x, y) => x >= 0.132 && x < 0.36 && y > 0.6 && y < 0.785;
 function headMask(A, dyed) { // 臉（用自己的頭髮時）：頭皮上的頭髮＋眉毛算頭髮，其他算皮膚（眼睛牙齒不動）。dyed：染淺色頭髮的人眉毛、眼窩留原本的深色（不然眼睛周圍一起變黃）
   const mk = dyed ? 'headMaskD' : 'headMask'; if (A[mk]) return A[mk];
   const H = headStats(A), W = H.W, Z = zones(), d = new Uint8Array(W * W * 4);
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
-    const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; if (H.prob[j] === 255) continue;
+    const j = y * W + x, o = ((W - 1 - y) * W + x) * 4; if (H.prob[j] === 255) { if (neckZ(x / W, y / W)) d[o] = 255; continue; }
     const hw = Z[j] === 3 ? (dyed ? 0.12 : 1) * H.prob[j] / 250 : Z[j] === 0 ? H.sc[j] / 250 : 0; d[o] = Math.round((1 - hw) * 255); d[o + 3] = Math.round(hw * 255);
   }
   return (A[mk] = maskTex(d, W, W));
@@ -1390,7 +1398,7 @@ function packGeo(g) {
 function buildNpc(sp) {
   consts();
   const B = LK.info[sp.body], A = LK.info[sp.face], C = LK.info[sp.cut], nm = gKey(sp);
-  const geo = packGeo(buildGeo(B, A, C)), fc = npcFace(A, C);
+  const geo = packGeo(buildGeo(B, A, C, { lid: true })), fc = npcFace(A, C);
   const fbx = THREE.SkeletonUtils.clone(B.av.fbx); let sm = null; fbx.traverse(o => { if (o.isSkinnedMesh) sm = o; });
   sm.geometry = geo; sm.frustumCulled = false; sm.castShadow = true;
   const b = B.av, av = { name: nm, fbx, sc: b.sc, flip: b.flip, ref: b.ref, female: b.female, headY: b.headY, rig: b.name, uses: [sp.body, sp.face, sp.cut], geo, npc: true, face: fc, B, A, C };

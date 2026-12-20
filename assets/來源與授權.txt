@@ -19,3 +19,7 @@ map/ 資料夾裡的地圖（base.js 骨幹、各行政區的分區檔）
 由 tools/ 的 osm2game.js、mergemap.js、fillblocks.js、packmap.js 轉成遊戲用的格式。
 OpenStreetMap 沒有畫到的街區，建築是 fillblocks.js 依道路自動補上的，不是實際測量的資料。
 這些檔案屬於 OpenStreetMap 的衍生資料庫，同樣以 ODbL 授權提供。
+
+----------------------------------------
+loot/ 資料夾：photos.webp 是用上面的 Rocketbox 人物模型在遊戲裡拍的半身照（室內的電視、
+結婚照、全家福用），沒有使用真人照片，也沒有使用其他素材。
