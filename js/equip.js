@@ -289,7 +289,7 @@ const css = `
 #eqbar .boat{border-color:rgba(80,200,220,.55);background:linear-gradient(180deg,rgba(10,44,52,.78),rgba(4,16,20,.78))}#eqbar .boat .st{color:#9be9f0}
 #eqbar .tank canvas{display:block;margin:0 auto}#eqbar .tank .st{font-size:11px;color:#bfe8a8;white-space:nowrap}#eqbar .tank.cd .st{color:#ff9b8a}#eqbar .tank.out .st{color:#ffe9a8}
 #eqbar .pack img,#eqbar .pack canvas{display:block;margin:0 auto}
-body.eqon:not(.touch) #sub{bottom:104px}
+body.eqon:not(.touch) #sub{bottom:max(104px,calc(var(--eqh,82px) + 22px))}body.eqon:not(.touch) #prompt{bottom:max(150px,calc(var(--eqh,82px) + 68px))}body.eqon:not(.touch) #wsel{bottom:max(118px,calc(var(--eqh,82px) + 22px))}
 /* 手機：小地圖正下方一排小格子（不再是一大條） */
 body.touch #eqbar{left:max(8px,env(safe-area-inset-left));top:142px;bottom:auto;transform:none;gap:3px;font-size:10px;line-height:1.1}
 body.touch #eqbar .arms,body.touch.eqveh #eqbar .eq:not(.tank){display:none}
@@ -304,8 +304,11 @@ body.touch #eqbar .ico{font-size:19px;height:24px;line-height:24px}
 body.touch #eqbar .vest img{width:26px;height:26px}body.touch #eqbar .vest .bar{width:30px;height:4px;margin-top:2px}
 body.touch #eqbar .tank{width:46px}body.touch #eqbar .tank canvas{width:40px!important;height:21px!important}
 body.touch #eqbar .tank .st{font-size:9px}
+/* 直拿：六格要排得進右上角狀態欄的左邊（多了快艇那一格，不縮會蓋住日期和血條） */
+@media (max-aspect-ratio:1/1){body.touch #eqbar{--w:calc(100vw - 128px);gap:2px}body.touch #eqbar .eq{width:min(40px,calc(var(--w)*.12))}body.touch #eqbar .hand{width:min(76px,calc(var(--w)*.25))}body.touch #eqbar .hand>div:last-child{max-width:100%}body.touch #eqbar .hand .nm{font-size:9px}body.touch #eqbar .hand img{width:50px}body.touch #eqbar .vest img{width:22px;height:22px}body.touch #eqbar .vest .bar{width:24px}body.touch #eqbar .tank{width:min(46px,calc(var(--w)*.155))}body.touch #eqbar .tank canvas{width:34px!important;height:18px!important}body.touch #eqbar .tank .st{white-space:normal;line-height:1}}
 body.touch.eqon #objective{top:188px}body.touch.eqon #timer{top:218px}
-@media (max-width:1100px){#eqbar .guns{grid-template-columns:repeat(3,54px)}}
+#eqbar .guns.many{grid-template-columns:repeat(6,44px)}
+@media (max-width:1100px){#eqbar .guns{grid-template-columns:repeat(3,54px)}#eqbar .guns.many{grid-template-columns:repeat(5,38px)}}
 `;
 function tankIcon(w, h, k) { // 戰車的剪影（車身、砲塔、砲管、負重輪、履帶）
   const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2);
@@ -361,7 +364,7 @@ function render() {
     const im = cur === 'fist' ? null : thumb(cur);
     h += '<div class="eq hand"><div class="k">手上</div>' + (cur === 'fist' ? '<div class="ico">✊</div>' : im && im !== 'x' ? '<img src="' + im + '">' : '<div class="ico">🔫</div>') + '<div><span class="nm">' + wd.name + '</span><span class="am" id="eqMag"></span></div></div>';
     const gs = own.filter(w => w !== 'fist');
-    if (gs.length) h += '<div class="eq arms"><div class="k">身上武器（' + gs.length + '）・子彈 ∞</div><div class="guns">' + gs.map(w => { const t = thumb(w); return '<i class="' + (w === cur ? 'on' : '') + '" title="' + WN(w) + '"><b>' + WEAPONS[w].cat + '</b>' + (t && t !== 'x' ? '<img src="' + t + '">' : '<span>' + WN(w) + '</span>') + '</i>'; }).join('') + '</div></div>';
+    if (gs.length) h += '<div class="eq arms"><div class="k">身上武器（' + gs.length + '）・子彈 ∞</div><div class="guns' + (gs.length > 8 ? ' many' : '') + '">' + gs.map(w => { const t = thumb(w); return '<i class="' + (w === cur ? 'on' : '') + '" title="' + WN(w) + '"><b>' + WEAPONS[w].cat + '</b>' + (t && t !== 'x' ? '<img src="' + t + '">' : '<span>' + WN(w) + '</span>') + '</i>'; }).join('') + '</div></div>';
     const vi = thumb('vest');
     h += '<div class="eq vest' + (ar > 0 ? '' : ' off') + '"><div class="k">防彈衣</div>' + (vi && vi !== 'x' ? '<img src="' + vi + '">' : '<div class="ico">🦺</div>') + '<div class="bar ar"><i id="eqAr"></i></div><div class="k" id="eqArT" style="text-align:center;white-space:nowrap"></div></div>';
     if (bp) h += '<div class="eq pack"><div class="k">背包</div><div class="ico">🎒</div><div class="k" style="text-align:center">' + (bp.label || '背著') + '</div></div>';
@@ -377,6 +380,7 @@ function render() {
   if (arEl._w !== ar) { arEl._w = ar; arEl.style.width = Math.max(0, Math.min(100, ar)) + '%'; el.querySelector('#eqArT').textContent = ar > 0 ? ar + ' / 100' : '沒穿'; }
   for (const q of os) { const t = tkEl[q[0]]; if (t && t._t !== q[2]) { t._t = q[2]; t.textContent = q[2]; } }
   const show = G.started && !p.dead && !G.busy && !p.skip; if (el._show !== show) { el._show = show; el.style.display = show ? 'flex' : 'none'; document.body.classList.toggle('eqon', show); }
+  if (show && !touch && el._hs !== sig) { const h = el.offsetHeight; if (h) { el._hs = sig; document.body.style.setProperty('--eqh', h + 'px'); } } /* 武器多、裝備列變高時，字幕和提示跟著往上（六把日輪刀加上槍會有三排） */
 }
 EQ.render = render; EQ.el = () => el;
 

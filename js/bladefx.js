@@ -174,8 +174,8 @@ function stepSpikes(dt) {
 const _bq = new THREE.Quaternion(), _sv2 = new THREE.Vector3();
 
 /* ---------- 傷害 ---------- */
-function npcR(n) { return n.und && n.und.big ? 1.3 : 0.45; }
-function npcH(n) { return n.und && n.und.big ? 1.7 : 0.95; }
+function npcR(n) { return n.und && n.und.big ? Math.max(1.3, n.und.rad || 0) : 0.45; } /* 觸手巨怪比其他大型怪物粗 */
+function npcH(n) { const u = n.und; return u && u.big ? Math.max(1.7, u.beast && u.def && u.def.H && u.rig ? u.def.H * (u.rig.s || 1) / 2 : 0) : 0.95; } /* 身高的一半 */
 function hurtN(n, dmg, dx, dz, o) { // 打一個人／殭屍／怪物（照遊戲本來的受傷流程：E.hurtNPC，殭屍會轉到 undead.js）
   o = o || {}; if (n.hp <= 0 || n.removed) return false;
   const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
@@ -279,7 +279,7 @@ function ring(x, y, z, o) { // 擴散的圓環（水環、衝擊波、霧）
 function banner(d, form, name) { // 招式名（像書法的大字），出現一下就淡掉
   let el = document.getElementById('bladeBan');
   if (!el) { el = document.createElement('div'); el.id = 'bladeBan'; el.innerHTML = '<div class="b1"></div><div class="b2"></div>'; document.body.appendChild(el);
-    const st = document.createElement('style'); st.textContent = '#bladeBan{position:fixed;left:50%;top:27%;transform:translate(-50%,-50%) scale(.9);pointer-events:none;z-index:40;text-align:center;opacity:0;transition:opacity .22s,transform .4s;font-family:"Noto Serif TC","Source Han Serif TC","PMingLiU","MingLiU",serif;color:#fff;white-space:nowrap}#bladeBan.on{opacity:1;transform:translate(-50%,-50%) scale(1)}#bladeBan .b1{font-size:clamp(13px,2.6vw,22px);letter-spacing:.4em;opacity:.9;margin-bottom:.2em}#bladeBan .b2{font-size:clamp(30px,8.5vw,78px);font-weight:900;letter-spacing:.18em;line-height:1.1}';
+    const st = document.createElement('style'); st.textContent = '#bladeBan{position:fixed;left:50%;top:27%;transform:translate(-50%,-50%) scale(.9);pointer-events:none;z-index:40;text-align:center;opacity:0;transition:opacity .22s,transform .4s;font-family:"Noto Serif TC","Source Han Serif TC","PMingLiU","MingLiU",serif;color:#fff;white-space:nowrap}#bladeBan.on{opacity:1;transform:translate(-50%,-50%) scale(1)}#bladeBan .b1{font-size:clamp(13px,2.6vw,22px);letter-spacing:.4em;opacity:.9;margin-bottom:.2em}#bladeBan .b2{font-size:clamp(30px,8.5vw,78px);font-weight:900;letter-spacing:.18em;line-height:1.1}@media (max-height:520px){#bladeBan .b1{font-size:14px}#bladeBan .b2{font-size:44px}}';
     document.head.appendChild(st); }
   const c = '#' + (STY[d.el].c).toString(16).padStart(6, '0'), FN = ['一式', '二式', '三式'];
   el.querySelector('.b1').textContent = d.name + '・' + FN[form - 1]; el.querySelector('.b2').textContent = name;
@@ -290,11 +290,13 @@ function banner(d, form, name) { // 招式名（像書法的大字），出現�
 /* 手機的字幕在畫面上方：招式名排在字幕下面，不會疊在一起（字幕晚出現也會跟著讓開） */
 function placeBan() { const el = document.getElementById('bladeBan'); if (!el || !el.classList.contains('on')) return; let y = innerHeight * 0.27;
   if (document.body.classList.contains('touch')) { const sb = document.getElementById('sub'), h = el.offsetHeight; if (sb && UI.subT > 0) { const r = sb.getBoundingClientRect(); if (r.height > 4) y = Math.max(y, r.bottom + 8 + h / 2); } }
+  if (G.undead && G.undead.barOn) { const ub = document.getElementById('undbar'), r = ub && ub.getBoundingClientRect(); if (r && r.height > 4) y = Math.max(y, r.bottom + 8 + el.offsetHeight / 2); } /* 大型怪物的名字和血條也讓開 */
+  if (UI.banT > 0) { const ub = document.getElementById('banner'), r = ub && ub.getBoundingClientRect(), h = el.offsetHeight / 2; if (r && r.height > 4 && r.bottom > y - h && r.top < y + h) y = r.bottom + 8 + h; } /* 「○○倒下了」那種大標題也讓開 */
   el.style.top = Math.round(y) + 'px';
 }
 function pips(n, d) { // 連段的小菱形（畫面下方中間），讓人知道再按幾下會放招
   let el = document.getElementById('bladePip');
-  if (!el) { el = document.createElement('div'); el.id = 'bladePip'; el.style.cssText = 'position:fixed;left:50%;bottom:21%;transform:translateX(-50%);pointer-events:none;z-index:39;display:flex;gap:7px;transition:opacity .3s;opacity:0'; for (let i = 0; i < 5; i++) { const s = document.createElement('i'); s.style.cssText = 'display:block;width:11px;height:11px;transform:rotate(45deg);border:1.5px solid rgba(255,255,255,.85);box-shadow:0 0 4px #000'; el.appendChild(s); } document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'bladePip'; el.style.cssText = 'position:fixed;left:50%;bottom:max(21%,calc(var(--eqh,0px) + 112px));transform:translateX(-50%);pointer-events:none;z-index:39;display:flex;gap:7px;transition:opacity .3s;opacity:0'; for (let i = 0; i < 5; i++) { const s = document.createElement('i'); s.style.cssText = 'display:block;width:11px;height:11px;transform:rotate(45deg);border:1.5px solid rgba(255,255,255,.85);box-shadow:0 0 4px #000'; el.appendChild(s); } document.body.appendChild(el); }
   const c = '#' + STY[d.el].c.toString(16).padStart(6, '0'); [...el.children].forEach((s, i) => { s.style.background = i < n ? c : 'rgba(0,0,0,.35)'; s.style.width = s.style.height = i >= 2 ? '13px' : '11px'; });
   el.style.opacity = n > 0 ? 1 : 0; clearTimeout(el._t); if (n > 0) el._t = setTimeout(() => { el.style.opacity = 0; }, 1300);
 }
@@ -600,8 +602,10 @@ function moonRise(m) {
 }
 
 /* ---------- 連段的狀態機 ---------- */
+/* 被殭屍、觸手抓住時，攻擊鍵是掙扎（undead.js），不揮刀：不然掙扎和揮刀兩個姿勢會打架 */
+function held() { return !!(G.undead && G.undead.hold); }
 BX.press = function () {
-  const p = P(), wd = WEAPONS[p.cur]; if (!wd || !wd.blade) return;
+  const p = P(), wd = WEAPONS[p.cur]; if (!wd || !wd.blade || held()) return;
   if (S.mv) { if (S.mv.t > 0.04) S.queued = true; return; }
   start(G.t - S.lastEnd < 0.8 ? S.chain : 0);
 };
@@ -678,10 +682,10 @@ function groundGlow(p, blade) {
 function warmUp() { const u = () => ({ uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } }); keep(glowMat(0xffffff, 0xffffff)); keep(shaderMat(WAVE_FS, VS, u(), false)); keep(Object.assign(shaderMat(RINGW_FS, VS, u(), false), { side: THREE.DoubleSide })); keep(Object.assign(shaderMat(TORN2_FS, TORN_VS, u(), false), { side: THREE.DoubleSide })); keep(shaderMat(DOME_FS, DOME_VS, u(), true)); }
 function preTick(dt) {
   const p = P(); if (!p) return; const wd = WEAPONS[p.cur], blade = wd && wd.blade;
-  if (S.mv && (!blade || p.cur !== S.id || p.veh || p.dead || p.downT > 0 || G.busy || p.skip)) cancel();
+  if (S.mv && (!blade || p.cur !== S.id || p.veh || p.dead || p.downT > 0 || G.busy || p.skip || held())) cancel();
   if (blade && !BX.warm) { BX.warm = 1; try { warmUp(); } catch (e) { report(e); } } /* 第一次拿刀：先把特效的畫面程式準備好，第一刀才不會頓 */
   if (S.mv) stepMove(dt); else if (S.rec > 0) S.rec -= dt;
-  if (blade && !BX.hinted[p.cur] && !G.busy) { BX.hinted[p.cur] = 1; { const tc = G.touch && G.touch.on; UI.sub('日輪刀・' + blade.name + '：每揮一刀都放出劍氣。' + (tc ? '連點攻擊鈕' : '連按攻擊鍵') + '：第 3 下放一式、第 4 下二式、第 5 下三式（大招）。', 5); } }
+  if (blade && !BX.hinted[p.cur] && !G.busy) { BX.hinted[p.cur] = 1; { const tc = G.touch && G.touch.on; UI.sub('每一刀都有劍氣；' + (tc ? '連點攻擊鈕' : '連按攻擊鍵') + '，第 3、4、5 下放招式', 5); /* 一行放得完：兩行會疊到上面的「[E] …」提示 */ } }
   const still = (p.speed || 0) < 0.8 && !p.veh;
   BX.readyT = blade && still ? BX.readyT + dt : 0;
   const two = !!blade && (!!S.mv || S.rec > 0 || BX.readyT > 0.22);
@@ -830,21 +834,26 @@ const fpWrist = (root, rig, F) => { const ik = FPV.ik, A = rig && rig.arms; F.on
   const ang = q => 2 * Math.acos(Math.min(1, Math.abs(q.w))); const need = ang(_wT); if (need > 90 * DEG) _wT.slerp(_wI, 1 - 90 * DEG / need); /* 最多轉 90° */
   F.cur = F.cur || new THREE.Quaternion(); if (ang(_wT) > ang(F.cur) - 0.02) F.cur.copy(_wT); else F.cur.slerp(_wT, 0.55); /* 要多轉時馬上跟上（不然招式一開始手腕會折），轉回來時慢慢放 */
   _wd.set(0, 1, 0).applyQuaternion(_wBq); const dz0 = _wd.z, dl0 = Math.hypot(_wd.x, _wd.y); let cut = 0;
-  for (let k = 0; k < 3; k++) { _wd.set(0, 1, 0).applyQuaternion(_wq.copy(F.cur).multiply(_wBq)); if (_wd.z <= Math.max(dz0 + 0.08, 0.15) && Math.hypot(_wd.x, _wd.y) >= Math.min(dl0, 0.5) * 0.85) break; F.cur.slerp(_wI, 0.3); cut++; } /* 刀尖不轉向鏡頭、刀身不轉成正對畫面深處 */ F.dbg = { need: need / DEG, cur: ang(F.cur) / DEG, cut }; /* 刀尖不轉向鏡頭 */
+  for (let k = 0; k < 8; k++) { _wd.set(0, 1, 0).applyQuaternion(_wq.copy(F.cur).multiply(_wBq)); if (_wd.z <= Math.max(dz0 + 0.08, 0.15) && Math.hypot(_wd.x, _wd.y) >= Math.min(dl0, 0.5) * 0.85) break; F.cur.slerp(_wI, 0.12); cut++; } /* 刀尖不轉向鏡頭、刀身不轉成正對畫面深處；一次退一點點，退到剛好就停（一次退太多，手腕又會彎回去） */ F.dbg = { need: need / DEG, cur: ang(F.cur) / DEG, cut }; /* 刀尖不轉向鏡頭 */
   root.position.copy(_wB).sub(_wP).applyQuaternion(F.cur).add(_wP); root.quaternion.copy(_wBq).premultiply(F.cur);
   for (let it = 0; it < 3; it++) { root.updateMatrixWorld(true); const M = rig.gun.g.matrixWorld; let moved = false;
     for (const S of ['R', 'L']) { const o = A[S], b = ik.bladeGrip(o, sp[S], M, rig, S); o.up.getWorldPosition(_wS); _wk.copy(b.tg.wrist).sub(_wS); const d = _wk.length(), rc = (o.a + o.b) * 0.99; if (d > rc) { root.position.addScaledVector(_wk, -(d - rc) / d); moved = true; } }
     if (!moved) break; } /* 兩隻手都搆得到刀柄 */
   F.q.copy(F.cur); F.p.copy(_wP); F.dp = (F.dp || new V3()).copy(_wB).sub(_wP).applyQuaternion(F.q).add(_wP).negate().add(root.position); F.on = true; return F; };
 const FPW = { q: new THREE.Quaternion(), p: new V3(), on: false }; BX.fpW = FPW;
+BX.fpBend = 52; /* 第一人稱手腕彎超過這個角度（度）就把手收回來一點 */
 FPV.bladeVM = function (root, rig, dt, bx, by) {
   const p = P(), wd = WEAPONS[p.cur]; if (!wd || !wd.blade) return; const vm = FPV.vm ? FPV.vm() : null; const pose = BX.pose || curPose(); if (rig && rig.gun && BL.wearAura) BL.wearAura(rig.gun.g, p.cur);
   const r0 = ready(), pz = { H: r0.H.clone().lerp(pose.H, FPM.kh), D: r0.D.clone().lerp(pose.D, FPM.kd), Ed: r0.Ed.clone().lerp(pose.Ed, FPM.kd) }; if (pz.D.lengthSq() < 1e-4) pz.D.copy(pose.D); pz.D.normalize(); /* 轉圈的招式：第一人稱的鏡頭不跟著轉，刀也不繞到身後 */
-  const D = fpAim(fpDir(pz.D)), H = fpKeep(fpReach(fpKeep(fpHand(fpPt(pz.H), vm && vm.cam), D), D, rig), D), Ed = fpEdge(fpDir(pz.Ed), D), Z = Ed.clone().negate(), X = new V3().crossVectors(D, Z);
-  root.quaternion.setFromRotationMatrix(_mat.makeBasis(X, D, Z)); root.position.set(H.x + D.x * 0.125 + bx, H.y + D.y * 0.125 + by, H.z + D.z * 0.125);
-  try { fpWrist(root, rig, FPW); } catch (e) { report(e); FPW.on = false; }
+  const put1 = () => { const D = fpAim(fpDir(pz.D)), H = fpKeep(fpReach(fpKeep(fpHand(fpPt(pz.H), vm && vm.cam), D), D, rig), D), Ed = fpEdge(fpDir(pz.Ed), D), Z = Ed.clone().negate(), X = new V3().crossVectors(D, Z);
+    root.quaternion.setFromRotationMatrix(_mat.makeBasis(X, D, Z)); root.position.set(H.x + D.x * 0.125 + bx, H.y + D.y * 0.125 + by, H.z + D.z * 0.125);
+    try { fpWrist(root, rig, FPW); } catch (e) { report(e); FPW.on = false; } const b = rig && rig.bend; return b ? Math.max(b.R || 0, b.L || 0) : 0; };
+  /* 刀讓了手腕還是太彎（上一招收尾的手伸得太側邊）：整隻手往平常握刀的姿勢收一點，彎到剛好就停；放開時慢慢回去，不會跳一下 */
+  const pull = k => { pz.H.lerpVectors(H0, r0.H, k); pz.D.lerpVectors(D0, r0.D, k); if (pz.D.lengthSq() < 1e-4) pz.D.copy(D0); pz.D.normalize(); pz.Ed.lerpVectors(E0, r0.Ed, k); }, H0 = pz.H.clone(), D0 = pz.D.clone(), E0 = pz.Ed.clone();
+  FPW.k = Math.max(0, (FPW.k || 0) - dt * 6); pull(FPW.k); let bd = put1(), k1 = FPW.k, b1 = bd; /* 收最少：從少試到多，一夠就停；怎麼收都太彎時用最不彎的那個（收太多前臂會擋在鏡頭前面） */
+  for (let n = 0; n < 9 && bd > BX.fpBend && (S.mv || S.rec > 0) && FPW.k < 0.8; n++) { FPW.k = Math.min(0.8, FPW.k + 0.04 + n * 0.015); pull(FPW.k); bd = put1(); if (bd < b1) { b1 = bd; k1 = FPW.k; } } if (k1 !== FPW.k) { FPW.k = k1; pull(k1); put1(); } if (FPW.dbg) FPW.dbg.k = FPW.k;
   if (vm && vm.scene) { if (!TR.fp) { TR.fp = mkTrail(20); } if (TR.fp.mesh.parent !== vm.scene) vm.scene.add(TR.fp.mesh);
-    try { const rH = r0.H, rD = r0.D; const fw = (v, dir) => FPW.on ? (dir ? v.applyQuaternion(FPW.q) : v.sub(FPW.p).applyQuaternion(FPW.q).add(FPW.p).add(FPW.dp)) : v; drawTrail(TR.fp, new V3(), v => v, wd.blade, (v, dir) => dir ? fw(fpAim(fpDir(rD.clone().lerp(v, FPM.kd).normalize())), true) : fw(fpHand(fpPt(rH.clone().lerp(v, FPM.kh)), vm.cam)), true); } catch (e) { report(e); } } /* 刀光跟第一人稱的刀走同一條（縮小過的）路線 */
+    try { const rH = r0.H, rD = r0.D; const fw = (v, dir) => FPW.on ? (dir ? v.applyQuaternion(FPW.q) : v.sub(FPW.p).applyQuaternion(FPW.q).add(FPW.p).add(FPW.dp)) : v; drawTrail(TR.fp, new V3(), v => v, wd.blade, (v, dir) => dir ? fw(fpAim(fpDir(rD.clone().lerp(v, FPM.kd * (1 - FPW.k)).normalize())), true) : fw(fpHand(fpPt(rH.clone().lerp(v, FPM.kh * (1 - FPW.k))), vm.cam)), true); } catch (e) { report(e); } } /* 刀光跟第一人稱的刀走同一條（縮小過的）路線 */
 };
 G.onTick.push(function () { if (TR.fp && (!FPV.active() || !S.mv)) TR.fp.mesh.visible = false; if (BX.banner) placeBan(); /* 招式名還亮著就一直讓開字幕（招式名的淡出用的是真實時間） */ });
 
