@@ -112,7 +112,7 @@ class Batch {
     const uvA = o.uv || this.uc4 || [0, 0, uw, vh], uvB = o.uv || this.uc4 || [0, 0, ud, vh];
     if (o.sides !== false) {
       this.quad(P(-hx, -hy, hz), P(hx, -hy, hz), P(hx, hy, hz), P(-hx, hy, hz), N(0, 0, 1), uvA, col);
-      this.quad(P(hx, -hy, -hz), P(-hx, -hy, -hz), P(-hx, hy, -hz), P(hx, hy, -hz), N(0, 0, -1), uvA, col);
+      if (o.back !== false) this.quad(P(hx, -hy, -hz), P(-hx, -hy, -hz), P(-hx, hy, -hz), P(hx, hy, -hz), N(0, 0, -1), uvA, col); // back: false＝靠牆看不到的那一面不畫
       this.quad(P(hx, -hy, hz), P(hx, -hy, -hz), P(hx, hy, -hz), P(hx, hy, hz), N(1, 0, 0), uvB, col);
       this.quad(P(-hx, -hy, -hz), P(-hx, -hy, hz), P(-hx, hy, hz), P(-hx, hy, -hz), N(-1, 0, 0), uvB, col);
     }

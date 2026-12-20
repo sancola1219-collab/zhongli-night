@@ -249,7 +249,7 @@ function* buildTileGen(tx, tz, hold) {
       if (l.t === 6 || /^虎頭山/.test(nm)) { // 樹林：一格 11 公尺一棵，留一些空隙；用三角形比較少的樹
         let wt = performance.now(); for (let a = Math.ceil(x0 / 11); a * 11 < x1 + 8; a++) for (let b = Math.ceil(z0 / 11); b * 11 < z1 + 8; b++) { const x = a * 11 + (hash(a, b * 3 + 1) - 0.5) * 8, z = b * 11 + (hash(b, a * 3 + 2) - 0.5) * 8, h = hash(a * 5 + 1, b * 7 + 3); if (x < X0 || x >= X0 + TILE || z < Z0 || z >= Z0 + TILE || h < 0.1 || !clear(x, z, 1.2)) continue; woodTree(x, z, 0.85 + h * 0.75, a * 3 + b, h < 0.34); if (performance.now() - wt > 3) { yield 'land'; wt = performance.now(); } }
       } else { // 公園、營區：在這塊地的範圍裡找位置（大草坪只種幾棵）
-        const n = Math.min(80, Math.floor(ar / (l.t === 17 ? 480 : /草坪|草原/.test(nm) ? 1600 : 230))), tries = Math.min(400, Math.ceil(n * Math.max(1, (x1 - x0) * (z1 - z0) / Math.max(1, ar)))); let got = 0;
+        const n = Math.min(80, Math.floor(ar / (l.t === 17 ? 480 : /草坪|草原/.test(nm) ? 1600 : 360))), tries = Math.min(400, Math.ceil(n * Math.max(1, (x1 - x0) * (z1 - z0) / Math.max(1, ar)))); let got = 0;
         for (let q = 0; q < tries && got < n; q++) { const x = x0 + hash(l.n * 31 + q, tx * 7 + tz) * (x1 - x0), z = z0 + hash(q * 17 + 5, tz * 13 + tx) * (z1 - z0); if (!clear(x, z, 1)) continue; tree(x, z, 0.8 + hash(q, 9) * 0.5); got++; }
       }
     }
@@ -1105,9 +1105,9 @@ function* buildTileGen(tx, tz, hold) {
     const floors = Math.min(7, Math.floor((top - yb) / 3.3)), bays = Math.floor(f.L / 4);
     for (let fl = 0; fl < floors; fl++) for (let q = 0; q < bays; q++) {
       const r = hash(b.i * 31 + fl * 7 + q, 4), y = yb + fl * 3.3, u = q * 4 + 2;
-      if (r < 0.22) { const pt = f.P(u + 1.1, 0.22); det.box(pt[0], y + 0.75, pt[1], 0.8, 0.55, 0.36, { color: 0xdadad6, ry: f.ry }); }
-      else if (r < 0.36) { for (let s = -1.4; s <= 1.4; s += 0.7) { const pt = f.P(u + s, 0.6); det.box(pt[0], y + 1.9, pt[1], 0.04, 1.7, 0.04, { color: 0x4a4a4c, top: false }); } const a = f.P(u, 0.32), m = f.P(u, 0.6); for (const h of [1.05, 2.75]) det.box(a[0], y + h, a[1], 3.0, 0.05, 0.6, { color: 0x4a4a4c, ry: f.ry, bottom: true }); det.box(m[0], y + 1.9, m[1], 2.84, 0.035, 0.03, { color: 0x4a4a4c, ry: f.ry }); } // 鐵窗：直桿在外側，上下有框，不會像懸在半空的桿子
-      else if (r < 0.44) { const a = f.P(u, 0.45); det.box(a[0], y + 2.85, a[1], 3.0, 0.05, 0.9, { color: [0x2e7d5a, 0x2a5fa8, 0xd8d8d8, 0xa83a2a][q % 4], ry: f.ry, bottom: true }); }
+      if (r < 0.22) { const pt = f.P(u + 1.1, 0.22); det.box(pt[0], y + 0.75, pt[1], 0.8, 0.55, 0.36, { color: 0xdadad6, ry: f.ry, back: false }); }
+      else if (r < 0.36) { for (let s = -1.4; s <= 1.4; s += 0.7) { const pt = f.P(u + s, 0.6); det.box(pt[0], y + 1.9, pt[1], 0.04, 1.7, 0.04, { color: 0x4a4a4c, ry: f.ry, top: false, back: false }); } const a = f.P(u, 0.32), m = f.P(u, 0.6); for (const h of [1.05, 2.75]) det.box(a[0], y + h, a[1], 3.0, 0.05, 0.6, { color: 0x4a4a4c, ry: f.ry, bottom: true, back: false }); const r0 = f.P(u + 1.42, 0.615), r1 = f.P(u - 1.42, 0.615); det.quad([r1[0], y + 1.88, r1[1]], [r0[0], y + 1.88, r0[1]], [r0[0], y + 1.92, r0[1]], [r1[0], y + 1.92, r1[1]], [f.nx, 0, f.nz], Batch.UV01, Batch.rgb(0x4a4a4c)); } // 鐵窗：直桿在外側，上下有框，不會像懸在半空的桿子
+      else if (r < 0.44) { const a = f.P(u, 0.45); det.box(a[0], y + 2.85, a[1], 3.0, 0.05, 0.9, { color: [0x2e7d5a, 0x2a5fa8, 0xd8d8d8, 0xa83a2a][q % 4], ry: f.ry, bottom: true, back: false }); }
     }
   }
   /* 沒有騎樓、一樓可以進去的房子：大樓是大廳（寬的話兩旁留鐵捲門），透天厝是客廳 */
