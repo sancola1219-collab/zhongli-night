@@ -242,7 +242,7 @@ A.blast = function (x, y, z, R, D, owner, o) {
   const p = P(), byP = owner === 'player'; let hitN = 0, hitV = 0;
   for (const n of G.npcs.slice()) {
     if (n.hp <= 0 || n.removed) continue;
-    const dx = n.x - x, dz = n.z - z, dy = (n.y + 1) - y, d = Math.hypot(dx, dy * 0.8, dz); if (d > R) continue;
+    const dx = n.x - x, dz = n.z - z, big = n.und && n.und.big ? n.und : null, dy = big ? U.clamp(y, n.y, n.y + big.def.H * 0.9) - y /* 很高的怪物：離身體最近的高度算 */ : (n.y + 1) - y, d = big ? Math.hypot(Math.max(0, Math.hypot(dx, dz) - big.rad), dy * 0.8) : Math.hypot(dx, dy * 0.8, dz); if (d > R) continue;
     if (d > R * 0.35 && W.segHit(x, z, n.x, n.z)) continue; // 牆後面擋住了
     const k = 1 - d / R, dd = Math.hypot(dx, dz) + 0.15;
     if (n.type !== 'giver') { n.vx = dx / dd * (5 + 11 * k); n.vz = dz / dd * (5 + 11 * k); n.vy = 4 + 8 * k; n.air = true; n.y += 0.05; }

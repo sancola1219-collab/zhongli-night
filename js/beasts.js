@@ -29,17 +29,20 @@ const LOOK = { hound: { glow: [1.6, 0.7, 0.2], emit: [1.15, 1, 1] }, steed: { gl
 const BS = G.beasts = { K, NAME, ld: {}, sites: null, night: null, stats: { spawn: 0, wake: 0, sleep: 0, eaten: 0, grabs: 0, pgrab: 0, lash: 0, charge: 0, trample: 0, fire: 0, stomp: 0, kick: 0, pounce: 0, bite: 0, kills: 0, sev: 0, fled: 0 }, held: null };
 const list = () => UD.list.filter(n => n.und.beast);
 BS.list = list;
+/* 後來加的巨型怪物（js/giants.js、js/giants/<種類>.js）：跟這四種不一樣的地方都寫在 HK[種類] 裡，用 BS.add 登記 */
+const HK = BS.HK = {};
 const say = (t, s) => { if (UI.sub) UI.sub(t, s || 2.5); };
 const snd = (k, n, o) => X.snd(k, n, o);
 const mark = { once: {} }; const tip1 = (k, t, s) => { if (mark.once[k]) return; mark.once[k] = true; say(t, s || 3.5); };
 
 /* ================= 做出一隻 ================= */
 BS.make = function (id, x, z, yaw, o) {
-  o = o || {}; const L = BM.defs[id]; if (!L || !L.def) return null; const def = L.def, k = K[id], seed = Math.random() * 100, lk = LOOK[id];
+  o = o || {}; const L = BM.defs[id]; if (!L || !L.def) return null; const def = L.def, k = K[id], hp = Math.round(k.hp * UD.HPX), seed = Math.random() * 100, lk = LOOK[id]; /* 血量倍數在 undead.js */
   const inst = BM.make(def, { seed, blood: 0, glow: lk.glow, emit: lk.emit, gy: X.surf }), r = inst.rig; inst.mat.userData.u.uFillK.value = FILLK[id]; r.place(x, z, yaw || 0); r.wall = (q, rad) => W.collide(q, rad);
-  const n = { type: 'undead', name: NAME[id], h: { g: inst.grp, look: { shirt: 0x3a3030, pants: 0x3a3030, skin: 0x5a4a44, bottom: 'pants', scale: def.H / 1.75, build: 1.4 }, seed, held: null, sets: [], sk: inst, lod: 0 }, x, z, y: X.surf(x, z), yaw: yaw || 0, vx: 0, vy: 0, vz: 0, hp: k.hp, hpMax: k.hp, state: 'und', found: true, keep: true, noDrop: true, pooled: true, hitT: 0, atkT: 0, cd: 0, phase: 0, deadT: 0, trait: 'chill', sayT: -9 };
+  const n = { type: 'undead', name: NAME[id], h: { g: inst.grp, look: { shirt: 0x3a3030, pants: 0x3a3030, skin: 0x5a4a44, bottom: 'pants', scale: def.H / 1.75, build: 1.4 }, seed, held: null, sets: [], sk: inst, lod: 0 }, x, z, y: X.surf(x, z), yaw: yaw || 0, vx: 0, vy: 0, vz: 0, hp, hpMax: hp, state: 'und', found: true, keep: true, noDrop: true, pooled: true, hitT: 0, atkT: 0, cd: 0, phase: 0, deadT: 0, trait: 'chill', sayT: -9 };
   inst.n = n; n.h.n = n;
   const u = n.und = { id, big: true, beast: true, def, inst, rig: r, st: 'wander', i: UD.seq = (UD.seq || 0) + 1, t: 0, acc: 0, age: 0, sp: 1, rad: k.rad, fem: false, cd: R(0.5, 1.2), senseT: R(0, 0.4), tgt: null, seen: null, path: null, legs: 1e9, legN: 0, broken: false, groanT: R(2, 5), atk: null, hot: 0, gone: 0, goneV: 0, acc2: 0, dmgA: 0, dmgT: 0, weakN: 0, vis: true, wander: null, woke: false, jobs: [] };
+  const H = HK[id]; if (H) { u.small = !!H.small; u.cls = H.cls; if (o.alt !== undefined) { u.alt = r.alt = o.alt; n.y += o.alt; } if (H.onMake) H.onMake(n, u, o); }
   if (id === 'stair') { u.mimic = true; u.hide = true; u.site = o.site || { x, z, yaw: yaw || 0 }; u.st = 'mimic'; u.calm = G.t + 3; disguise(n, 0); solid(n, true); }
   r.step(0.016, 0); BM.sync(inst); G.scene.add(inst.grp); G.npcs.push(n); UD.list.push(n); UD.stats.spawn++; BS.stats.spawn++; return n;
 };
@@ -101,31 +104,40 @@ function shock(n, x, z, rad, pw, msgP) { // 踩地、砸地：周圍的人、車
 /* ================= 受傷、倒下 ================= */
 const PM = { hound: { head: 1.35, torso: 1, armL: 0.7, armR: 0.7, legL: 0.7, legR: 0.7 }, steed: { head: 1.3, torso: 0.85, weak: 2.6, armL: 0.65, armR: 0.65, legL: 0.65, legR: 0.65 }, titan: { head: 1.4, torso: 0.8, weak: 2.4, tent: 0.55, armL: 0.6, armR: 0.6, legL: 0.6, legR: 0.6 }, stair: { head: 1.3, torso: 0.55, weak: 2.8, armL: 0.5, armR: 0.5, legL: 0.9, legR: 0.9 } };
 BS.hurt = function (n, u, dmg, by, kind, part, hx, hy, hz, dx, dz) {
-  const r = u.rig, car = kind === 'car', V = VF(); if (n.hp <= 0) return; if (n.air) { n.air = false; n.vx = n.vy = n.vz = 0; n.y = X.surf(n.x, n.z); }
+  const r = u.rig, car = kind === 'car', V = VF(), H = HK[u.id]; if (n.hp <= 0) return; if (n.air) { n.air = false; n.vx = n.vy = n.vz = 0; n.y = X.surf(n.x, n.z) + (u.alt || 0); }
   if (u.hide) { wake(n, u, by); dmg *= 0.3; part = 'torso'; } // 打到裝成樓梯的：水泥擋住大部分，牠醒過來
   if (!(kind === 'gun' && u.hitTick === G.tickN && u.hit)) { const q = r.pt(part === 'head' ? (u.id === 'hound' ? pick(['headC', 'headL', 'headR']) : 'head') : part === 'armL' || part === 'armR' ? 'foreL' : part === 'legL' || part === 'legR' ? 'calfL' : 'spine1', {}); hx = q.x - dx * 0.1; hy = q.y + 0.05; hz = q.z - dz * 0.1; } // 沒有準確打到哪裡（刀、爆炸、車）：照部位找身上的點
   let k = (PM[u.id] || {})[part] || 1; if (u.id === 'titan' && part === 'weak' && r.st.maw < 0.35) k = 0.7; // 肚子上的嘴閉著時打不太進去
-  if (car) k *= u.id === 'titan' ? 0.35 : 0.8; dmg *= k; n.hp -= dmg; n.hitT = 1; u.woke = true; u.lastHit = G.t; u.hot = min(part === 'weak' ? 0.5 : 0.12, u.hot + (part === 'weak' ? 0.3 : 0.06));
-  r.react(part, dx, dz, clamp(dmg / (u.id === 'titan' ? 90 : 40), 0.3, 1.8));
-  if (u.id === 'stair' && (part === 'torso' || part === 'armL' || part === 'armR')) { if (V && V.puff) for (let i = 0; i < 4; i++) V.puff('dust', { x: hx, y: hy, z: hz, vx: -dx * R(0.5, 2) + R(-0.6, 0.6), vy: R(0.3, 1.6), vz: -dz * R(0.5, 2) + R(-0.6, 0.6), life: R(0.4, 0.8), s0: 0.06, s1: 0.3, a0: 0.6, a1: 0, c0: 0xb8b4aa, c1: 0x8a867c }); FX.part(hx, hy, hz, 'spark', part === 'torso' ? 2 : 4, 2); if (part === 'torso') X.bleed(n, hx, hy, hz, dx, dz, dmg * 0.3, true); else { /* 扶手是金屬 */ } }
+  if (H && H.onHit) { const q = H.onHit(n, u, part, dmg, kind, hx, hy, hz, dx, dz); if (q !== undefined) k *= q; }
+  if (car) k *= u.id === 'titan' ? 0.35 : H ? (H.car === undefined ? 0.35 : H.car) : 0.8; dmg *= k; u.lastPart = part; n.hp -= dmg; n.hitT = 1; u.woke = true; u.lastHit = G.t; u.hot = min(part === 'weak' ? 0.5 : 0.12, u.hot + (part === 'weak' ? 0.3 : 0.06));
+  r.react(part, dx, dz, clamp(dmg / (u.id === 'titan' ? 90 : H ? H.rd || 90 : 40), 0.3, 1.8));
+  if (H && H.hitFx) H.hitFx(n, u, part, hx, hy, hz, dx, dz, dmg, kind);
+  else if (u.id === 'stair' && (part === 'torso' || part === 'armL' || part === 'armR')) { if (V && V.puff) for (let i = 0; i < 4; i++) V.puff('dust', { x: hx, y: hy, z: hz, vx: -dx * R(0.5, 2) + R(-0.6, 0.6), vy: R(0.3, 1.6), vz: -dz * R(0.5, 2) + R(-0.6, 0.6), life: R(0.4, 0.8), s0: 0.06, s1: 0.3, a0: 0.6, a1: 0, c0: 0xb8b4aa, c1: 0x8a867c }); FX.part(hx, hy, hz, 'spark', part === 'torso' ? 2 : 4, 2); if (part === 'torso') X.bleed(n, hx, hy, hz, dx, dz, dmg * 0.3, true); else { /* 扶手是金屬 */ } }
   else if (u.id === 'steed' && part !== 'weak') { X.bleed(n, hx, hy, hz, dx, dz, min(60, dmg * 0.6), true); if (V && V.puff) V.puff('glow', { x: hx, y: hy, z: hz, vx: -dx * 1.2, vy: R(0.5, 1.4), vz: -dz * 1.2, life: 0.5, s0: 0.12, s1: 0.4, a0: 0.8, a1: 0, c0: 0x9ff6ff, c1: 0x2a8a9a }); }
   else X.bleed(n, hx, hy, hz, dx, dz, min(90, dmg), true);
-  if (kind === 'gun' && u.hitTick === G.tickN && !(u.id === 'stair' && part !== 'head' && part !== 'weak' && part !== 'legL' && part !== 'legR')) X.wound(n, hx, hy, hz, dx, dz); // 水泥、扶手上不貼血洞
+  if (kind === 'gun' && u.hitTick === G.tickN && !(H && H.noHole && H.noHole(part)) && !(u.id === 'stair' && part !== 'head' && part !== 'weak' && part !== 'legL' && part !== 'legR')) X.wound(n, hx, hy, hz, dx, dz); // 水泥、扶手上不貼血洞
   if (part === 'tent') tentHurt(n, u, dmg, hx, hy, hz);
   if (by === 'player' || (by && by.hp > 0)) { const o = by === 'player' ? P() : by; u.seen = { x: o.x, z: o.z, t: G.t }; u.mad = by; u.madT = G.t + 8; }
-  if (!(u.oT > G.t)) { u.oT = G.t + 0.9; snd(u.id === 'hound' ? 'hgrowl' : u.id === 'steed' ? 'neigh' : u.id === 'titan' ? 'bgrunt' : 'sshriek', n, { v: 0.7, r: u.id === 'titan' ? 0.55 : u.id === 'steed' ? 1.2 : 1.1, far: 45 }); }
+  if (!(u.oT > G.t) && H) { u.oT = G.t + 1.1; const q = H.s.hurt; if (q) snd(q[0], n, { v: q[2] || 0.7, r: (q[1] || 1) * R(0.94, 1.06), far: H.small ? 30 : 60 }); }
+  else if (!(u.oT > G.t)) { u.oT = G.t + 0.9; snd(u.id === 'hound' ? 'hgrowl' : u.id === 'steed' ? 'neigh' : u.id === 'titan' ? 'bgrunt' : 'sshriek', n, { v: 0.7, r: u.id === 'titan' ? 0.55 : u.id === 'steed' ? 1.2 : 1.1, far: 45 }); }
   if (n.hp <= 0) return die(n, u, by, dx, dz, kind);
   u.dmgA = (G.t - u.dmgT < 0.8 ? u.dmgA : 0) + dmg; u.dmgT = G.t;
-  if (u.dmgA > (u.id === 'titan' ? 420 : 160) && !u.atk && !(u.stagT > G.t) && !u.hide && !(u.chg)) { u.stagT = G.t + (u.id === 'titan' ? 6 : 2.5); u.dmgA = 0; const f = dx * sin(n.yaw) + dz * cos(n.yaw); go(n, u, 'stagger', u.id === 'titan' ? 1.2 : 0.7, { back: f < 0 ? 1 : -0.7, side: (dx * cos(n.yaw) - dz * sin(n.yaw)) > 0 ? -1 : 1 }); dropJobs(n, u); }
+  if (u.dmgA > (u.id === 'titan' ? 420 : H ? H.stag || 420 : 160) && !u.atk && !(u.stagT > G.t) && !u.hide && !(u.chg) && !(H && H.noStag && H.noStag(n, u))) { u.stagT = G.t + (u.id === 'titan' ? 6 : H ? H.stagCd || 6 : 2.5); u.dmgA = 0; const f = dx * sin(n.yaw) + dz * cos(n.yaw); go(n, u, 'stagger', u.id === 'titan' ? 1.2 : H ? H.stagD || 1.2 : 0.7, { back: f < 0 ? 1 : -0.7, side: (dx * cos(n.yaw) - dz * sin(n.yaw)) > 0 ? -1 : 1 }); dropJobs(n, u); }
 };
 function die(n, u, by, dx, dz, kind) {
-  const r = u.rig; dropJobs(n, u); n.hp = 0; n.deadT = 0; n.state = 'dead'; u.st = 'dead'; u.atk = null; u.flop = false; u.chg = null; r.st.air = 0;
-  if (u.id === 'titan' || u.id === 'steed') { const L = u.id === 'titan' ? 9 : 3.2, a0 = Math.atan2(dx, dz); let best = 1e9, ba = a0; for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6, PI]) { const a = a0 + o, sx = sin(a), sz = cos(a); let s = Math.abs(o) * 0.15; for (let d = 1.2; d <= L; d += 1.2) for (const w of [-1, 0, 1]) { const x = n.x + sx * d + sz * w * (u.id === 'titan' ? 1.3 : 0.5), z = n.z + sz * d - sx * w * (u.id === 'titan' ? 1.3 : 0.5); if (W.hitsSolid(x, z, 0.3) || W.obstacleH(x, z, 0.45) > 0.3) s += 1; } if (s < best) { best = s; ba = a; } if (s < 0.5) break; } const k = hyp(dx, dz) || 1; dx = sin(ba) * k; dz = cos(ba) * k; } /* 倒下的方向避開房子、售票機、電線桿、樹，不會整隻壓進去穿過 */
-  r.ragdoll({ vx: dx * 1.2, vy: 0.3, vz: dz * 1.2, buckle: 0.6, high: 0.3 }); u.poolAt = { t: 1.2, big: true };
-  snd(u.id === 'hound' ? 'hhowl' : u.id === 'steed' ? 'neigh' : u.id === 'titan' ? 'troar' : 'sshriek', n, { v: 1, r: u.id === 'titan' ? 0.7 : 0.75, must: true, far: 80 });
+  const r = u.rig, H = HK[u.id]; if (H && BS.dropGrabs) BS.dropGrabs(n, u); dropJobs(n, u); n.hp = 0; n.deadT = 0; n.state = 'dead'; u.st = 'dead'; u.atk = null; u.flop = false; u.chg = null; r.st.air = 0;
+  const FL = u.id === 'titan' ? [9, 1.3] : u.id === 'steed' ? [3.2, 0.5] : H && H.fall;
+  if (FL) { const L = FL[0], fw = FL[1], a0 = Math.atan2(dx, dz); let best = 1e9, ba = a0; for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6, PI]) { const a = a0 + o, sx = sin(a), sz = cos(a); let s = Math.abs(o) * 0.15; for (let d = 1.2; d <= L; d += 1.2) for (const w of [-1, 0, 1]) { const x = n.x + sx * d + sz * w * fw, z = n.z + sz * d - sx * w * fw; if (W.hitsSolid(x, z, 0.3) || W.obstacleH(x, z, 0.45) > 0.3) s += 1; } if (s < best) { best = s; ba = a; } if (s < 0.5) break; } const k = hyp(dx, dz) || 1; dx = sin(ba) * k; dz = cos(ba) * k; } /* 倒下的方向避開房子、售票機、電線桿、樹，不會整隻壓進去穿過 */
+  if (H && H.onDie) H.onDie(n, u, by, dx, dz, kind); r.ragdoll(Object.assign({ vx: dx * 1.2, vy: 0.3, vz: dz * 1.2, buckle: 0.6, high: 0.3 }, H && H.rag)); u.poolAt = H && H.noPool ? null : { t: H && H.poolT || 1.2, big: !(H && H.small) };
+  if (H) { const q = H.s.die || H.s.hurt; if (q) snd(q[0], n, { v: q[2] || 1, r: (q[1] || 1) * 0.92, must: !H.small, far: H.small ? 45 : 90 }); }
+  else snd(u.id === 'hound' ? 'hhowl' : u.id === 'steed' ? 'neigh' : u.id === 'titan' ? 'troar' : 'sshriek', n, { v: 1, r: u.id === 'titan' ? 0.7 : 0.75, must: true, far: 80 });
   if (u.id === 'stair' && u.site) u.site.dead = G.t;
-  const p = P(); if (hyp(p.x - n.x, p.z - n.z) < 70) { UI.banner(NAME[u.id] + '倒下了', by === 'player' ? '附近暫時安靜了一點' : '', '#b7e08a', 3.5); X.smallBan(); }
-  if (by === 'player' && !u.burn) { UD.big++; UD.kills++; UD.stats.kills++; const a = R(0, 6.28), at = (k, b, o) => { let x = n.x, z = n.z; for (let i = 0; i < 9; i++) { const q = { x: n.x + cos(b + i * 0.7) * (u.id === 'titan' ? 4 : 2.6), z: n.z + sin(b + i * 0.7) * (u.id === 'titan' ? 4 : 2.6) }; if (W.hitsSolid(q.x, q.z, 0.4) || G.pickups.some(m => hyp(m.x - q.x, m.z - q.z) < 1.2)) continue; x = q.x; z = q.z; break; } E.spawnPickup(k, x, z, Object.assign({ ttl: 90 }, o)); }; const dr = K[u.id].drop; at('money', a, { amount: U.randi(dr[0], dr[1]) }); at('health', a + 2.1); if (u.id !== 'stair') at('armor', a + 4.2); UD.stats.drops += 3; }
+  const p = P(); if (hyp(p.x - n.x, p.z - n.z) < 70 && !u.small) { UI.banner(NAME[u.id] + '倒下了', by === 'player' ? '附近暫時安靜了一點' : '', '#b7e08a', 3.5); X.smallBan(); }
+  if (by === 'player' && !u.burn) { if (!u.small) UD.big++; UD.kills++; UD.stats.kills++; if (u.fallTick && u.alt > 1) u.dropDue = true; /* 掉到地上才掉東西 */ else drops(n, u); }
+}
+/* 打倒以後掉在旁邊的錢、急救包、防彈衣 */
+const drops = BS.drops = function (n, u) {
+  const H = HK[u.id]; { const dR = u.id === 'titan' ? 4 : H && H.dropR || 2.6, a = R(0, 6.28), at = (k, b, o) => { let x = n.x, z = n.z; for (let i = 0; i < 9; i++) { const q = { x: n.x + cos(b + i * 0.7) * dR, z: n.z + sin(b + i * 0.7) * dR }; if (W.hitsSolid(q.x, q.z, 0.4) || G.pickups.some(m => hyp(m.x - q.x, m.z - q.z) < 1.2)) continue; x = q.x; z = q.z; break; } E.spawnPickup(k, x, z, Object.assign({ ttl: 90 }, o)); }; const dr = K[u.id].drop; if (dr) at('money', a, { amount: U.randi(dr[0], dr[1]) }); if (!u.small || Math.random() < 0.2) at('health', a + 2.1); if (u.id !== 'stair' && !u.small) at('armor', a + 4.2); UD.stats.drops += 3; }
 }
 
 /* ================= 地獄三頭犬 ================= */
@@ -170,7 +182,7 @@ function feedTick(n, u, dt, act) {
   if ((u.chT = (u.chT || 0) - dt) <= 0) { u.chT = R(0.6, 1.2); snd('chew', n, { v: 0.5, r: 0.8, far: 18 }); const V = VF(), m = r.mouth('headC', {}); if (V && V.puff && u.dP < 40) V.puff('blood', { x: m.x, y: m.y - 0.2, z: m.z, vx: R(-1, 1), vy: R(0.5, 1.6), vz: R(-1, 1), life: 0.7, s0: 0.025, s1: 0.06, a0: 0.95, a1: 0.85, c0: 0x6a0508, c1: 0x3a0204, grav: 9.5, drag: 0.4, ground: true, unlit: true }); }
   return 0;
 }
-BS.onKill = function (n, o) { const u = n.und; if (u.id === 'hound' && !u.atk) { u.st = 'feed'; u.feedT = R(5, 9); u.feedO = { x: o.x, z: o.z }; } };
+BS.onKill = function (n, o) { const u = n.und; if (HK[u.id] && HK[u.id].onKill) HK[u.id].onKill(n, u, o); if (u.id === 'hound' && !u.atk) { u.st = 'feed'; u.feedT = R(5, 9); u.feedO = { x: o.x, z: o.z }; } };
 
 /* ================= 惡靈戰馬 ================= */
 function steed(n, u, dt) {
@@ -273,7 +285,7 @@ function job(n, u, j, dt) {
 }
 /* 觸手被打：那條觸手掛彩，打夠了就軟掉一陣子（捲著的東西會掉下來） */
 function tentHurt(n, u, dmg, hx, hy, hz) {
-  const st = u.rig.st; let best = null, bd = 1e9; for (const T of st.tent) for (const i of T.ids) { const d = (u.rig.p[i * 3] - hx) ** 2 + (u.rig.p[i * 3 + 1] - hy) ** 2 + (u.rig.p[i * 3 + 2] - hz) ** 2; if (d < bd) { bd = d; best = T; } } if (!best) return;
+  const st = u.rig.st; let best = null, bd = 1e9; for (const T of st.tent || []) for (const i of T.ids) { const d = (u.rig.p[i * 3] - hx) ** 2 + (u.rig.p[i * 3 + 1] - hy) ** 2 + (u.rig.p[i * 3 + 2] - hz) ** 2; if (d < bd) { bd = d; best = T; } } if (!best) return;
   best.hp = (best.hp === undefined ? 1 : best.hp) - dmg / 420; if (best.job && dmg > 30) { const j = best.job; if (j.o === 'player' && UD.hold && UD.hold.n === n && Math.random() < 0.5) { /* 打中捲著自己的觸手：有機會鬆開 */ UD.hold.k += 0.35; } }
   if (best.hp <= 0.05 && !best.sev) { best.sev = true; best.limp = 1; best.regrow = G.t + 22; BS.stats.sev++; if (best.job) endJob(n, u, best.job, 8); snd('burst', n, { v: 0.8, r: 0.7, far: 50 }); X.bleed(n, hx, hy, hz, 0, 0, 90, true); tip1('tsev', '打爛了一條觸手！牠會軟掉一陣子', 2.5); }
 }
@@ -342,9 +354,11 @@ function stairAtk(n, u, dt) {
 /* ================= 每一隻的腦（undead.js 的 step 呼叫） ================= */
 const AI = { hound, steed, titan, stair };
 BS.ai = function (n, u, dt) { const f = AI[u.id]; const sp = f ? f(n, u, dt) : 0; fx(n, u, dt); return sp || 0; };
+BS.T = { K, NAME, FILLK, LOOK, SMELL, NEAR, PM, AI };
 /* 身上的效果：戰馬的鬼火、三頭犬嘴邊的煙和火星、巨怪肚子的嘴、樓梯怪醒來時掉下來的灰 */
 function fx(n, u, dt) {
   const r = u.rig, st = r.st, V = VF(); if (u.id === 'titan') { st.mawX = (st.mawX || 0) + ((st.mawGoal ? 1 : 0) - (st.mawX || 0)) * min(1, dt * 3); for (const T of st.tent) if (T.sev && G.t > T.regrow) { T.sev = false; T.hp = 1; T.limp = 0; } }
+  if (HK[u.id]) { if (HK[u.id].fx && u.dP < 90 && u.see && V && V.puff) HK[u.id].fx(n, u, dt, low() ? 0.45 : 1, V); return; }
   if (!V || !V.puff || u.dP > 60 || !u.see || u.hide) return; const q = low() ? 0.45 : 1;
   if (u.id === 'steed') { if (Math.random() < 14 * dt * q) { const b = pick(['neck1', 'neck2', 'neck0', 'tail1', 'tail2', 'tail3']), w = r.pt(b, {}); V.puff('glow', { x: w.x + R(-0.12, 0.12), y: w.y + R(0, 0.15), z: w.z + R(-0.12, 0.12), vx: R(-0.3, 0.3), vy: R(0.6, 1.4), vz: R(-0.3, 0.3), life: R(0.4, 0.8), s0: 0.16, s1: 0.05, a0: 0.75, a1: 0, c0: 0xb4fbff, c1: 0x2a8f9f }); }
     if (Math.random() < 6 * dt * q) { const w = r.at('spine1', [0.42, 1.8, -0.12], {}); V.puff('glow', { x: w.x, y: w.y, z: w.z, vx: R(0, 0.6) * cos(n.yaw), vy: R(0.5, 1.2), vz: -R(0, 0.6) * sin(n.yaw), life: R(0.5, 0.9), s0: 0.2, s1: 0.06, a0: 0.8, a1: 0, c0: 0xc8fdff, c1: 0x2a8f9f }); }
@@ -354,13 +368,15 @@ function fx(n, u, dt) {
 }
 /* 腳步、喘氣、低吼（undead.js 的 snds 換成這個） */
 BS.snd = function (n, u, dt, d) {
-  const r = u.rig, s = r.stepped; if (s) { r.stepped = 0; const q = Sfx.vol(n.x, n.z);
-    if (u.id === 'titan') { if (q > 0.02) { Sfx.tone(40, 0.3, 0.7 * q, 'sine', 22); Sfx.noise(0.16, 0.35 * q, 200); } if (d < 45) G.shake = max(G.shake, 0.35 * sat(1 - d / 45)); if (d < 50) { const f = r.feet[s - 1]; if (f) dust(f.x, f.z, 6, 2.5); } }
+  const r = u.rig, s = r.stepped, H = HK[u.id]; if (s) { r.stepped = 0; const q = Sfx.vol(n.x, n.z);
+    if (H) { if (H.step) H.step(n, u, s, d, q); }
+    else if (u.id === 'titan') { if (q > 0.02) { Sfx.tone(40, 0.3, 0.7 * q, 'sine', 22); Sfx.noise(0.16, 0.35 * q, 200); } if (d < 45) G.shake = max(G.shake, 0.35 * sat(1 - d / 45)); if (d < 50) { const f = r.feet[s - 1]; if (f) dust(f.x, f.z, 6, 2.5); } }
     else if (u.id === 'steed') { if (d < 45) snd('hoof', n, { v: u.chg ? 0.9 : 0.5, r: R(0.9, 1.1), far: 45 }); }
     else if (u.id === 'hound') { if (d < 30 && q > 0.02) Sfx.noise(0.06, 0.12 * q, 300); }
     else if (u.id === 'stair') { if (d < 25) snd('bone', n, { v: 0.35, r: 1.6, far: 20 }); } }
   if (u.hide) return; if ((u.groanT -= dt) <= 0) { const al = !!u.tgt; u.groanT = R(al ? 3 : 5, al ? 7 : 11);
-    if (u.id === 'hound') snd('hgrowl', n, { v: al ? 0.7 : 0.45, far: 40 }); else if (u.id === 'steed') snd(Math.random() < 0.3 ? 'neigh' : 'bbreath', n, { v: 0.55, r: 1.25, far: 40 }); else if (u.id === 'titan') snd(Math.random() < 0.5 ? 'bbreath' : 'rattle', n, { v: 0.8, r: 0.5, far: 70 }); else snd('rattle', n, { v: 0.5, r: 1.3, far: 30 }); }
+    if (H) { const g = H.s.groan; if (g && g.length) { const c = pick(g); snd(c[0], n, { v: (c[2] || 0.7) * (al ? 1 : 0.7), r: c[1] || 1, far: H.small ? 34 : 70 }); } }
+    else if (u.id === 'hound') snd('hgrowl', n, { v: al ? 0.7 : 0.45, far: 40 }); else if (u.id === 'steed') snd(Math.random() < 0.3 ? 'neigh' : 'bbreath', n, { v: 0.55, r: 1.25, far: 40 }); else if (u.id === 'titan') snd(Math.random() < 0.5 ? 'bbreath' : 'rattle', n, { v: 0.8, r: 0.5, far: 70 }); else snd('rattle', n, { v: 0.5, r: 1.3, far: 30 }); }
 };
 
 /* ================= 樓梯怪的位置：靠牆、旁邊是人行道（不在車道、水裡、別的東西上面），彼此隔開 ================= */
@@ -411,31 +427,53 @@ function mimics(dt) {
 
 /* ================= 晚上的三種：每晚抽、出現前警告 ================= */
 const nh = () => G.clock < 12 ? G.clock + 24 : G.clock;
-/* 十倍：以前平均一晚三頭犬 0.7、戰馬 0.55、觸手巨怪 0.4 隻；現在 7、5～6、4 隻，整晚分散著來 */
-function newNight() { const day = G.clock < 12 ? G.day - 1 : G.day, ev = [], horde = UD.night && UD.night.horde, add = (id, n, a, b) => { for (let i = 0; i < n; i++) ev.push({ id, h: a + (i + R(0, 0.9)) * (b - a) / n }); }; add('hound', U.randi(6, 8), 20.6, 27.4); add('steed', U.randi(5, 6), 21, 27.4); add('titan', U.randi(3, horde ? 7 : 5), 21.6, 27.2); ev.sort((a, b) => a.h - b.h); return BS.night = { day, ev }; }
-const BMAX = () => phone() ? 2 : low() ? 3 : 5; // 同時最多幾隻
+/* 哪一類：giant 地上的巨型、beast 中型（三頭犬、戰馬）、sky 天上的巨型、flock 成群的小隻飛行怪。同時最多幾隻照類別分開算，巨型的才不會被中型的擠掉 */
+const CLS = id => HK[id] ? HK[id].cls : id === 'titan' ? 'giant' : 'beast';
+const CAP = () => phone() ? { giant: 1, beast: 1, sky: 1, flock: 3, all: 2 } : low() ? { giant: 2, beast: 2, sky: 1, flock: 4, all: 3 } : { giant: 3, beast: 3, sky: 2, flock: 7, all: 6 }; BS.CAP = CAP; BS.CLS = CLS;
+/* 巨型的像發牌：每一種都出來過一次，才會再抽到同一種 */
+const DECK = {}; BS.deal = function (cls) { let D = DECK[cls]; if (!D || !D.length) { D = DECK[cls] = Object.keys(HK).filter(id => HK[id].cls === cls && !HK[id].off); if (cls === 'giant') D.push('titan'); for (let i = D.length - 1; i > 0; i--) { const j = U.randi(0, i), t = D[i]; D[i] = D[j]; D[j] = t; } } return D.pop(); };
+/* 今晚排到了卻一直沒輪到的種類：放回最上面，下一晚先出來 */
+BS.giveBack = function (q) { if (q) for (const e of q.ev) if (!e.done && HK[e.id]) { const c = CLS(e.id), D = DECK[c] || (DECK[c] = []), i = D.indexOf(e.id); if (i >= 0) D.splice(i, 1); D.push(e.id); } };
+/* 十倍：以前平均一晚三頭犬 0.7、戰馬 0.55、觸手巨怪 0.4 隻；現在 7、5～6 隻，地上的巨型 9～11 隻、天上的巨型 3～4 隻、成群的飛屍 5～7 群，整晚分散著來 */
+function newNight() {
+  const day = G.clock < 12 ? G.day - 1 : G.day, ev = [], horde = UD.night && UD.night.horde, add = (id, n, a, b) => { for (let i = 0; i < n; i++) ev.push({ id, h: a + (i + R(0, 0.9)) * (b - a) / n }); }, many = (cls, n, a, b) => { for (let i = 0; i < n; i++) { const id = BS.deal(cls); if (id) ev.push({ id, h: a + (i + R(0, 0.9)) * (b - a) / n }); } };
+  add('hound', U.randi(6, 8), 20.6, 27.4); add('steed', U.randi(5, 6), 21, 27.4); if (Object.keys(HK).some(id => HK[id].cls === 'giant')) many('giant', U.randi(9, horde ? 13 : 11), 20.4, 27.3); else add('titan', U.randi(3, horde ? 7 : 5), 21.6, 27.2);
+  many('sky', U.randi(3, 4), 20.9, 27.2); many('flock', U.randi(5, 7), 20.6, 27.4); ev.sort((a, b) => a.h - b.h); return BS.night = { day, ev };
+}
 BS.newNight = newNight;
 const WARN = { hound: ['遠處傳來三重的嚎叫……', '大型怪物「地獄三頭犬」出現在附近（小地圖上的紅色標記）'], steed: ['馬蹄聲越來越近……', '大型怪物「惡靈戰馬」出現在附近（小地圖上的紅色標記）'], titan: ['地面在震動……有個巨大的影子', '「超大觸手殭屍」出現了！觸手會捲人、砸車（小地圖上的紅色標記）'] };
-BS.warn = function (n, again) { const id = n.und.id, w = WARN[id]; if (!w) return; if (again) { X.snd2(id === 'hound' ? 'hhowl' : id === 'steed' ? 'neigh' : 'troar', 0.6, id === 'titan' ? 0.8 : 1); return; } UI.banner(w[0], w[1], '#e0563c', phone() ? 3.5 : 5); X.smallBan(); X.snd2(id === 'hound' ? 'hhowl' : id === 'steed' ? 'neigh' : 'troar', 0.75, id === 'titan' ? 0.8 : 1); G.shake = max(G.shake, id === 'titan' ? 0.8 : 0.3); };
+BS.T.WARN = WARN; const WS = { hound: ['hhowl', 1, 0.3], steed: ['neigh', 1, 0.3], titan: ['troar', 0.8, 0.8] }; // 出現時的叫聲、快慢、畫面震多大
+BS.warn = function (n, again) { const id = n.und.id, w = WARN[id], H = HK[id], s = H ? H.s.warn || ['troar', 1, 0.5] : WS[id]; if (!w || !s) return; if (again) { X.snd2(s[0], 0.6, s[1]); return; } UI.banner(w[0], w[1], '#e0563c', phone() ? 3.5 : 5); X.smallBan(); X.snd2(s[0], 0.75, s[1]); G.shake = max(G.shake, s[2] || 0.3); };
+/* 血量加倍以後一隻要打比較久。身邊已經有大型怪物在打玩家時，新的先等，免得越打越多隻、變相變強：有 n 隻在打（r 公尺內）、或追著玩家的（含還在路上的）滿 all 隻就不來；有 1 隻在打，離上一隻來至少隔 gap 秒。只是晚一點來（成群的飛屍照舊） */
+BS.WAIT = { n: 2, all: 3, gap: 14, r: 45 };
+const fighting = (L, r) => L.filter(n => CLS(n.und.id) !== 'flock' && n.und.dP < r && (n.und.tgt === 'player' || n.und.atk)).length;
 function night(dt) {
-  const p = P(); if (UD.manual || !X.dark()) { if (BS.night) BS.night = null; return; } const h = nh(); let q = BS.night; const day = G.clock < 12 ? G.day - 1 : G.day; if (!q || q.day !== day) q = newNight();
+  const p = P(); if (UD.manual || !X.dark()) { if (BS.night) { BS.giveBack(BS.night); BS.night = null; } return; } const h = nh(); let q = BS.night; const day = G.clock < 12 ? G.day - 1 : G.day; if (!q || q.day !== day) q = newNight();
   if (p.dead || (G.busy && !UD.force)) return;
   for (const e of q.ev) { if (e.done) continue; if (h > e.h - 1.2 && !BM.ready(e.id) && !BS.ld[e.id]) { BS.ld[e.id] = true; BM.load(e.id).catch(() => { }); }
-    if (h < e.h || h > e.h + 3 || !BM.ready(e.id)) continue; const al = list().filter(n => !n.und.mimic && n.hp > 0); if (al.length >= BMAX()) break; if (e.id === 'titan' && al.filter(n => n.und.id === 'titan').length >= (low() ? 1 : 2)) continue; if ((e.tr = (e.tr || 0) - dt) > 0) continue; e.tr = 1.5;
-    const s = UD.spot(e.id === 'titan' ? 70 : 58, e.id === 'titan' ? 115 : 100, e.id === 'titan' ? 2.6 : 1.3, true); if (!s) continue; e.done = true; const n = BS.make(e.id, s.x, s.z, atan2(p.x - s.x, p.z - s.z)); if (n) { BS.warn(n, (q.wk = q.wk || {})[e.id]); q.wk[e.id] = true; } break; }
+    if (h < e.h || h > e.h + 3 || !BM.ready(e.id)) continue; const al = list().filter(n => !n.und.mimic && n.hp > 0), c = CLS(e.id), cap = CAP(), H = HK[e.id]; if (c !== 'flock' && al.filter(n => CLS(n.und.id) !== 'flock').length >= cap.all) continue; if (al.filter(n => CLS(n.und.id) === c).length >= cap[c] || (c !== 'flock' && c !== 'beast' && al.some(n => n.und.id === e.id))) continue; if (c !== 'flock') { const f = fighting(al, BS.WAIT.r); if (f >= BS.WAIT.n || fighting(al, 110) >= BS.WAIT.all || (f && G.t - (q.last === undefined ? -99 : q.last) < BS.WAIT.gap)) continue; } if ((e.tr = (e.tr || 0) - dt) > 0) continue; e.tr = 1.5;
+    if (H && H.spawn) { const L = H.spawn(e, p); if (!L || !L.length) continue; e.done = true; if (c !== 'flock') q.last = G.t; BS.warn(L[0], (q.wk = q.wk || {})[e.id]); q.wk[e.id] = true; break; }
+    const sp = H && H.spot || (e.id === 'titan' ? [70, 115, 2.6] : [58, 100, 1.3]), s = UD.spot(sp[0], sp[1], sp[2], true); if (!s) continue; e.done = true; q.last = G.t; const n = BS.make(e.id, s.x, s.z, atan2(p.x - s.x, p.z - s.z)); if (n) { BS.warn(n, (q.wk = q.wk || {})[e.id]); q.wk[e.id] = true; } break; }
 }
 /* ================= 血條：沒有其他大型怪物在打的時候，顯示最近那隻醒著的 ================= */
 BS.bar = function () { let best = null, bd = 48; for (const n of UD.list) { const u = n.und; if (!u.beast || n.hp <= 0 || u.hide || !(u.woke || u.tgt) || (u.id === 'stair' && !(u.rig.st.wake > 0.35))) continue; /* 樓梯怪要看得出在變身了才出血條（剛裂開那一下還像樓梯，不先說破） */ if (u.dP < bd) { bd = u.dP; best = n; } } return best; };
 
+/* 沒在追人、離玩家很遠的巨型怪物：走了，換別種出來，不會一直佔著名額；很久沒出現的種類把模型從記憶體收掉 */
+let rotT = 0; function rotate(dt) {
+  if ((rotT -= dt) > 0) return; rotT = 2; if (!UD.manual) for (const n of list()) { const u = n.und; if (u.mimic || n.hp <= 0 || u.keep) continue; if (u.dP > 105 && !u.tgt && !u.atk) { u.farT = (u.farT || 0) + 2; if (u.farT > 22 && X.hid(n.x, n.z, n.y)) UD.remove(n); } else u.farT = 0; }
+  const live = {}; for (const n of UD.list) live[n.und.id] = 1; for (const id in HK) { if (!BM.ready(id)) continue; const L = BM.defs[id]; if (live[id] || UD.manual || (BS.night && BS.night.ev.some(e => !e.done && e.id === id && nh() > e.h - 1.3 && nh() < e.h + 3))) { L.used = G.t; continue; } if (L.used === undefined) L.used = G.t; if (G.t - L.used > (phone() ? 40 : 100)) { BM.unload(id); BS.ld[id] = false; } }
+}
+/* 給 js/giants.js、js/giants/<種類>.js 用的零件 */
+BS.api = { X, P, R, VF, phone, low, sat, walk, face, idle, near, target, go, fwd, hitPlayer, area, hurtNpc, dust, shock, say, snd, tip1, die };
 /* ================= 每格 ================= */
 BS.tick = function (dt) {
   if (!UD.on || !UD.want || G.started === false) { BS.held = null; return; } const t0 = performance.now();
   if (!BS.sitesDone) genSites(phone() ? 700 : 1500);
-  mimics(dt); night(dt); for (const n of UD.list) { const u = n.und; if (u.beast && u.burnT !== undefined && u.jobs.length) dropJobs(n, u); } heldTick();
+  mimics(dt); night(dt); rotate(dt); if (BS.late) BS.late(dt); for (const n of UD.list) { const u = n.und; if (u.beast && u.burnT !== undefined && u.jobs.length) dropJobs(n, u); } heldTick();
   BS.ms = (BS.ms || 0) * 0.95 + (performance.now() - t0) * 0.05;
 };
 G.onTick.push(BS.tick);
-{ const r0 = UD.remove; UD.remove = function (n) { if (n && n.und && n.und.beast) { const u = n.und; if (u.jobs) for (const j of u.jobs.slice()) endJob(n, u, j, 1); if (u.mimic) unsolid(u); } return r0.apply(this, arguments); }; }
+{ const r0 = UD.remove; UD.remove = function (n) { if (n && n.und && n.und.beast) { const u = n.und; if (u.jobs) for (const j of u.jobs.slice()) endJob(n, u, j, 1); if (BS.dropGrabs) BS.dropGrabs(n, u); if (HK[u.id] && HK[u.id].onGone) HK[u.id].onGone(n, u); if (u.mimic) unsolid(u); } return r0.apply(this, arguments); }; }
 /* 被殭屍咬死的人：三頭犬會留下來啃（undead.js 的 killed 只讓一般殭屍蹲下來吃） */
 { const k0 = X.killed; X.killed = function (n, o) { k0(n, o); if (n && n.und && n.und.beast && BS.onKill) BS.onKill(n, o); }; }
 })();

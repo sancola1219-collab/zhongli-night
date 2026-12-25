@@ -64,10 +64,13 @@ const MAKE = {
   crack: () => mix([clicks(1.1, 34, { lo: 900, hi: 4200, len: 0.005, at: t => t * t * 0.9 }), 1], [hiss(1.1, { bp: 260, w: 260, e: [[0, 0], [0.3, 0.8], [0.8, 1], [1, 0]] }), 0.8], [clicks(1, 10, { lo: 140, hi: 400, len: 0.03 }), 0.6]),
   sshriek: () => mix([vox(1.6, { f: [[0, 190], [0.15, 560], [0.5, 470], [0.8, 620], [1, 200]], F: [[[[0, 600], [0.3, 1100], [1, 700]], 160, 1], [[[0, 1600], [0.3, 2300], [1, 1500]], 220, 0.8], [3300, 380, 0.5]], n: 1, r: 0.85, rf: 41, j: 0.12, e: [[0, 0], [0.1, 1], [0.7, 0.8], [1, 0]], d: 3, low: 0.7 }), 1], [clicks(1.5, 18, { lo: 300, hi: 2000, len: 0.008 }), 0.6]),
 };
+US.gen = { vox, hiss, clicks, mix, norm }; US.add = (k, fn) => { MAKE[k] = fn; }; /* 新怪物自己的聲音（名字是「種類_什麼聲音」）：那一種快出現了才算 */
+US.want = id => { for (const k in MAKE) if (k.indexOf(id + '_') === 0 && !US.names.includes(k)) { US.names.push(k); US.ready = false; US.slow = true; } };
+US.drop = id => { US.names = US.names.filter(k => { if (k.indexOf(id + '_')) return true; delete US.buf[k]; return false; }); };
 US.make = k => { const a = MAKE[k] && MAKE[k](); if (!a) return null; if (!Sfx.ctx) return a; const b = Sfx.ctx.createBuffer(1, a.length, SR); b.copyToChannel(a, 0); return US.buf[k] = b; };
 US.names = Object.keys(MAKE);
 /* 每次呼叫算一種；全部算好回傳 true */
-US.warm = function () { if (!Sfx.ctx) return false; for (const k of US.names) if (!US.buf[k]) { US.make(k); return false; } return US.ready = true; };
+US.warm = function () { if (!Sfx.ctx) return false; if (US.slow) { const t = performance.now(); if (t < (US.nx || 0)) return false; US.nx = t + 250; } /* 玩到一半才加的：每四分之一秒算一種，不會卡一下 */ for (const k of US.names) if (!US.buf[k]) { US.make(k); return false; } return US.ready = true; };
 /* 播放：k 哪一種、x z 位置、o {v 音量、r 快慢（音高）、far 聽得到多遠} */
 US.play = function (k, x, z, o) {
   o = o || {}; US.played[k] = (US.played[k] || 0) + 1; if (!Sfx.ctx || (US.live >= US.max && !o.must)) return null;
