@@ -689,7 +689,7 @@ const VSPEC = {
 for (const k in VSPEC) { const B = MD.BIG && MD.BIG[k]; if (VSPEC[k].big && B) Object.assign(VSPEC[k], { fa: B.fa, ra: B.ra, hitch: B.hitch, king: B.king, door: B.door || 0 }); }
 E.VSPEC = VSPEC; E.vidN = 0;
 const CCOL = [0xe6e8ea, 0xa9adb3, 0x1c1c1e, 0x2b4c7e, 0x8b1e1e, 0x4a5a3a, 0xc9b28a, 0x5a6470, 0x3a2a22];
-const SCOL = [0xd8342a, 0x2f7fd0, 0xf1c40f, 0xecf0f1, 0x2ecc71, 0x34495e, 0xff8fb1, 0x1c1c1e, 0x8e44ad];
+const SCOL = [0x8e2a24, 0x2c4f74, 0xd9dad6, 0xc4c6c4, 0x1c1c1e, 0x2a2c30, 0x34495e, 0x6d7074, 0x6f7f76, 0xb3a68c, 0x55242c]; // 台灣路邊常見的機車顏色（白、灰、黑、暗紅、暗藍為主，不要玩具色）
 const LIGHT_GEO = () => E._lg || (E._lg = new THREE.BoxGeometry(0.44, 0.08, 0.26));
 E.spawnVehicle = function (type, x, z, yaw, o) {
   o = o || {}; const spec = VSPEC[type], big = !!spec.big, bopt = {};
@@ -1732,6 +1732,12 @@ W.onUntile.push(T => { // 區塊卸載：沒被動過的停車一起收掉；店
   for (let i = PARK.length - 1; i >= 0; i--) { const s = PARK[i]; if (s.T !== T) continue; if (s.v && untouched(s.v)) E.removeVeh(s.v); PARK.splice(i, 1); }
   for (const r of T.rooms) { if (r.npc && !r.npc.removed) E.removeNPC(r.npc); if (r.cust && !r.cust.removed) E.removeNPC(r.cust); r.npc = r.cust = null; }
 });
+/* 兩台車的車身（轉過的長方形）有沒有疊到：老街的車位是一格一格手排的，只看有沒有真的壓到 */
+function boxHit(s, sp, o) {
+  const c = [[s.x, s.z, s.yaw, sp.len / 2, sp.wid / 2], [o.x, o.z, o.yaw, o.spec.len / 2, o.spec.wid / 2]], dx = o.x - s.x, dz = o.z - s.z;
+  for (const a of c) for (const q of [0, Math.PI / 2]) { const ux = Math.sin(a[2] + q), uz = Math.cos(a[2] + q); let r = 0; for (const b of c) r += Math.abs(Math.sin(b[2]) * ux + Math.cos(b[2]) * uz) * b[3] + Math.abs(Math.cos(b[2]) * ux - Math.sin(b[2]) * uz) * b[4]; if (Math.abs(dx * ux + dz * uz) > r) return false; }
+  return true;
+}
 function parkTick(max) {
   const p = G.player; let made = 0; max = max || 6; // 平常每次最多放 6 台（一次放太多會卡）
   for (const s of PARK) {
@@ -1744,20 +1750,22 @@ function parkTick(max) {
       if (s.ok === undefined) s.ok = bodyClear(s.x, s.z, s.yaw, s.big ? VSPEC[s.big] : s.car ? VSPEC.van : VSPEC.scooter, true) && (s.car || scFit(s)); // 停車位不能壓到房子、牆、路燈、樹；店門口的機車不能凸進車道（沒有人行道的窄路：往外挪，挪不了就不放）
       if (!s.ok) { s.gone = true; continue; }
       const cl = s.big ? 7 : s.car ? 4 : 0.8;
-      if (G.vehicles.some(o => { const m = cl + Math.max(0, o.spec.len / 2 - 2.4); return Math.abs(o.x - s.x) < m && Math.abs(o.z - s.z) < m; })) continue; // 長的車中心離得遠也可能壓到
+      if (G.vehicles.some(o => { if (s.near && o.nearPk) return boxHit(s, s.car ? VSPEC[s.big || 'van'] : VSPEC.scooter, o); const m = cl + Math.max(0, o.spec.len / 2 - 2.4); return Math.abs(o.x - s.x) < m && Math.abs(o.z - s.z) < m; })) continue; // 長的車中心離得遠也可能壓到
       const v = E.spawnVehicle(s.big || (s.car ? PARKT[Math.floor(W.hash(Math.round(s.x * 3), Math.round(s.z * 3)) * PARKT.length)] : 'scooter'), s.x, s.z, s.yaw, { noTrailer: true });
-      v.home0 = { x: v.x, z: v.z }; v.parked = true; s.v = v; made++;
+      v.home0 = { x: v.x, z: v.z }; v.parked = true; v.nearPk = !!s.near; /* 老街彎，看不到那麼遠：近一點才畫 */ s.v = v; made++;
     }
   }
 }
 E.parkTick = parkTick;
 function populateLocal() {
   for (let k = 0; k < 15; k++) parkTick(40);
-  const [pk, tk] = E.isNight() ? E.popK() : [1, 1]; for (let i = 0; i < E.N_TRAFFIC * tk; i++) E.spawnTraffic(0);
+  const [pk, tk] = startPop(G.player); for (let i = 0; i < E.N_TRAFFIC * tk; i++) E.spawnTraffic(0);
   for (let i = 0; i < E.N_CIV * pk; i++) E.spawnCiv(0);
   for (let i = 0; i < (pk < 1 ? 1 : 9); i++) E.spawnPatrolCop(0);
 }
 /* 傳送（讀檔、坐車、重生）之後：把原地的路人、車流收掉，在新位置附近重新安排 */
+/* 老街：附近沒幾條路，人和車會全部擠在街上，所以放少一點 */
+const OLDK = [0.32, 0.5], oldSt = p => !!(window.KITP && KITP.at && KITP.at(p.x, p.z)), startPop = p => (E.isNight() ? E.popK() : [1, 1]).map((v, k) => v * (oldSt(p) ? OLDK[k] : 1));
 E.repopulate = function () {
   const p = G.player;
   for (const n of G.npcs.slice()) if (!n.mission && !n.keep && !n.indoor && !n.room && U.dist(n.x, n.z, p.x, p.z) > 150) E.removeNPC(n);
@@ -1765,7 +1773,7 @@ E.repopulate = function () {
   for (const s of PARK) if (s.v && s.v.removed) s.v = null;
   let civ = 0, tr = 0; for (const n of G.npcs) if (n.type === 'civ' && !n.indoor) civ++; for (const v of G.vehicles) if (v.ai && !v.ai.police) tr++;
   for (let k = 0; k < 15; k++) parkTick(40);
-  const [pk, tk] = E.isNight() ? E.popK() : [1, 1]; for (let i = tr; i < E.N_TRAFFIC * tk; i++) E.spawnTraffic(0);
+  const [pk, tk] = startPop(G.player); for (let i = tr; i < E.N_TRAFFIC * tk; i++) E.spawnTraffic(0);
   for (let i = civ; i < E.N_CIV * pk; i++) E.spawnCiv(0);
 };
 E.populate = function () {
@@ -1779,7 +1787,7 @@ E.populate = function () {
 E.NIGHTK = 0.1; E.isNight = h => { h = h === undefined ? G.clock : h; return h >= 20 || h < 5; };
 E.popK = () => { const h = G.clock; return E.isNight(h) ? [E.NIGHTK, E.NIGHTK] : [h < 7 ? 0.55 : h < 10 ? 0.85 : h < 17 ? 0.8 : 1, h < 7 ? 0.65 : 1]; };
 const HOT = [{ id: 'station', n: 34, h: [6, 24.5], r: 75 }, { id: 'sogo', n: 22, h: [10, 23], r: 60 }, { id: 'market', n: 28, h: [16.5, 25.5], r: 60 }, { id: 'market2', n: 18, h: [16.5, 25.5], r: 55 }, { id: 'temple', n: 14, h: [6, 21.5], r: 45 },
-  { id: 'nlStation', n: 24, h: [6, 24.5], r: 65 }, { id: 'tyStation', n: 32, h: [6, 24.5], r: 75 }, { id: 'tyMall', n: 20, h: [10, 23], r: 60 }, { id: 'tyNight', n: 26, h: [16.5, 25.5], r: 60 }, { id: 'tyTemple', n: 14, h: [6, 21.5], r: 45 }, { id: 'bdMarket', n: 16, h: [6, 19], r: 50 }, { id: 'pzMarket', n: 14, h: [6, 19], r: 50 }, { id: 'ltPond', n: 14, h: [6, 22], r: 60 }]; // 後來加的行政區
+  { id: 'nlStation', n: 24, h: [6, 24.5], r: 65 }, { id: 'tyStation', n: 32, h: [6, 24.5], r: 75 }, { id: 'tyMall', n: 20, h: [10, 23], r: 60 }, { id: 'tyNight', n: 26, h: [16.5, 25.5], r: 60 }, { id: 'tyTemple', n: 14, h: [6, 21.5], r: 45 }, { id: 'bdMarket', n: 16, h: [6, 19], r: 50 }, { id: 'pzMarket', n: 14, h: [6, 19], r: 50 }, { id: 'ltPond', n: 14, h: [6, 22], r: 60 }, { id: 'ltOld', n: 12, h: [7, 20], r: 42 }]; // 後來加的行政區
 E.HOT = HOT; E.hotOn = true;
 function hotTick(popF) {
   if (!E.hotOn || E.N_CIV <= 0) return; const p = G.player, A = W.anchors, h = G.clock, k0 = E.N_CIV / 170;
@@ -1828,7 +1836,7 @@ function spawnerTick() {
   }
   // 深夜街上人車少、傍晚最熱鬧；多出來的人在看不到的地方慢慢散去
   const night = E.isNight(), [popF, trF] = E.popK();
-  const cT = Math.round(E.N_CIV * popF), tT = Math.round(E.N_TRAFFIC * trF);
+  const oS = oldSt(p), cT = Math.round(E.N_CIV * popF * (oS ? OLDK[0] : 1)), tT = Math.round(E.N_TRAFFIC * trF * (oS ? OLDK[1] : 1));
   for (let k = 0; k < 3 && civ < cT; k++) { E.spawnCiv(70); civ += 2; }
   for (let k = 0; k < 3 && traffic < tT; k++) { E.spawnTraffic(85); traffic++; }
   hotTick(popF);
@@ -1836,7 +1844,7 @@ function spawnerTick() {
   else if (civ > cT + 8) { let rm = 0; for (const n of G.npcs.slice()) { if (rm >= 4) break; if (n.type !== 'civ' || n.temp || n.indoor || n.mission || n.leader || n.report || n.state !== 'walk' || n.h.g.visible) continue; if (U.dist(n.x, n.z, p.x, p.z) < 60) continue; for (const f of G.npcs.slice()) if (f.leader === n) E.removeNPC(f); E.removeNPC(n); rm++; } }
   if (!night && traffic > tT + 4) { let rm = 0; for (const v of G.vehicles.slice()) { if (rm >= 2) break; if (!v.ai || v.ai.police || v.g.visible || U.dist(v.x, v.z, p.x, p.z) < 90) continue; E.removeVeh(v); rm++; } }
   roomTick();
-  if (patrol < (night ? 1 : 9)) E.spawnPatrolCop(90);
+  if (patrol < (night ? 1 : oS ? 3 : 9)) E.spawnPatrolCop(90);
   E.respawnQ.length = 0;
   for (let i = E.respawnQ.length - 1; i >= 0; i--) {
     const q = E.respawnQ[i]; if (G.t < q.t) continue;
@@ -1874,7 +1882,7 @@ E.update = function (dt) {
     if (vis) { MD.setLOD(n.h, d2 < HI2 ? 1 : d2 > LO2 ? 0 : n.h.lod); const sh = d2 < 1100; if (n.h.shOn !== sh) { n.h.shOn = sh; n.h.g.traverse(o => { if (o.isMesh) o.castShadow = sh; }); } } // 靠近才換成高精細模型；33 公尺外不投影
   }
   for (const v of V) {
-    const dx = v.x - p.x, dz = v.z - p.z, d2 = dx * dx + dz * dz, vis = d2 < (((v.tow || v).ai || (v.tow || v).driver) ? 25600 : v.type === 'scooter' ? 8100 : 14400); v.g.visible = vis; // 停著的車近一點才畫
+    const dx = v.x - p.x, dz = v.z - p.z, d2 = dx * dx + dz * dz, vis = d2 < (((v.tow || v).ai || (v.tow || v).driver) ? 25600 : v.type === 'scooter' ? (v.nearPk ? 3025 : 8100) : v.nearPk ? 6400 : 14400); v.g.visible = vis; // 停著的車近一點才畫
     if (v.rider) { const rv = vis && d2 < 12100; v.rider.g.visible = rv; if (rv && PP) PP.want(v.rider, d2 + 200, null); if (rv) { MD.setLOD(v.rider, d2 < HI2 ? 1 : d2 > LO2 ? 0 : v.rider.lod); const sh = d2 < 1100; if (v.rider.shOn !== sh) { v.rider.shOn = sh; v.rider.g.traverse(o => { if (o.isMesh) o.castShadow = sh; }); } } }
     if (vis && !v.dead) { // 遠處換簡化車殼、收起玻璃與駕駛、不投影
       const lod = (v.lodCur ? d2 > 2500 : d2 > 3600) ? 1 : 0;

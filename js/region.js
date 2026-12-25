@@ -117,11 +117,11 @@ function* open(q) { // 拆開第 q 塊。寫成 generator：走路、開車時�
   });
   yield;
   const reg = b => {
-    b.rc++; C.blds.push(b); const bb = b.bb;
+    if (b.off) return; b.rc++; /* off：壓到細緻地標的舊房子（kitdata.js） */ C.blds.push(b); const bb = b.bb;
     for (let a = Math.max(ci0, Math.floor(bb[0] / CELL)); a <= Math.min(ci1, Math.floor(bb[2] / CELL)); a++) for (let c = Math.max(cj0, Math.floor(bb[1] / CELL)); c <= Math.min(cj1, Math.floor(bb[3] / CELL)); c++) push(bGrid, key(a, c), b);
     const cx = Math.floor(b.cx / CELL), cz = Math.floor(b.cz / CELL); if (cx >= ci0 && cx <= ci1 && cz >= cj0 && cz <= cj1) { push(bTile, key(Math.floor(b.cx / TILE), Math.floor(b.cz / TILE)), b); const k = key(cx, cz); dens.set(k, (dens.get(k) || 0) + 1); }
   };
-  const nw = (i, b) => { b.i = i; b.rc = 0; b.key = ''; b.st = 0; initB(b); blds.set(i, b); W.blds.push(b); return b; };
+  const nw = (i, b) => { b.i = i; b.rc = 0; b.key = ''; b.st = 0; initB(b); blds.set(i, b); if (RG.drop && !b.kit && RG.drop(b)) { b.off = true; return b; } W.blds.push(b); return b; };
   let n = r.u(), id = 0, ct = 0;
   for (let k = 0; k < n; k++) { // 真實的建築
     id += r.u(); const f = r.u(), a = r.u(), h = f & 16 ? r.u() / 10 : 0, nm = f & 32 ? r.u() - 1 : undefined, p = r.pts(X0 * 10, Z0 * 10);
@@ -143,6 +143,7 @@ function* open(q) { // 拆開第 q 塊。寫成 generator：走路、開車時�
       x += tx * w; z += tz * w;
     }
   }
+  if (RG.extra) for (const h of RG.extra(C)) reg(blds.get(h.i) || nw(h.i, h.make())); // 細緻地標自己的房子
   OBJ[q] = C; ST[q] = 2; USE[q] = RG.t; OPENING = null; RG.stat.on++; RG.gen++;
   if (W.onRegion) for (const fn of W.onRegion) fn(C);
 }

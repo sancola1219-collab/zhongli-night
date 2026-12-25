@@ -58,7 +58,7 @@ function genBlock(bi, bj) {
     const x = x0 + (a + 0.5) * 0.5, z = z0 + (b + 0.5) * 0.5; let l = L0;
     if (!full) {
       if (!lot) { l = inside(x, z); if (!l) continue; }
-      if ((segs.length && onRoadL(segs, x, z)) || W.groundY(x, z) > 0.07 || (!clearAll && W.hitsSolid(x, z, 0.12))) continue;
+      if ((segs.length && onRoadL(segs, x, z)) || W.groundY(x, z) > 0.07 || W.kitAt(x, z) || (!clearAll && W.hitsSolid(x, z, 0.12))) continue;
     }
     M[a * 16 + b] = 1; any++;
     const h = lot ? HT[lot] : HT[l ? l.t : 5]; ht[a * 16 + b] = h[0] + (h[1] - h[0]) * (0.5 + 0.5 * Math.sin(x * 0.37 + z * 0.23) * Math.sin(z * 0.31 - x * 0.17)); // 一塊一塊高低不同

@@ -64,7 +64,7 @@ W.setupAnchors = function () {
   S('cloth', A.cloth, A.cloth ? A.cloth.name : '服飾店', '衣', '#ff8fd0');
   S('temple', A.temple, (A.temple ? A.temple.name : '廟') + '　上香', '廟', '#ff9f40', { r: 3 });
   S('home', A.home, '出租套房', '家', '#7dd3ff', { r: 2.4, noMarker: true });
-  moreSpots(S);
+  moreSpots(S); oldTown();
   // 分局門口停兩台警車
   if (A.police) for (let k = 0; k < 2; k++) W.policePark.push({ x: A.police.cx + Math.sin(A.police.cyaw) * (k * 6 - 3), z: A.police.cz + Math.cos(A.police.cyaw) * (k * 6 - 3), yaw: A.police.cyaw });
 };
@@ -81,6 +81,19 @@ const MORE = [
   ['ltPond', 'longtan', '龍潭大池', [/^龍潭大池$/, /^龍潭大池/, /^龍潭觀光大池/], 220], ['ltOffice', 'longtan', '龍潭區公所', [/^龍潭區公所$/], 50], ['ltTemple', 'longtan', '龍潭龍元宮', [/^(龍潭)?龍元宮/], 40, 'temple'], ['ltOld', 'longtan', '三坑老街', [/^三坑老街$/, /^三坑$/], 80, 'dmarket'], ['ltHakka', 'longtan', '客家文化館', [/客家文化館$/, /^桃園市客家/], 80], ['ltFun', 'longtan', '迷你台灣樂園', [/^小人國(主題樂園)?$/, /^小人國/], 150], ['ltDam', 'longtan', '石門大草坪', [/^石門大草坪/, /石門大草原/, /^石門水庫服務中心/], 130], ['ltHosp', 'longtan', '國軍桃園總醫院', [/^國軍桃園總醫院$/], 90, 'hospital'], ['ltGas', 'longtan', null, 'fuel', 25, 'gas'],
   ['pzOffice', 'pingzhen', '平鎮區公所', [/^平鎮區公所/], 50], ['pzPolice', 'pingzhen', '平鎮分局', [/平鎮分局/], 45], ['pzPark', 'pingzhen', '新勢公園', [/^新勢公園$/, /新勢公園/], 90], ['pzMarket', 'pingzhen', '和平市場', [/^和平市場$/], 60, 'dmarket'], ['pzTemple', 'pingzhen', '平鎮褒忠祠', [/褒忠(祠|亭)/, /義民廟/], 50, 'temple'], ['pzYunnan', 'pingzhen', '雲南文化公園', [/^雲南文化公園/], 80], ['pzHosp', 'pingzhen', '聯新醫院', [/^聯新(國際)?醫院$/], 70, 'hospital'], ['pzGas', 'pingzhen', null, 'fuel', 25, 'gas'],
 ];
+/* 三坑老街附近的任務地點（2026-12-25 使用者決定：大地圖留著，出生點和主要任務搬到老街）。
+   [代號, 名字, 地圖上要不要寫, 半徑, x, z, 路邊 x, 路邊 z, 朝向]：路邊位置先在遊戲裡用 W.safeCurb 算好，開場不用拆那幾塊地圖。空地兩處是虛構的打鬥地點，不放在真實的店家和住家。 */
+const OLDTOWN = [
+  ['oPolice', '石門派出所', 1, 40, 1524, 12231, 1518.35, 12240.88, 1.0511], ['oSchool', '三坑國小', 1, 90, 2291, 12897, 2282.87, 12908.58, -2.1828], ['oPark', '三坑自然生態公園', 1, 130, 3065, 12757, 3150.42, 12809.79, 2.588],
+  ['oCvs', null, 0, 12, 1876, 11494, 1893.54, 11504.09, -0.522], ['oCanal', '石門大圳邊', 0, 40, 2440, 11800, 2463.55, 11835.8, 2.1527], ['oShed', '田邊空地', 0, 40, 2850, 12300, 2848.09, 12388.83, 1.5493], ['oYard', '溪邊空地', 0, 50, 2664, 13001, 2732.78, 13025.13, -1.2296],
+];
+function oldTown() {
+  const K = window.KITP && KITP.list.find(k => k.name === 'oldstreet'); if (!K || !A.ltOld) return;
+  for (const [id, nm, show, r, x, z, cx, cz, cyaw] of OLDTOWN) { let n = nm; if (!n) { const q = W.findPoi(o => o.c === 'convenience', x, z); n = q ? q.name || '便利商店' : '便利商店'; } A[id] = { id, d: 'longtan', x, z, cx, cz, cyaw, label: show ? n : null, r, name: n }; }
+  const o = K.o; for (const id in o.people) { const q = o.people[id], w = K.world(q[0], q[1]); A[id] = { id, d: 'longtan', x: w[0], z: w[1], cx: w[0], cz: w[1], cyaw: q[2] + K.ry, face: true, label: null, r: 8, name: q[3] }; }
+  for (const s of W.shops) if (s.id === 'dmarket' && U.dist(s.x, s.z, A.ltOld.cx, A.ltOld.cz) < 3) { s.noMarker = true; s.mini = true; } // 老街小吃在街中間：不放地上的光圈（會擋住街景），小地圖和 [E] 提示照舊
+  { const w = K.world(o.start[0], o.start[1]); W.startAt = [w[0], w[1], o.start[2] + K.ry]; }
+}
 W.moreSpots = [];
 /* 內壢不是行政區（在中壢區裡面），但大家都當成一個地方：跟各區同一級，選單自己一頁、大地圖有大字、走進去顯示名字。範圍是照車站、元智、內定、自強一帶大略圈的 */
 const ZONES = [{ id: 'neili', name: '內壢', in: 'zhongli', c: [3150, -2300, 1], rings: [[1900, -3900, 2600, -4600, 5600, -4600, 5600, -900, 2700, -900, 2050, -1350]] }];
@@ -163,6 +176,6 @@ W.placePickups = function () {
   put(A.park, 0, -20, 'money', { amount: 250, respawn: 300 });
 };
 /* 一個地點的「路邊」（車可以開到的位置） */
-W.spot = function (id, dx, dz) { const a = A[id]; if (!a) return { x: 0, z: 0, yaw: 0 }; if (!dx && !dz) return { x: a.cx, z: a.cz, yaw: a.cyaw }; const c = W.safeCurb(a.cx + (dx || 0), a.cz + (dz || 0), 80, -1); return { x: c.x, z: c.z, yaw: c.yaw }; };
+W.spot = function (id, dx, dz) { const a = A[id]; if (!a) return { x: 0, z: 0, yaw: 0 }; if (!dx && !dz) return { x: a.cx, z: a.cz, yaw: a.cyaw, face: a.face }; const c = W.safeCurb(a.cx + (dx || 0), a.cz + (dz || 0), 80, -1); return { x: c.x, z: c.z, yaw: c.yaw }; };
 W.spotRoad = function (id, side) { const a = A[id]; if (!a) return { x: 0, z: 0, yaw: 0 }; const c = W.curbNear(a.cx, a.cz, 80, 1.4); return { x: c.x, z: c.z, yaw: c.yaw }; }; // 車道上（停車用）
 })();

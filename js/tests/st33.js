@@ -8,7 +8,7 @@ G.tests.push({ n: 33, name: '任務光環、地圖上的國道', run(c) {
     /* ---- 光環 ---- */
     fresh(); G.clock = 15; MS.done = {}; const QG = MS.questGiver, ch = MS.givers.find(g => g.id === 'chen'); T.tp(QG.x + 3, QG.z, 0); G.sim(0.6);
     const a = of(QG.npc), b = of(ch.npc), rq = inst('ring', QG.npc), hq = inst('halo', QG.npc);
-    ok('可以接任務的人有金黃色光環：腳下光圈、頭上光環和符號，車站的阿德、老陳都有', !!a && a.kind === MK.JOB && !!b && near(rq, QG.npc.y + 0.05, 0.02) && hq > QG.npc.y + 1.5 && hq < QG.npc.y + 2.4 && L().sprite.g.instanceCount > 4, '頭上光環離地 ' + (hq === null ? '?' : (hq - QG.npc.y).toFixed(2)) + ' m');
+    ok('可以接任務的人有金黃色光環：腳下光圈、頭上光環和符號，阿德、老陳都有', !!a && a.kind === MK.JOB && !!b && near(rq, QG.npc.y + 0.05, 0.02) && hq > QG.npc.y + 1.5 && hq < QG.npc.y + 2.4 && L().sprite.g.instanceCount > 4, '頭上光環離地 ' + (hq === null ? '?' : (hq - QG.npc.y).toFixed(2)) + ' m');
     ok('舊的淡黃色光柱拿掉了（不會兩套疊在一起）', MS.givers.every(g => !g.marker) && !G.fx.markers.some(m => MS.givers.some(g => U.dist(g.x, g.z, m.position.x, m.position.z) < 0.5)));
     T.tp(QG.x + 100, QG.z + 10, 0); G.sim(0.5); const far = of(QG.npc), bm = inst('beam', QG.npc);
     ok('100 公尺外：光柱、符號、距離都還在，被房子擋住也會淡淡地穿透顯示', !!far && far.d > 90 && bm !== null && MK.ghost.visible && MK.ghost.material.depthTest === false && inst('ring', QG.npc) === null, far ? MK.fmt(far.d) : '沒有');
@@ -21,7 +21,7 @@ G.tests.push({ n: 33, name: '任務光環、地圖上的國道', run(c) {
     // 高架橋上、車上：高度要對
     const e7 = W.edges.find(e => e.mw === 1 && e.len > 400 && W.edgeY(e, 200) > 6), q7 = W.edgePt(e7, 200, 0), y7 = W.edgeY(e7, 200), s1 = { x: A.x, z: A.z, y: A.y }, p1 = { x: p.x, z: p.z, y: p.y }; p.x = q7.x + 4; p.z = q7.z; p.y = y7; A.x = q7.x; A.z = q7.z; A.y = y7; MK.tick(1 / 60); const yb = inst('ring', A), hb = inst('halo', A); A.veh = { x: q7.x + 2, z: q7.z, y: y7 + 0.4 }; MK.tick(1 / 60); const yv = inst('ring', A.veh); delete A.veh; Object.assign(A, s1); Object.assign(p, p1);
     ok('人在高架橋上、坐在車上，光環的高度和位置都對', near(yb, y7 + 0.05, 0.02) && hb > y7 + 1 && near(yv, y7 + 0.45, 0.02), '橋面 ' + y7.toFixed(1) + ' m、光圈 ' + (yb || 0).toFixed(2) + ' m');
-    MS.fail('reset', true); G.sim(0.5); ok('任務結束：任務的光環全部消失，可接任務的光環回來', !of(A) && kinds(MK.FIND).length === 0 && kinds(MK.JOB).length > 0 && inst('ring', A) === null);
+    MS.fail('reset', true); T.tp(QG.x + 3, QG.z, 0); G.sim(0.5); ok('任務結束：任務的光環全部消失，可接任務的光環回來', !of(A) && kinds(MK.FIND).length === 0 && kinds(MK.JOB).length > 0 && inst('ring', A) === null);
     // 敵人：紅色；倒下就消失
     MS.done = { q1: 1, q2: 1, q3: 1, q4: 1 }; G.god = true; MS.start(QL[4]); x = MS.ctx; const sg = MS.active.steps[MS.idx]; T.tp(sg.x, sg.z, 0); G.sim(0.4); for (const n of x.targets) n.state = 'idle'; const en = kinds(MK.ENEMY).length, n0 = x.targets[0], before = inst('ring', n0) !== null; E.hurtNPC(n0, 9999, null); G.sim(0.4);
     ok('要打的敵人是紅色，倒下的馬上消失、其他人的還在', en === 4 && before && !of(n0) && inst('ring', n0) === null && kinds(MK.ENEMY).length === 3, en + ' → ' + kinds(MK.ENEMY).length);
@@ -59,7 +59,7 @@ G.tests.push({ n: 33, name: '任務光環、地圖上的國道', run(c) {
     /* ---- 地圖上的人 ---- */
     MS.done = {}; T.tp(ST.x + 400, ST.z + 420, 0); G.sim(0.3); UI.drawMaps(); const MD = MK.miniDrawn || [];
     ok('小地圖：可接任務的人在範圍外時貼在邊緣、有方向', MD.filter(q => q.kind === MK.JOB && q.out).length >= 4 && MD.every(q => Math.hypot(q.X - 105, q.Y - 105) < 105), MD.map(q => q.name).join('、'));
-    UI.toggleMap(true); UI.bv.cx = ST.x; UI.bv.cz = ST.z; UI.bv.s = 0.3; UI.drawMaps(); const BD = MK.bigDrawn || [], nm = BD.filter(q => q.label).map(q => q.q.n.name);
+    UI.toggleMap(true); UI.bv.cx = QG.x; UI.bv.cz = QG.z; UI.bv.s = 0.3; UI.drawMaps(); const BD = MK.bigDrawn || [], nm = BD.filter(q => q.label).map(q => q.q.n.name);
     ok('大地圖：可接任務的人有名字，靠在一起的會分開', nm.includes(QG.npc.name) && nm.includes(ch.npc.name) && BD.every((q, i) => BD.every((o, j) => j <= i || Math.hypot(q.X - o.X, q.Y - o.Y) > 16)), nm.join('、'));
 
     { const f = () => ({ key: 'st33_spot', x: ST.x + 60, z: ST.z, y: 0, h: 1, kind: MK.FIND, icon: 'talk', main: true, name: '測試地點' }); MK.extra.push(f); G.sim(0.4); UI.bv.cx = ST.x; UI.bv.cz = ST.z; UI.bv.s = 0.4; UI.drawMaps(); const a = (MK.bigDrawn || []).find(q => q.q.key === 'st33_spot'), h = a && MK.hit(a.X, a.Y, 1), bm = inst('beam', { x: ST.x + 60, z: ST.z }); MK.extra.splice(MK.extra.indexOf(f), 1); G.sim(0.4);

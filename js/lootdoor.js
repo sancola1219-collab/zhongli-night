@@ -79,7 +79,7 @@ function tryAt(b, id, f, u, A, st, o, strict) {
   }
   return null;
 }
-D.skip = b => b.t === 6 || b.m || !b.p || b.p.length < 6; // 車棚、雨棚只有柱子和屋頂，沒有牆
+D.skip = b => b.t === 6 || (b.m && !b.kit) || !b.p || b.p.length < 6; // 車棚、雨棚只有柱子和屋頂，沒有牆
 /* 每一面牆都試試看，離馬路近的先試；avoid：已經有的門，不要擠在一起 */
 function anyWall(b, ft, id, st, avoid, o) {
   const p = b.p, n = p.length / 2, c = [];
@@ -96,7 +96,7 @@ function anyWall(b, ft, id, st, avoid, o) {
 function backDoor(b) {
   const c = [], i0 = Math.floor(b.cx / TILE), j0 = Math.floor(b.cz / TILE);
   for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const q of W.bTile.get(W.key(i, j)) || []) {
-    const bb = q.bb, dx = Math.max(bb[0] - b.cx, 0, b.cx - bb[2]), dz = Math.max(bb[1] - b.cz, 0, b.cz - bb[3]); if (q === b || D.skip(q) || dx * dx + dz * dz > 110 * 110) continue;
+    const bb = q.bb, dx = Math.max(bb[0] - b.cx, 0, b.cx - bb[2]), dz = Math.max(bb[1] - b.cz, 0, b.cz - bb[3]); if (q === b || q.kit || D.skip(q) || dx * dx + dz * dz > 110 * 110) continue;
     const p = q.p, n = p.length / 2; for (let k = 0; k < n; k++) { if (q.ft && (q.ft.t === 'arc' || q.ft.t === 'plain') && q.ft.k === k) continue; if (q.hall && q.hall.k === k) continue; const f = edgeF(p, k), fl = q.ft && q.ft.t === 'flat' && q.ft.k === k ? 25 : 0; if (f.L < 1.2) continue; const m = Math.max(1, Math.min(12, Math.floor(f.L / 1.5))); for (let a = 0; a < m; a++) { const u = (a + 0.5) * f.L / m; if (u < 0.55 || u > f.L - 0.55) continue; const s = f.P(u, 0.95), d = Math.hypot(s[0] - b.cx, s[1] - b.cz); if (d < 120) c.push([d + fl, f, u, q]); } }
   }
   c.sort((a, d) => a[0] - d[0]); let t = 0, hosts = new Map();
@@ -118,7 +118,7 @@ function panels(b, ft, f) {
   return out.map((q, i) => [q.b - q.a >= 1.45 ? 0 : q.b - q.a >= 1.12 ? 1 : 2, i, q]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
 }
 D.compute = function (b, noBack) {
-  if (D.skip(b)) return [];
+  if (D.skip(b)) return []; if (b.kit) return D.kitDoors ? D.kitDoors(b, mk) : []; // 細緻地標：門的位置跟著模型（kitplace.js）
   const p = b.p, n = p.length / 2, ft = b.ft || { t: 'none', k: -1, A: 0, D: 0 }, out = [], key = W.bldKey(b), R = D.rng(key), r1 = R(), r2 = R(), use = ft.church ? (b.n >= 0 && /宮|廟|寺|殿/.test(W.name(b.n)) ? USES.temple : USES.church) : ft.t === 'temple' ? null : D.use(b);
   const add = d => { if (d) out.push(d); return d; };
   const style = (o) => { // 門的樣子
@@ -144,8 +144,9 @@ D.compute = function (b, noBack) {
   return out;
 };
 /* ---------- 附近的門：走到附近才算、走遠就放掉 ---------- */
+D.forget = f => { for (const b of byB.keys()) if (f(b)) byB.delete(b); D.dirty = true; };
 const byB = new Map(); // 房子 → 它的門
-D.get = function (b) { let a = byB.get(b); if (!a) { const k = W.key(Math.floor(b.cx / TILE), Math.floor(b.cz / TILE)); if (!W.tiles.has(k)) return null; byB.set(b, a = D.compute(b)); for (const d of a) { d.gy = W.groundY(d.sx, d.sz, 0); d.y = W.groundY(d.x + d.nx * 0.3, d.z + d.nz * 0.3, 0); } D.dirty = true; } return a; };
+D.get = function (b) { let a = byB.get(b); if (!a) { const k = W.key(Math.floor(b.cx / TILE), Math.floor(b.cz / TILE)); if (!W.tiles.has(k) || (b.kit && !b.kit.K.S)) return null; byB.set(b, a = D.compute(b)); for (const d of a) { d.gy = W.groundY(d.sx, d.sz, 0); d.y = W.groundY(d.x + d.nx * 0.3, d.z + d.nz * 0.3, 0); } D.dirty = true; } return a; };
 D.near = (x, z, r, b) => { for (const [q, a] of byB) if (q !== b && Math.abs(q.cx - x) < 130 && Math.abs(q.cz - z) < 130) for (const d of a) if (Math.hypot(d.x - x, d.z - z) < r) return true; return false; };
 W.onUntile.push(T => { for (const b of byB.keys()) if (Math.floor(b.cx / TILE) === T.tx && Math.floor(b.cz / TILE) === T.tz) byB.delete(b); D.dirty = true; });
 D.act = []; let scanT = 0, todo = [];
@@ -331,7 +332,7 @@ function drawDoors(dt, p) {
   const nt = 1 - (G.dayF === undefined ? 1 : G.dayF), pn = Math.max(0, nt - 0.3) / 0.7; poolM.material.opacity = pn * 0.55; plateM.material.emissiveIntensity = 0.06 + nt * 0.3; poolM.visible = pn > 0.02;
   if (drawT > 0) return; drawT = 0.22;
   const ph = small(), RN = ph ? 15 : 26, near = [], far = [];
-  for (const d of D.act) { const r = Math.hypot(d.x - p.x, d.z - p.z); (r < RN ? near : far).push([r, d]); }
+  for (const d of D.act) { if (d.kit) continue; /* 模型裡已經有門了 */ const r = Math.hypot(d.x - p.x, d.z - p.z); (r < RN ? near : far).push([r, d]); }
   near.sort((a, b) => a[0] - b[0]); if (near.length > CAP) far.push(...near.splice(CAP));
   const s = near.map(q => q[1].x.toFixed(1) + q[1].id).join() + '/' + far.length + (far[0] ? far[0][1].x.toFixed(1) + far[far.length - 1][1].z.toFixed(1) : ''); if (s === sig && !D.dirty) return; sig = s; D.dirty = false;
   const cn = {}, cf = {}, ck = {}; for (const k in meshN) { cn[k] = 0; cf[k] = 0; } for (const k in meshK) ck[k] = 0; let np = 0;

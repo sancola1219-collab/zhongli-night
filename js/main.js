@@ -46,7 +46,7 @@ G.report = function (inc, by) {
   const was = P.wanted;
   raiseHeat(inc.pts, inc.x, inc.z, inc.t); if (P.lastSeen && P.lastSeen.t === inc.t) P.seenVeh = inc.veh;
   if (was === 0) {
-    const ps = W.anchors.police || { x: 0, z: 0 }, d = U.dist(inc.x, inc.z, ps.x, ps.z), delay = U.clamp(38 + d / 7, 45, 90); // 2026-12-20 使用者說警察來得太快、來不及跑：從 18～48 秒放慢成 45～90 秒
+    const ps = W.anchors[W.nearestSpot(['police', 'pzPolice', 'oPolice'], inc.x, inc.z)] || { x: 0, z: 0 }, d = U.dist(inc.x, inc.z, ps.x, ps.z), delay = U.clamp(38 + d / 7, 45, 90); // 2026-12-20 使用者說警察來得太快、來不及跑：從 18～48 秒放慢成 45～90 秒
     E.polT = Math.max(E.polT, delay); E.eta = G.t + delay; E.dispatched = false;
     UI.sub(by && by.type === 'cop' ? '被員警看到了！' : inc.alarm ? '警報響了，警方已經接獲通報，正從分局出發！' : (by ? by.name : '目擊者') + '報警了！警察正從中壢分局出發。', 3.5);
   }
@@ -112,7 +112,7 @@ function respawn() {
   E.clearPolice(); E.clearWanted();
   P.dead = false; P.hp = 100; P.bustT = 0; P.vy = 0; P.atkT = 0;
   if (busted) {
-    const a = W.spot('police'); P.x = a.x; P.z = a.z; P.armor = 0;
+    const a = W.spot(W.nearestSpot ? W.nearestSpot(['police', 'pzPolice', 'oPolice'], P.x, P.z) : 'police'); P.x = a.x; P.z = a.z; P.armor = 0;
     for (const w of WORDER) if (w !== 'fist' && w !== 'bat') delete P.weapons[w];
     for (const w of WORDER) if (!WEAPONS[w].melee) P.ammo[w] = 0; G.setWeapon('fist');
     const fine = Math.min(P.money, 300 + Math.floor(P.money * 0.1)); P.money -= fine;
@@ -849,7 +849,8 @@ function placeAt(x, z, yaw) {
   if (E.repopulate) E.repopulate();
 }
 G.placeAt = placeAt;
-/* 開新遊戲：在中壢車站前站出發 */
+/* 開新遊戲：從三坑老街的街頭出發，面向永福宮（W.startAt 在 kitdata.js；2026-12-25 使用者決定。以前是中壢車站） */
+function startPos() { const q = W.startAt, st = W.anchors.station; return q ? { x: q[0], z: q[1], yaw: q[2] } : st ? { x: st.cx, z: st.cz, yaw: st.cyaw + Math.PI } : null; }
 G.newGame = function (c, name, slot) {
   G.slot = slot; P.pname = name || c.name; applyChar(c);
   P.money = c.money; P.bank = 0; P.hp = 100; P.armor = c.armor || 0; P.weapons = { fist: true }; for (const k of WORDER) if (!WEAPONS[k].melee) P.ammo[k] = 0;
@@ -857,9 +858,9 @@ G.newGame = function (c, name, slot) {
   for (const k in (c.ammo || {})) if (WEAPONS[k] && !WEAPONS[k].melee) P.ammo[k] = c.ammo[k] | 0; if (G.arms) G.arms.mag = {}; // 開局的子彈（衝鋒槍、火箭筒），彈匣重新裝滿
   P.items = Object.assign({ paper: 0, umb: false }, c.items || {}); P.food = 80; P.energy = 90; P.clean = 90; P.rentUntil = 0; P.luckDay = -1;
   MS.done = {}; G.clock = c.clock || 9; for (const k in G.saveExt) G.saveExt[k].set(undefined);
-  const st = W.anchors.station; if (st) placeAt(st.cx, st.cz, st.cyaw + Math.PI);
+  { const q = startPos(); if (q) placeAt(q.x, q.z, q.yaw); }
   G.setWeapon('fist'); G.started = false; G.resume(); save();
-  if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。身上帶著衝鋒槍和火箭筒，子彈無限（' + (G.touch && G.touch.on ? '點「換武器」拿出來' : '按 3 拿衝鋒槍、按 8 拿火箭筒') + '）。去找【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 9);
+  if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到三坑老街。身上帶著衝鋒槍和火箭筒，子彈無限（' + (G.touch && G.touch.on ? '點「換武器」拿出來' : '按 3 拿衝鋒槍、按 8 拿火箭筒') + '）。沿著老街走到永福宮前找【任務仲介 阿德】（小地圖上的「關」），或者……隨你高興。', 9);
 };
 /* 讀檔 */
 G.loadSlot = function (slot) {
@@ -920,7 +921,8 @@ function frame(now) {
       const yw = P.yaw + Math.sin(performance.now() / 2600) * U.lerp(0.08, 0.55, zf), sx = Math.sin(yw), cz = Math.cos(yw), rx = cz, rz = -sx;
       const dist = U.lerp(land ? 3.1 : 4.6, land ? 0.8 : 1.0, zf), off = U.lerp(land ? (window.innerWidth > 900 ? 0.75 : 0.95) : 0, land ? 0.42 : 0, zf), ly = U.lerp(land ? 1.0 : 0.2, land ? hy + 0.07 : hy - 0.26, zf);
       camera.position.set(P.x + sx * dist + rx * off, P.y + U.lerp(1.45, hy + 0.12, zf), P.z + cz * dist + rz * off); camera.lookAt(P.x + rx * off, P.y + ly, P.z + rz * off); GX.update(dt, P);
-    } else { cam.yaw += dt * 0.06; cam.pitch = 0.34; cam.dist = 9; updateCamera(dt); GX.update(dt, P); }
+    } else if (W.titleCam && W.titleCam(camera, now / 1000)) GX.update(dt, P); /* 標題畫面：沿著老街慢慢走（kitplace.js） */
+    else { cam.yaw += dt * 0.06; cam.pitch = 0.34; cam.dist = 9; updateCamera(dt); GX.update(dt, P); }
   }
   UI.drawMaps(); if (G.touch && G.touch.on) G.touch.update();
   if (!(G.cockpit && G.cockpit.render(renderer, scene, camera))) renderer.render(scene, camera); // 坐在駕駛座裡：車內和街道分開畫（cockpit.js）
@@ -965,7 +967,7 @@ function resume() {
   Sfx.init(); if (Sfx.ctx && Sfx.ctx.state === 'suspended') Sfx.ctx.resume();
   if (!G.started) {
     G.started = true; cam.yaw = P.yaw; cam.pitch = 0.24; cam.dist = 5;
-    if (!G.loadedMsg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到中壢。去找頭上有金色光環的【運將老陳】（小地圖上的「運」）聊聊，或者……隨你高興。', 8);
+    if (!G.loadedMsg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到三坑老街。去永福宮前找頭上有金色光環的【任務仲介 阿德】（小地圖上的「關」）聊聊，或者……隨你高興。', 8);
   }
   G.paused = false; UI.el.overlay.style.display = 'none'; Input.endFrame(); lock();
 }
@@ -980,7 +982,7 @@ function init() {
   G.scene = scene; G.camera = camera; G.renderer = renderer;
 
   W.build(scene); FX.init(scene); MD.initWheels(scene); MD.initFar(scene); if (G.people) G.people.load();
-  { const st = W.anchors.station; if (st) { P.x = st.cx; P.z = st.cz; P.yaw = st.cyaw + Math.PI; cam.yaw = P.yaw; } } // 從中壢車站前出發
+  { const st = startPos(); if (st) { P.x = st.x; P.z = st.z; P.yaw = st.yaw; cam.yaw = P.yaw; } } // 從三坑老街出發
   W.ensure(P.x, P.z); P.y = W.groundY(P.x, P.z);
   P.h = E.makeHuman(P.look, true); scene.add(P.h.g); // 主角永遠用高精細模型
   E.populate(); MS.init(); UI.init(); G.life.init();
@@ -1000,6 +1002,8 @@ function init() {
   updateSky(0); syncPlayer(0); updateCamera(0.016);
   if (G.touch && G.touch.on) { G.touch.init(); sun.castShadow = false; G.userShadow = false; } // 手機：預設不開陰影
   G.setQuality(G.quality, true); /* 存下來的畫質（標準就是上面原本的設定） */
+  if (window.KITP && KITP.tick) KITP.tick(); // 出生點在老街：標題畫面就開始載入
+  for (const n of G.npcs.slice()) if (n.type === 'civ' && !n.real && U.dist(n.x, n.z, P.x, P.z) < 9) E.removeNPC(n); // 選角色的畫面旁邊不要擠人
   if (G.title) G.title.init();
   requestAnimationFrame(frame);
 }

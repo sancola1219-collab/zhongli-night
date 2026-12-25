@@ -1,0 +1,21 @@
+/* 天空的雲：離線算好（一團一團的水氣，用雜訊把邊緣咬碎，太陽從左上方照，越裡面越暗），存成一張六朵的圖
+   node tools/sky/clouds.js        → assets/sky/clouds.webp（顏色是雲的亮度，透明度是厚薄） */
+const N = require('../bake/num'), { noise, rng, sat, smooth } = N, cp = require('child_process'), fs = require('fs'), path = require('path'), W = 640, H = 288, NX = 2, NY = 3;
+const fbm = (x, y, z, o) => { let a = 0.5, s = 0; for (let i = 0; i < o; i++) { s += a * noise(x, y, z); x = x * 2.03 + 11.3; y = y * 2.03 + 5.7; z = z * 2.03 + 3.1; a *= 0.5; } return s; };
+function cloud(k) {
+  const R = rng(701 + k * 97), wide = [1, 0.72, 1, 0.85, 1, 0.6][k], flat = [0.8, 1.1, 0.6, 0.72, 0.42, 0.9][k], B = [], n = [15, 12, 16, 14, 18, 9][k];
+  for (let i = 0; i < n; i++) { const t = (i + 0.5) / n * 2 - 1, u = t * 0.82 * wide + R.s(0.06), e = Math.pow(Math.max(0.05, 1 - t * t), 0.6), r = (0.13 + 0.17 * R() * e + 0.09 * e) * (0.75 + 0.35 * flat); const top = -0.5 + r + flat * e * (0.25 + 0.75 * sat(0.5 + 1.1 * noise(t * 2.6, k * 3.7, 1.3))); for (let y = -0.5 + r * 0.5, q = r * 1.15; y < top; y += q * 0.62, q *= 0.88) B.push([u * 2.22 + R.s(0.12), y, R.s(0.26), Math.max(0.1, q * R.r(0.85, 1.2))]); }
+  const den = (x, y, z, o) => { let m = -1, w = 0; for (const b of B) { const d = 1 - Math.hypot(x - b[0], (y - b[1]) * 1.12, z - b[2]) / b[3]; if (d > -0.8) w += Math.exp(d * 6); } if (!w) return 0; m = Math.min(0.55, Math.log(w) / 6 - 0.1); if (m < -0.6) return 0; const base = smooth(-0.62, -0.42, y + fbm(x * 1.6, 2.2, z * 1.6 + k, 2) * 0.12), v = m + fbm(x * 3.1 + k * 9, y * 3.4, z * 3.1, o) * 1.5 - 0.14; return v > 0 ? Math.min(1, v * 1.9) * base : 0; };
+  const L = [-0.42, 0.78, 0.46], out = Buffer.alloc(W * H * 4), st = 0.045;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = (i + 0.5) / W * 4.44 - 2.22, y = 1 - (j + 0.5) / H * 2 + 0.02; let T = 1, c = 0, near = -1; for (const b of B) { const q = (x - b[0]) ** 2 + ((y - b[1]) * 1.12) ** 2; if (q < (b[3] * 1.62) ** 2) near = Math.max(near, b[2] + b[3] * 1.62); } if (near < 0) continue;
+    for (let z = near; z > -0.75 && T > 0.02; z -= st) { const d = den(x, y, z, 5); if (d <= 0) continue; let s = 0; for (let q = 1; q <= 5; q++) { const l = q * q * 0.018 + 0.03 * q; s += den(x + L[0] * l, y + L[1] * l, z + L[2] * l, 3) * (0.03 + q * 0.03); } const li = 0.62 * Math.exp(-s * 6.5) + 0.26 * Math.exp(-s * 1.4) + 0.12 + 0.1 * sat((y + 0.5) * 0.9), a = 1 - Math.exp(-d * st * 17); c += T * a * li; T *= 1 - a; }
+    const al = 1 - T; if (al < 0.004) continue; const ed = smooth(0, 0.1, i / W) * smooth(0, 0.1, 1 - i / W) * smooth(0, 0.06, j / H) * smooth(0, 0.05, 1 - j / H), v = sat(c / al), o = (j * W + i) * 4, col = [0.56 + 0.44 * v, 0.63 + 0.37 * v, 0.74 + 0.26 * v]; for (let q = 0; q < 3; q++) out[o + q] = Math.round(255 * sat(col[q] * (0.5 + 0.52 * v))); out[o + 3] = Math.round(255 * al * ed); }
+  return out;
+}
+if (process.argv[2] === 'one') { fs.writeFileSync(process.argv[4], cloud(+process.argv[3])); process.exit(0); }
+const tmp = require('os').tmpdir(), T0 = Date.now(), f = k => path.join(tmp, 'zn-cloud-' + process.pid + '-' + k + '.raw');
+Promise.all(Array.from({ length: 6 }, (_, k) => new Promise((ok, no) => cp.spawn(process.execPath, [__filename, 'one', k, f(k)], { stdio: 'inherit' }).on('exit', c => c ? no(new Error('第 ' + k + ' 朵失敗')) : ok())))).then(async () => {
+  const sharp = [process.env.SHARP, 'sharp', path.join(process.env.APPDATA || '', 'npm/node_modules/clawdbot/node_modules/sharp')].reduce((a, p) => { if (a || !p) return a; try { return require(p); } catch (e) { return null; } }, null); if (!sharp) throw new Error('找不到 sharp');
+  const big = Buffer.alloc(W * NX * H * NY * 4); for (let k = 0; k < 6; k++) { const b = fs.readFileSync(f(k)); fs.unlinkSync(f(k)); /* 透明的地方補上淡灰白，縮小時邊緣才不會變黑 */ for (let i = 0; i < b.length; i += 4) if (!b[i + 3]) b[i] = b[i + 1] = b[i + 2] = 226; for (let j = 0; j < H; j++) b.copy(big, ((Math.floor(k / NX) * H + j) * W * NX + (k % NX) * W) * 4, j * W * 4, (j + 1) * W * 4); }
+  const o = path.join(__dirname, '../../assets/sky/clouds.webp'); await sharp(big, { raw: { width: W * NX, height: H * NY, channels: 4 } }).webp({ quality: 82, alphaQuality: 88, exact: true }).toFile(o); console.log('雲好了 ' + Math.round(fs.statSync(o).size / 1024) + ' KB，' + ((Date.now() - T0) / 1000).toFixed(0) + ' 秒');
+});

@@ -1,0 +1,10 @@
+/* 三坑老街：組裝 → 算光 → 存檔（→ 預覽）
+   node tools/oldstreet/main.js [--fast 粗略算光] [--only left,right…] [--shot 機位檔.json] */
+const C = require('./common'), path = require('path'), fs = require('fs'), arg = k => { const i = process.argv.indexOf('--' + k); return i < 0 ? null : process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true; };
+const PARTS = ['ground', 'left', 'right', 'plaza', 'plaza2', 'temple', 'mid', 'pool', 'gate', 'back', 'walk'];
+(async () => {
+  const { K, A, AT } = C.make(77), H = require('./parts')(K, A, AT), only = arg('only') ? String(arg('only')).split(',') : PARTS, t0 = Date.now(); K.mat('conc'); K.street = { from: [[24.6, -2.6], [75, -2.6]], box: [-24, -14, 95, 9] };
+  for (const p of PARTS) if (only.includes(p) && fs.existsSync(path.join(__dirname, p + '.js'))) { const a = K.count(); K.keep(() => require('./' + p)(K, A, AT, H)); const b = K.count(); console.log(p + '：三角形 ' + (b.t - a.t) + '、小物件 ' + (b.inst - a.inst)); }
+  const name = arg('name') || 'oldstreet', fast = !!arg('fast'), S = fast ? 1024 : 2048; const { r, B } = await C.save(K, name, { W: S, H: S, r1: fast ? 5 : 14, r2: fast ? 10 : 56, k: fast ? 0.5 : 1 }); const pl = require('../bake/plan')(K, name, { root: C.ROOT, skip: [19] }); console.log('平面圖：' + JSON.stringify({ bytes: pl.bytes, houses: pl.houses, doors: pl.doors, low: (pl.J.low || []).length })); await C.M.toWebp([{ png: name + '.png', out: 'assets/' + name + '/light.webp', q: 0.9 }]); const ti = {}; for (const q of K.inst) ti[q.k] = (ti[q.k] || 0) + 1;
+  console.log('組裝到存檔 ' + ((Date.now() - t0) / 1000).toFixed(0) + ' 秒；檔案 ' + Math.round(r.bytes / 1024) + ' KB'); const so = arg('soft'); if (so) await require('../bake/soft').soft(K, B, Object.assign({ ry: C.RY }, JSON.parse(fs.readFileSync(so, 'utf8')))); const sh = arg('shot'); if (sh) { const J = JSON.parse(fs.readFileSync(sh, 'utf8')); await C.view(Object.assign({ name, ry: C.RY, light: '/@tmp/' + name + '.png', atlas: '/assets/oldstreet/atlas.webp' }, J)); } console.log('最多用 ' + Math.round(process.resourceUsage().maxRSS / 1024) + ' MB 記憶體'); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

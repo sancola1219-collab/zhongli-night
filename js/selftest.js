@@ -118,10 +118,11 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   const giver = id => MS.givers.find(g => g.id === id);
   const runTo = (v, k) => { for (let i = 0; i < (k || 14) && MS.active && MS.target; i++) { const tg = MS.target; T.place(v, tg.x, tg.z, 0); G.sim(0.3); } };
   fresh(); p.money = 0; let g = giver('chen'); T.startM(g.x, g.z); let c = MS.ctx; let v = c.veh; T.tp(v.x + Math.cos(v.yaw) * 2.4, v.z - Math.sin(v.yaw) * 2.4); T.tap('KeyF'); G.sim(0.1);
-  ok('運將老陳在中壢車站前', W.areaName(g.x, g.z) === '中壢車站', W.areaName(g.x, g.z));
-  runTo(v); ok('任務：排班運將（醫院→SOGO→仁海宮→中原→夜市→車站）', MS.done.m3 === 1 && p.money === 1650, '$' + p.money); G.exitVehicle(true);
+  const inOld = q => window.KITP && KITP.at(q.x, q.z) && U.dist(q.x, q.z, W.startAt[0], W.startAt[1]) < 110;
+  ok('運將老陳在三坑老街的街口', inOld(g), Math.round(U.dist(g.x, g.z, W.startAt[0], W.startAt[1])) + ' m');
+  runTo(v); ok('任務：排班運將（石門大草坪→客家文化館→派出所→國小→生態公園→老街）', MS.done.m3 === 1 && p.money === 1650, '$' + p.money); G.exitVehicle(true);
   fresh(); g = giver('zhu'); T.startM(g.x, g.z); c = MS.ctx; v = c.veh; T.tp(v.x + 1.4, v.z); T.tap('KeyF'); G.sim(0.1);
-  ok('阿珠姨在中壢觀光夜市', W.areaName(g.x, g.z) === '中壢觀光夜市', W.areaName(g.x, g.z));
+  ok('阿珠姨在三坑老街上', inOld(g), Math.round(U.dist(g.x, g.z, W.startAt[0], W.startAt[1])) + ' m');
   const arrowOn = G.nav.arrow.visible && !!G.nav.route; runTo(v); ok('任務：雞排快遞（接任務後有導航箭頭）', MS.done.m1 === 1 && arrowOn); G.exitVehicle(true);
   fresh(); p.weapons.bat = true; G.setWeapon('bat'); g = giver('bao'); T.startM(g.x, g.z); c = MS.ctx; T.tp(MS.target.x, MS.target.z, 0); G.sim(0.3); G.god = true; T.brawl(c.targets, 120); G.sim(0.3);
   ok('任務：討債（中正公園，球棒打贏三人）', c.targets.every(q => q.hp <= 0), 'HP ' + Math.round(p.hp));
@@ -467,8 +468,8 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   // 12. 角色與存檔（第 9 格）
   fresh(); const keep = { char: p.char, pname: p.pname, look: p.look };
   const ch = G.CHARS[2]; G.newGame(ch, '測試員', 9); TestKit(); const s9 = G.readSlot(9);
-  ok('選角色開新遊戲', p.char === ch.id && p.pname === '測試員' && p.armor === 100 && p.money === ch.money && W.areaName(p.x, p.z) === '中壢車站', ch.name + '・' + p.pname);
-  ok('新遊戲寫入存檔格', !!s9 && s9.pname === '測試員' && s9.meta.area === '中壢車站');
+  ok('選角色開新遊戲', p.char === ch.id && p.pname === '測試員' && p.armor === 100 && p.money === ch.money && W.areaName(p.x, p.z) === '三坑老街', ch.name + '・' + p.pname);
+  ok('新遊戲寫入存檔格', !!s9 && s9.pname === '測試員' && s9.meta.area === '三坑老街');
   T.tp(SG.cx, SG.cz); p.money = 7777; G.save(); T.tp(ST.x, ST.z); p.money = 1;
   G.loadSlot(9); TestKit();
   ok('讀檔：位置、錢、角色、名字都還原', U.dist(p.x, p.z, SG.cx, SG.cz) < 2 && p.money === 7777 && p.char === ch.id && p.pname === '測試員', W.areaName(p.x, p.z) + ' $' + p.money);
@@ -562,11 +563,11 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
     v = drive(30); const y0 = v.yaw; let t90 = 9; for (let t = 0; t < 2.5; t += 1 / 30) { stick(0.95, -0.35); G.sim(1 / 30); if (t90 === 9 && Math.abs(ang(v.yaw, y0)) > Math.PI / 2) t90 = t; }
     stick(0, 0); Input.axis = null; KK.KeyW = KK.KeyS = KK.KeyA = KK.KeyD = false; G.exitVehicle(true); E.removeVeh(v);
     ok('手機搖桿開車：推多少轉多少、高速換車道不會打滑飄移，路口推到底轉得過去', inCar && slip * 57.3 < 2 && herr < 5 && off > 2 && off < 9 && t90 < 2.2, '時速 78 換車道：橫移 ' + off.toFixed(1) + ' m、車頭偏 ' + herr.toFixed(1) + '°、側滑最大 ' + (slip * 57.3).toFixed(1) + '°；時速 30 轉 90° 要 ' + t90.toFixed(1) + ' 秒'); }
-  // 19. 闖關任務（車站前的任務仲介阿德，十關：護送、搜尋、載人、打倒…）
+  // 19. 闖關任務（永福宮前的任務仲介阿德，十關：護送、搜尋、載人、打倒…）
   { fresh(); const QL = MS.quests || [], QG = MS.questGiver; const d0 = { ...MS.done }; for (const d of QL) delete MS.done[d.id]; let info = '', ok1 = false;
     if (QG && QL.length === 10) { T.tp(QG.x + 1.4, QG.z, 0); G.sim(0.2); const pr = UI._c._p || ''; T.tap('KeyE'); const m = UI.M, items = m ? m.items.map(it => it.label) : []; const note = m ? String(m.o.note) : ''; UI.closeAll();
       ok1 = /阿德/.test(pr) && items.length === 1 && /第 1 關/.test(items[0]) && (note.match(/🔒/g) || []).length === 9; info = items.join('、'); }
-    ok('闖關任務：車站前找任務仲介阿德，看板列出十關，一開始只能挑第 1 關', ok1, info);
+    ok('闖關任務：永福宮前找任務仲介阿德，看板列出十關，一開始只能挑第 1 關', ok1, info);
     const run = (k) => { UI.closeAll(); if (MS.active) MS.fail('reset', true); T.reset(); MS.start(QL[k]); if (QL[k].start) QL[k].start(MS.ctx); return MS.ctx; }, stepTo = () => { const s = MS.active.steps[MS.idx]; T.tp(s.x, s.z, 0); G.sim(0.4); };
     // 第 1 關：找到阿嬤、陪她走回家
     let c = run(0), m0 = p.money; stepTo(); T.tp(c.ama.x + 1.6, c.ama.z, 0); G.sim(0.4); const met = MS.idx === 2 && c.ama.state === 'follow'; const dd = c.dest;
@@ -579,15 +580,15 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
     c = run(3); stepTo(); const sk = c.sick, lying = sk.state === 'down', v = E.spawnVehicle('sedan', sk.x + 3, sk.z, 0, { fuel: 1 }); v.ai = null; c.vehs.push(v); T.tp(v.x + 2.2, v.z, 0); G.sim(0.1); T.tap('KeyF'); G.sim(0.1);
     v.x = sk.x + 2.5; v.z = sk.z; v.speed = 0; G.sim(0.4); const boarded = !!c.aboard && sk.removed; const hs = MS.active && MS.active.steps[MS.idx]; const timed = MS.timer > 20; if (hs) { v.x = hs.x; v.z = hs.z; v.speed = 0; G.sim(0.5); }
     const thanks = G.npcs.some(n => !n.removed && n.name === '中暑的大叔' && U.dist(n.x, n.z, p.x, p.z) < 8); if (p.veh) G.exitVehicle(true);
-    ok('第 4 關（幫助）：開車停到昏倒的大叔旁邊他會上車，限時內送到天晟醫院就過關', lying && boarded && timed && !!MS.done.q4 && thanks, '倒在地上 ' + lying + '、上車 ' + boarded + '、限時 ' + timed);
+    ok('第 4 關（幫助）：開車停到昏倒的大叔旁邊他會上車，限時內送到國軍桃園總醫院就過關', lying && boarded && timed && !!MS.done.q4 && thanks, '倒在地上 ' + lying + '、上車 ' + boarded + '、限時 ' + timed);
     // 護送的人死了：任務失敗
     c = run(0); stepTo(); T.tp(c.ama.x + 1.6, c.ama.z, 0); G.sim(0.4); E.hurtNPC(c.ama, 9999, null); G.sim(0.3); const failed = !MS.active;
     ok('護送的人死了，關卡就失敗（回去找阿德可以重來）', failed, failed ? '失敗了' : '還在進行');
     // 第 10 關：敵人散開站，不會生在玩家身上；鱷魚王 700 血
     c = run(9); G.god = true; stepTo(); const minD = Math.min(...c.targets.map(n => U.dist(n.x, n.z, p.x, p.z))), king = c.king; for (const n of c.targets) n.state = 'idle';
-    ok('第 10 關（打倒）：鱷魚王和 7 個拿長槍的手下散開在鐵皮倉庫區，阿德先給步槍和防彈衣', c.targets.length === 8 && minD > 2.5 && king.hp === 700 && p.armor === 100 && p.weapons.rifle, '最近的敵人 ' + minD.toFixed(1) + ' m');
+    ok('第 10 關（打倒）：鱷魚王和 7 個拿長槍的手下散開在溪邊空地，阿德先給步槍和防彈衣', c.targets.length === 8 && minD > 2.5 && king.hp === 700 && p.armor === 100 && p.weapons.rifle, '最近的敵人 ' + minD.toFixed(1) + ' m');
     if (MS.active) MS.fail('reset', true); G.god = false; for (const d of QL) delete MS.done[d.id]; Object.assign(MS.done, d0); }
-  { fresh(); G.clock = 15; const sh = W.rooms.filter(r => r.type === 'clothes' && (!G.boutique || !G.boutique.forG || G.boutique.forG(r))).sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; // 服飾店：擺設、試穿、購買、存進外觀
+  { fresh(); G.clock = 15; T.tp(ST.x, ST.z, 0); W.ensure(p.x, p.z); G.sim(0.3); /* 店面只有附近的區塊才有，先到車站 */ const sh = W.rooms.filter(r => r.type === 'clothes' && (!G.boutique || !G.boutique.forG || G.boutique.forG(r))).sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; // 服飾店：擺設、試穿、購買、存進外觀
     if (sh && G.boutique) { T.tp(sh.x, sh.z, 0); W.ensure(p.x, p.z); G.sim(0.3); if (!sh.fm) sh.furnish(); const v = sh.fm ? sh.fm.reduce((s, m) => s + m.geometry.attributes.position.count, 0) : 0;
       const look0 = p.look, slot = G.slot; G.slot = 0; p.money = 5000; G.roomMenu(sh); const opened = G.boutique.on; G.boutique.tab = 'b'; G.boutique.render();
       const its = document.querySelectorAll('#bqsel .bq-it'); if (its.length) its[its.length - 1].click(); const tried = p.look === look0 && !!G.boutique.sel; // 試穿不會改到存檔用的外觀
@@ -595,7 +596,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
       G.boutique.close(); const closed = !G.boutique.on && !G.busy; G.slot = slot;
       ok('服飾店：走進去有吊衣桿、模特兒、試衣間等擺設，試穿看得到、買了才穿上、扣錢、記在外觀和衣櫃裡', opened && tried && paid && closed && G.boutique.isOn(rb, G.boutique.sel) && (p.look.ward || []).length > 0 && v > 20000, '擺設 ' + v + ' 個頂點，買了 ' + (G.boutique.sel ? G.boutique.sel.name : '?') + ' $' + price);
       p.look = look0; E.relook(p.h, p.look); } else ok('服飾店：走進去、試穿、購買', false, '找不到服飾店'); }
-  { fresh(); G.clock = 15; const BQ = G.boutique, LKm = G.looks, sh = W.rooms.filter(r => r.type === 'clothes' && BQ && BQ.forG && BQ.forG(r)).sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; /* 電腦上點服飾店：試穿的衣服換好以後面板不會每格重畫（重畫的話滑鼠按下、放開落在不同的按鈕上，點什麼都沒反應） */
+  { fresh(); G.clock = 15; T.tp(ST.x, ST.z, 0); W.ensure(p.x, p.z); G.sim(0.3); const BQ = G.boutique, LKm = G.looks, sh = W.rooms.filter(r => r.type === 'clothes' && BQ && BQ.forG && BQ.forG(r)).sort((a, b) => U.dist(a.x, a.z, ST.x, ST.z) - U.dist(b.x, b.z, ST.x, ST.z))[0]; /* 電腦上點服飾店：試穿的衣服換好以後面板不會每格重畫（重畫的話滑鼠按下、放開落在不同的按鈕上，點什麼都沒反應） */
     if (sh && BQ && LKm) { T.tp(sh.x, sh.z, 0); W.ensure(p.x, p.z); G.sim(0.3); if (!sh.fm) sh.furnish(); const look0 = p.look; G.roomMenu(sh); BQ.tab = 'p'; BQ.render();
       const cat = BQ.catalog('p'), ix = cat.findIndex(it => it.price > 0 && !it.rb.sk && LKm.ready(BQ.wear(Object.assign({}, BQ.try), it))), its = document.querySelectorAll('#bqsel .bq-it'); if (ix >= 0 && its[ix]) its[ix].click();
       const av = ix >= 0 ? LKm.build(BQ.try) : null; if (av) { p.h.avFix = av.name; G.people.release(p.h); p.h.av = null; } /* 照 LK.apply 的做法先同步換好（測試是同步跑的，等不到 setTimeout） */

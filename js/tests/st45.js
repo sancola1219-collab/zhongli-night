@@ -1,0 +1,24 @@
+'use strict';
+/* 自我測試第 45 段：三坑老街（kitdata.js、kitplace.js、kit.js；模型在 assets/oldstreet/）
+   模型是在背景下載的，自我測試一開始就不會停下來等，所以自動測試的瀏覽器一開就先載入 */
+if (navigator.webdriver && window.KITP && KITP.load) { KITP.keep = true; const f = () => G.scene ? KITP.load(KITP.list[0]) : setTimeout(f, 100); f(); }
+G.tests.push({ n: 45, name: '三坑老街', run(c) {
+  const { ok, fresh, clearAround, ST, p, E, W, T } = c, K = window.KITP && KITP.list.find(k => k.name === 'oldstreet'); if (!K) { ok('三坑老街有登記', false); return; }
+  if (!K.S) { ok('三坑老街的模型下載好了', false, KITP.err || '還沒下載好'); return; } const S = K.S, D = G.doors, go = (s, q, y) => { const w = K.world(s, q); T.tp(w[0], w[1], y === undefined ? Math.PI - 40 * Math.PI / 180 : y); };
+  fresh(); go(12, -2.6); G.sim(0.6); ok('三坑老街的模型下載好了', S.meshes.length > 60 && S.solids.length > 100, S.meshes.length + ' 塊模型、' + S.solids.length + ' 面牆');
+  { const B = W.bldsNear(p.x, p.z, 170), old = B.filter(b => !b.kit && MAPRG.drop(b)); ok('舊的方塊房子都拿掉了', !old.length && B.filter(b => b.kit).length > 20, '新房子 ' + B.filter(b => b.kit).length + '、壓到的舊房子 ' + old.length); }
+  { const bad = []; for (const r of K.roads) { const off = r.sw ? r.w / 2 + 1.3 : Math.max(1, r.w / 2 - 0.45), L = r.len[r.len.length - 1]; for (const o of [0, off, -off]) { let n = 0, m = 0; for (let s = 0; s < L; s += 0.5) { let i = 0; while (i < r.len.length - 2 && r.len[i + 1] < s) i++; const l = r.len[i + 1] - r.len[i] || 1, dx = (r.p[2 * i + 2] - r.p[2 * i]) / l, dz = (r.p[2 * i + 3] - r.p[2 * i + 1]) / l, x = r.p[2 * i] + dx * (s - r.len[i]) - dz * o, z = r.p[2 * i + 1] + dz * (s - r.len[i]) + dx * o; if (!K.at(x, z)) continue; m++; if (W.hitsSolid(x, z, 0.33)) n++; } if (n > m * 0.04) bad.push(W.name(r.n) + ' 偏 ' + o.toFixed(1) + '：' + n + '／' + m); } } ok('路人走的路線不會撞牆', !bad.length, bad.join('；') || K.roads.length + ' 條路'); }
+  { const e = W.edges.filter(q => W.roads[q.ri].kit); ok('車子不會開進老街', e.length > 0 && e.every(q => q.market), e.length + ' 段'); }
+  { const w = K.world(91.5, -3.25), h = W.groundY(w[0], w[1]); go(30, -2.7); ok('街上的地面和廟的台階高度對', Math.abs(p.y - K.pos[1]) < 0.12 && h > 0.45 && h < 0.8, '街 ' + p.y.toFixed(2) + '、廟 ' + h.toFixed(2)); }
+  { fresh(); go(40, -2.7); clearAround(p.x, p.z, 60); const s0 = K.local(p.x, p.z); let hit = 0; for (let s = 6; s < 84; s += 0.5) { const w = K.world(s, -2.5); if (W.hitsSolid(w[0], w[1], 0.4)) hit++; } ok('從街頭走到廟前沒有東西擋住', !hit && !!s0, '擋住 ' + hit); }
+  if (D) { D.flush(...K.world(30, -3), 140); const L = D.act.filter(d => d.kit), n = K.d.doors.length; ok('每一扇門都站得到', L.length >= n - 1, L.length + '／' + n + (K.badDoors ? '，站不到 ' + JSON.stringify(K.badDoors) : ''));
+    if (G.loot && L.length) { let inn = 0; const t = L.filter((d, i) => i % 9 === 0); for (const d of t) { fresh(); T.tp(d.sx, d.sz, d.yaw + Math.PI); G.sim(0.2); G.loot.enter(d); G.sim(0.5); if (G.loot.inside()) { inn++; G.loot.leave(); G.sim(0.5); } } ok('走進門是屋子裡，出來回到街上', inn === t.length && !G.loot.inside(), inn + '／' + t.length); } }
+  { const r = K.room; ok('永福宮可以拜拜', !!r && !!r.pray && !W.hitsSolid(r.pray.x, r.pray.z, 0.3), r ? '' : '沒有廟'); if (r) { fresh(); T.tp(r.pray.x, r.pray.z, r.pray.yaw); G.sim(0.4); ok('站在香爐前面算在廟裡', W.roomAt(p.x, p.z) === r, '高度 ' + p.y.toFixed(2)); } }
+  { fresh(); go(40, -2.7); for (const s of E.parkSpots) if (s.T === K.own && s.gone && s.ok) s.gone = false; /* 前面的檢查清掉的車（clearAround）不會再補，先放回來 */ for (let k = 0; k < 12; k++) E.parkTick(40); const P = E.parkSpots.filter(s => s.T === K.own), v = P.filter(s => s.v && !s.v.removed); ok('街上停的車和機車有放出來', v.length > P.length * 0.7, v.length + '／' + P.length); }
+  { const near = S.meshes.filter(m => m.visible).length; KITP.frame(null, null, G.camera); ok('遠的小東西不畫', S.meshes.some(m => !m.visible), near + '／' + S.meshes.length + ' 塊'); }
+  { const q = W.startAt, l = q && K.local(q[0], q[1]); ok('新遊戲從老街的街頭出發，前面沒有東西擋住', !!q && KITP.at(q[0], q[1]) && !W.hitsSolid(q[0], q[1], 0.4) && l[0] < 12, l ? l.map(v => v.toFixed(1)).join('、') : '');
+    const MS = G.missions, g3 = ['quest', 'chen', 'zhu'].map(id => MS.givers.find(g => g.id === id)), bad = g3.filter(g => !g || !KITP.at(g.x, g.z) || W.hitsSolid(g.x, g.z, 0.3)); ok('阿德、老陳、阿珠姨都站在老街上，沒有卡在東西裡', !bad.length, bad.map(g => g && g.name).join('、'));
+    const far = []; for (const id of ['oPolice', 'oSchool', 'oPark', 'oCvs', 'oCanal', 'oShed', 'oYard', 'oTaxi', 'oTemple']) { const a = W.anchors[id]; if (!a) { far.push(id); continue; } MAPRG.need(a.cx - 9, a.cz - 9, a.cx + 9, a.cz + 9); const d = U.dist(a.cx, a.cz, q[0], q[1]); if (d > 1500 || W.hitsSolid(a.cx, a.cz, 0.35) || !G.nav.find(q[0], q[1], a.cx, a.cz, true)) far.push(a.name); } ok('任務地點都在老街附近，走得到、導航找得到路', !far.length, far.join('、')); }
+  { const L = K.d.low || [], n = L.filter(r => r[0] >= -79 && r[2] <= -64 && r[1] >= 8 && r[3] <= 10.6).length; ok('洗衣池的地板有挖洞（看得到水）', n >= 3 && !!K.pool, n + ' 塊'); }
+  fresh(); T.tp(ST.x, ST.z, ST.yaw);
+} });

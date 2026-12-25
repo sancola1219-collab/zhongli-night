@@ -178,7 +178,9 @@ W.edgeY = function (e, s) { return e.mw ? W.roadH(e.ri, R[e.ri].len[e.i0] + Math
 /* 夜市：攤子擺滿整條街，是行人徒步區。路段有三成以上在夜市範圍裡就標 market，一般車流、警車不開進去 */
 {
   const NM = M.landB.filter(l => l.t === 2 && /夜市/.test(NAMES[l.n] || '')).map(l => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < l.p.length; i += 2) { x0 = Math.min(x0, l.p[i]); x1 = Math.max(x1, l.p[i]); z0 = Math.min(z0, l.p[i + 1]); z1 = Math.max(z1, l.p[i + 1]); } return { p: l.p, bb: [x0, z0, x1, z1] }; });
-  const inM = W.inMarket = (x, z) => NM.some(l => x >= l.bb[0] && x <= l.bb[2] && z >= l.bb[1] && z <= l.bb[3] && pip(l.p, x, z));
+  const inM = (x, z) => NM.some(l => x >= l.bb[0] && x <= l.bb[2] && z >= l.bb[1] && z <= l.bb[3] && pip(l.p, x, z)), KP = window.KITP; W.kitAt = KP && KP.list.length ? KP.at : () => false;
+  W.inMarket = (x, z) => inM(x, z) || W.kitAt(x, z); // 細緻地標（三坑老街…）裡也不停車、不長東西
+  if (KP) for (const e of E) if (R[e.ri].c >= 8) { const a = J[e.a], b = J[e.b]; if (!KP.list.some(k => Math.max(a.x, b.x) >= k.bb[0] - 60 && Math.min(a.x, b.x) <= k.bb[2] + 60 && Math.max(a.z, b.z) >= k.bb[1] - 60 && Math.min(a.z, b.z) <= k.bb[3] + 60)) continue; const k = Math.max(2, Math.ceil(e.len / 3)); let n = 0; for (let s = 0; s < k; s++) { const q = W.edgePt(e, (s + 0.5) / k * e.len, 0); if (W.kitAt(q.x, q.z)) n++; } if (n / k > 0.3) e.market = true; } // 老街是走路的地方，車子不開進去
   if (NM.length) for (const e of E) {
     const a = J[e.a], b = J[e.b]; if (!NM.some(l => Math.max(a.x, b.x) >= l.bb[0] - 50 && Math.min(a.x, b.x) <= l.bb[2] + 50 && Math.max(a.z, b.z) >= l.bb[1] - 50 && Math.min(a.z, b.z) <= l.bb[3] + 50)) continue;
     const k = Math.max(2, Math.ceil(e.len / 3)); let n = 0;

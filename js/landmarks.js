@@ -173,6 +173,6 @@ LM.deco = function* (c) {
   for (const id of PID) { const a = W.anchors[id]; if (!a || (a.x - c.X0 - TILE / 2) ** 2 + (a.z - c.Z0 - TILE / 2) ** 2 > 130000) continue; for (const e of plazas(id)) { const x = e.ax + e.tx * e.L / 2 + e.nx * e.D / 2, z = e.az + e.tz * e.L / 2 + e.nz * e.D / 2; if (inTile(c, x, z)) { plazaDeco(c, e); yield 'mark'; } } }
   for (const id in STONES) { const a = W.anchors[id]; if (a && inTile(c, a.cx, a.cz)) { stone(c, id); yield 'mark'; } }
   for (const b of bridges) if (b.bb[2] > c.X0 - 20 && b.bb[0] < c.X1 + 20 && b.bb[3] > c.Z0 - 20 && b.bb[1] < c.Z1 + 20) { (b.k === 'sus' ? suspension : moon)(c, b); yield 'mark'; }
-  if (oldTiles.has(c.K)) { oldStreet(c); yield 'mark'; }
+  if (oldTiles.has(c.K) && !(window.KITP && KITP.list.some(k => k.name === 'oldstreet'))) { oldStreet(c); yield 'mark'; }
 };
 })();

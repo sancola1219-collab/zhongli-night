@@ -143,7 +143,7 @@ function makeMats() {
     m.customProgramCacheKey = () => flow ? 'waterF' : 'waterS';
   }
   // 水上的地面挖掉：先畫水域的形狀到模板緩衝（看不見），之後畫的一般地面在那裡不畫，就看得到凹下去的河道
-  MAT.mask = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilFail: THREE.ReplaceStencilOp });
+  MAT.mask = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilFail: THREE.ReplaceStencilOp });
   MAT.groundS = atlasMat(ga); Object.assign(MAT.groundS, { stencilWrite: true, stencilWriteMask: 0, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilFail: THREE.KeepStencilOp });
   MAT.glass = new THREE.MeshStandardMaterial({ color: 0x9fb4c4, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
   const pc = cnv(128, 128), px = pc.getContext('2d'), gr = px.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.55)'); gr.addColorStop(0.65, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); px.fillStyle = gr; px.fillRect(0, 0, 128, 128);
@@ -254,6 +254,7 @@ function* buildTileGen(tx, tz, hold) {
       }
     }
   }
+  if (window.KITP) for (const kp of KITP.list) for (const q of kp.d.low || []) { const c = kp.world((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); if (!inT(c[0], c[1])) continue; quadFlat(msk, [...kp.world(q[0], q[1]), ...kp.world(q[2], q[1]), ...kp.world(q[2], q[3]), ...kp.world(q[0], q[3])], 0, 0, 0xffffff, 8); } // 細緻地標裡比地面低的水池、水溝：地板挖洞
   yield 'land';
   /* 水：河道、圳溝、埤塘挖到地面以下，河岸牆、河床、水面、護欄；路跨過水的地方是橋 */
   yield* waterTile();
@@ -275,7 +276,7 @@ function* buildTileGen(tx, tz, hold) {
   for (const v of W.segTile.get(K) || []) {
     if (performance.now() - hwT0 > 4) { yield 'roads'; hwT0 = performance.now(); }
     const r = R[v >> 12], i = v & 4095, p = r.p, ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * i + 2], bz = p[2 * i + 3];
-    if (r.tu) continue;
+    if (r.tu || r.kit) continue; // kit：路面是細緻地標自己的（kitdata.js）
     if (r.elev) { hwSeg(r, v >> 12, i); continue; } // 國道（整個是高架層）：橋面、引道、護欄、車道線、橋墩、路燈（hwSeg）
     const y = roadY(r), slot = r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, hw = r.w / 2;
     band(r.c >= 10 ? base : gnd, ax, az, bx, bz, -hw, hw, y, slot, r.c === 12 ? 0xd8d4cc : 0xffffff, r.c >= 10 ? 4 : 8); // 步道、小路放在會被挖掉的地面（沿著河的步道不會浮在水上）
@@ -315,7 +316,7 @@ function* buildTileGen(tx, tz, hold) {
   if (W.hw && W.hw.signs) for (const g of W.hw.signs) yield* hwSign(g); // 國道的綠色指示牌（一張字貼圖做一步：畫字比較慢，一次做完整格的牌子會卡一下）
   yield 'roads';
   /* 道路接縫：每個轉折點補一個圓 */
-  for (const v of W.vtxTile.get(K) || []) { const r = R[v >> 12]; if (r.tu || r.elev) continue; const i = v & 4095; disc(r.c >= 10 ? base : gnd, r.p[2 * i], r.p[2 * i + 1], r.w / 2, roadY(r) - 0.002, r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, r.c === 12 ? 0xd8d4cc : 0xffffff, 8, r.w > 9 ? 14 : 10); }
+  for (const v of W.vtxTile.get(K) || []) { const r = R[v >> 12]; if (r.tu || r.elev || r.kit) continue; const i = v & 4095; disc(r.c >= 10 ? base : gnd, r.p[2 * i], r.p[2 * i + 1], r.w / 2, roadY(r) - 0.002, r.c === 10 ? S.pavers : r.c === 11 ? S.soil : r.c === 12 ? S.concrete : S.asphalt, r.c === 12 ? 0xd8d4cc : 0xffffff, 8, r.w > 9 ? 14 : 10); }
   yield 'joins';
   /* 路口：斑馬線、停止線、紅綠燈 */
   for (const q of junctionsIn(X0, Z0, X1, Z1)) {
@@ -349,7 +350,7 @@ function* buildTileGen(tx, tz, hold) {
   /* 小吃攤：沒有對到店面的真實餐廳、飲料店，在旁邊的人行道擺攤（外帶窗口）；夜市的街上整排都是攤子。
      便利商店不擺攤（車站、大樓裡面的超商會變成路邊的小攤子，很奇怪）；鐵軌旁邊不擺；後來加的幾區只擺在有人行道或店面旁邊的地方，不擺在荒地、草地上；連鎖的漢堡、披薩、咖啡店沒有對到店面就不擺（不會變成小攤子） */
   for (const q of W.poiTile.get(K) || []) {
-    if (q.used || q.area || !/^(food|drink|foodshop)$/.test(q.c)) continue;
+    if (q.used || q.area || !/^(food|drink|foodshop)$/.test(q.c) || W.kitAt(q.x, q.z)) continue;
     const c = W.curbNear(q.x, q.z, 45, -1.3); if (c.road && (railNear(c.x, c.z, 14) || (q.more && ((q.br && !(q.c === 'drink' && /茶/.test(q.name))) || !stallSpot(c))))) continue; if (!c.road || U.dist(c.x, c.z, q.x, q.z) > 45 || W.hitsSolid(c.x, c.z, 1.1) || T.shops.some(o => U.dist(o.x, o.z, c.x, c.z) < 3.5)) continue;
     q.used = T; stall(c.x, c.z, c.yaw, c.dx, c.dz, c.side, q.name, q.c);
   }
@@ -389,7 +390,7 @@ function* buildTileGen(tx, tz, hold) {
   /* 停在路邊的機車（騎樓前） */
   yield 'x';
   /* --- 輸出 Mesh --- */
-  const add = (b, mat, cast, recv, det2) => { if (!b.p.length) return; const m = b.mesh(mat); b.p = []; b.n = []; b.uv = []; b.c = []; b.pb = []; b.i = []; /* 組裝用的原始陣列用完就丟：這一塊留下來的函式會一直抓著它們，以前每塊白佔約 26 MB */ m.castShadow = !!cast; m.receiveShadow = !!recv; m.matrixAutoUpdate = false; m.updateMatrix(); if (det2) m.userData.det = true; scene.add(m); T.meshes.push(m); return m; };
+  const add = (b, mat, cast, recv, det2) => { if (!b.p.length) return; const m = b.mesh(mat); b.p = []; b.n = []; b.uv = []; b.c = []; b.pb = []; b.i = []; /* 組裝用的原始陣列用完就丟：這一塊留下來的函式會一直抓著它們，以前每塊白佔約 26 MB */ m.castShadow = !!cast; m.receiveShadow = !!recv; m.matrixAutoUpdate = false; m.updateMatrix(); if (det2) m.userData.det = true; m.userData.tk = K + ':' + Object.keys(MAT).find(k => MAT[k] === mat) + (det2 ? 'd' : ''); /* 老街用：在街上看不到的塊不畫（kitplace.js） */ scene.add(m); T.meshes.push(m); return m; };
   add(base, MAT.groundS, false, true); const mm = add(msk, MAT.mask); if (mm) mm.renderOrder = -5; // 模板要比地面先畫
   add(gnd, MAT.ground, false, true); yield 'm-gnd'; add(bl, MAT.bld, true, true); yield 'm-bl'; add(vc, MAT.vc, true, true); yield 'm-vc'; add(det, MAT.vc, false, true, true); yield 'm-det';
   add(glow, MAT.glow); const pm = add(pool, MAT.pool); if (pm) { pm.renderOrder = 1; pm.userData.pool = true; pm.visible = MAT.pool.opacity > 0.01; }
@@ -802,7 +803,7 @@ function* buildTileGen(tx, tz, hold) {
     for (let k = 0; k < 3; k++) { const a = k * 2.1 + x, rr = 0.95 * s; vc.ell(x + Math.cos(a) * rr, 0.1 + (3.8 + k * 0.4) * s, z + Math.sin(a) * rr, 0.95 * s, 0.8 * s, 0.95 * s, { color: G.models.shade(g, 0.85 + k * 0.12), w: 6, h: 4 }); }
     thin(x, z, 0.22 * s, 3); return true;
   }
-  function underDeck(x, z) { const d = W.hwAt && W.hwAt(x, z, undefined, 2); return !!d && d.h > 0.3; } // 國道橋面底下
+  function underDeck(x, z) { if (W.kitAt(x, z)) return true; /* 細緻地標裡不放樹、路燈、電線桿 */ const d = W.hwAt && W.hwAt(x, z, undefined, 2); return !!d && d.h > 0.3; } // 國道橋面底下
   function lamp(x, z, ax, az, arm) {
     if (underDeck(x, z)) return;
     vc.tube([x, 0.1, z], [x, 7.6, z], 0.1, 0.065, 6, { color: 0x5a5d62, round: false });
@@ -819,6 +820,7 @@ function* buildTileGen(tx, tz, hold) {
     thin(x, z, 0.18, 9);
   }
   function wires(x0, z0, x1, z1, dx, dz) {
+    if (W.kitAt(x0, z0) || W.kitAt(x1, z1)) return;
     for (const k of [-0.85, 0, 0.85]) { const ox = -dz * k, oz = dx * k, a = [x0 + ox, 8.75, z0 + oz], b2 = [x1 + ox, 8.75, z1 + oz], m = [(a[0] + b2[0]) / 2, 8.3, (a[2] + b2[2]) / 2]; det.tube(a, m, 0.016, 0.016, 3, { color: 0x151515, round: false }); det.tube(m, b2, 0.016, 0.016, 3, { color: 0x151515, round: false }); }
   }
   function signalPole(q, x, z, dx, dz, hw, r) {
@@ -854,6 +856,7 @@ function* buildTileGen(tx, tz, hold) {
   /* ===== 建築 ===== */
   function laneShop(b, rc) { if (b.i >= W.firstMore && W.landmarks && W.landmarks.oldTown(b.p[0], b.p[1])) return hash(b.i, 77) < 0.72; /* 三坑老街：大多是店 */ return b.i >= W.firstMore && !!W.downtown && W.downtown(b.p[0], b.p[1]) && hash(b.i >> 2, 77) < (rc === 6 ? 0.45 : 0.12); }
   function building(b) {
+    if (b.kit) return; // 細緻地標的房子：模型在 kitplace.js
     const p = b.p, n = p.length / 2, h = b.h, fac = b.fac, wc = WALLC[fac];
     const named = b.n >= 0 ? W.name(b.n) : '', church = /教會|基督|天主|聖|禮拜|教堂/.test(named), temple = !church && (b.t === 7 || /宮|廟|寺|堂|宮$/.test(named) && !/學|紀念|活動|會館|教室|中正/.test(named) && b.a < 2500); // 教堂不要蓋成廟
     if (b.t === 6) { // 車棚、雨棚：柱子＋屋頂

@@ -82,7 +82,7 @@ T.showTitle = function () {
   T.menu.innerHTML = '';
   const last = latestSlot();
   if (last) { const i = slotInfo(last); const b = el('button', 'big', '繼續遊戲<small>存檔 ' + last + '：' + esc(i.name) + '（' + esc(i.cname) + '）・' + esc(i.date) + ' ' + esc(i.time) + '・' + esc(i.area) + '</small>'); b.onclick = () => G.loadSlot(last); T.menu.appendChild(b); }
-  const nb = el('button', last ? '' : 'big', '新遊戲<small>選角色、取名字，從中壢車站出發</small>'); nb.onclick = () => T.showSelect(); T.menu.appendChild(nb);
+  const nb = el('button', last ? '' : 'big', '新遊戲<small>選角色、取名字，從三坑老街出發</small>'); nb.onclick = () => T.showSelect(); T.menu.appendChild(nb);
   const lb = el('button', '', '讀取存檔<small>三個存檔格</small>'); lb.onclick = () => T.showSlots('load'); T.menu.appendChild(lb);
   if (G.touch && G.touch.on && document.documentElement.requestFullscreen && !document.fullscreenElement) { // 手機：全螢幕＋橫向
     const fb = el('button', '', '全螢幕（建議）<small>隱藏瀏覽器網址列，畫面比較大</small>');
@@ -116,7 +116,7 @@ T.pick = function (i, force) {
   i = (i + CHARS.length) % CHARS.length; if (i === T.ci && !force) return;
   const keep = (T.nm || '').trim(), old = CHARS[T.ci];
   T.ci = i; const c = CHARS[i];
-  G.applyChar(c); G.player.yaw = (G.world.anchors.station ? G.world.anchors.station.cyaw : 0) + Math.PI;
+  G.applyChar(c); G.player.yaw = G.world.startAt ? G.world.startAt[2] + Math.PI : (G.world.anchors.station ? G.world.anchors.station.cyaw : 0) + Math.PI; /* 背對老街，鏡頭從正面拍，後面就是整條街 */
   T.nm = keep && keep !== old.name ? keep : c.name; T.render();
 };
 /* 改外觀：只換這個角色的那份設定，重新套到玩家身上（真人模型在背景組好就換上） */

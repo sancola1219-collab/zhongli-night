@@ -20,7 +20,7 @@
   const roomAt = (x, z) => { for (const rm of ROOMS) { const b = rm.bb || (rm.bb = [Math.min(rm.poly[0], rm.poly[2], rm.poly[4], rm.poly[6]), Math.min(rm.poly[1], rm.poly[3], rm.poly[5], rm.poly[7]), Math.max(rm.poly[0], rm.poly[2], rm.poly[4], rm.poly[6]), Math.max(rm.poly[1], rm.poly[3], rm.poly[5], rm.poly[7])]); if (x < b[0] - 0.5 || x > b[2] + 0.5 || z < b[1] - 0.5 || z > b[3] + 0.5) continue; if (W.geo.pip(rm.poly, x, z)) return rm; } return null; };
   let KEEP = [];
   const plaza = (x, z, m) => !!W.landmarks && W.landmarks.plaza(x, z, m); // 火車站前的廣場
-  const keepClear = (x, z) => plaza(x, z, 1) || KEEP.some(k => (k[0] - x) * (k[0] - x) + (k[1] - z) * (k[1] - z) < 484);
+  const keepClear = (x, z) => plaza(x, z, 1) || W.kitAt(x, z) || KEEP.some(k => (k[0] - x) * (k[0] - x) + (k[1] - z) * (k[1] - z) < 484);
   function free(x, z, r) {
     if (keepClear(x, z)) return false;
     if (W.dockPath && W.dockPath(x, z, r + 0.25)) return false;

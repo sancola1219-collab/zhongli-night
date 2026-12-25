@@ -1,0 +1,11 @@
+/* 畫圖集：node tools/oldstreet/mkatlas.js [--chrome] → assets/oldstreet/atlas.webp（預覽圖在暫存資料夾 atlas.jpg、atlas.png）
+   電腦上有 @napi-rs/canvas 和 sharp 就直接在 node 裡畫（十幾秒、不用排隊等瀏覽器）；沒有才開瀏覽器畫。 */
+const path = require('path'), fs = require('fs'), { TMP, findSharp } = require('../bake/mats'), { ROOT } = require('../bake/chrome');
+const findCanvas = () => { for (const p of [process.env.CANVAS, '@napi-rs/canvas', path.join(process.env.APPDATA || '', 'npm/node_modules/clawdbot/node_modules/@napi-rs/canvas')]) { if (!p) continue; try { return require(p); } catch (e) { /* 試下一個 */ } } return null; };
+(async () => {
+  const sh = findSharp(), cv = process.argv.includes('--chrome') ? null : findCanvas(); if (!sh || !cv) { await require('../bake/chrome').run({ page: 'tools/oldstreet/atlas.html', who: '老街圖集', minmb: 350, dirs: { out: path.join(ROOT, 'assets/oldstreet'), tmp: TMP } }); return; }
+  if (cv.GlobalFonts.loadSystemFonts) cv.GlobalFonts.loadSystemFonts(); const need = ['DFKai-SB', '標楷體', 'Microsoft JhengHei', 'PMingLiU'], have = new Set(cv.GlobalFonts.families.map(f => f.family)); console.log('字型：' + need.map(f => f + (have.has(f) ? ' 有' : ' 沒有')).join('、'));
+  global.document = { createElement: () => cv.createCanvas(8, 8) }; const A = require('./atlas'), c = A.draw(), W = A.W, H = A.H, raw = Buffer.from(c.getContext('2d').getImageData(0, 0, W, H).data.buffer), o = () => sh(raw, { raw: { width: W, height: H, channels: 4 } });
+  fs.mkdirSync(TMP, { recursive: true }); fs.mkdirSync(path.join(ROOT, 'assets/oldstreet'), { recursive: true }); const f = path.join(ROOT, 'assets/oldstreet/atlas.webp'); await o().webp({ quality: 88, alphaQuality: 100, effort: 4 }).toFile(f); require('../bake/png')(path.join(TMP, 'atlas.png'), W, H, new Uint8Array(raw.buffer, raw.byteOffset, raw.length), 4);
+  await sh(await o().extract({ left: 0, top: 0, width: W, height: A.used }).png({ compressionLevel: 1 }).toBuffer()).resize(1536).flatten({ background: '#7a8a90' }).jpeg({ quality: 90 }).toFile(path.join(TMP, 'atlas.jpg')); console.log('圖集 ' + A.L.length + ' 張、用到高 ' + A.used + '／' + H + '、' + Math.round(fs.statSync(f).size / 1024) + ' KB');
+})().then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });

@@ -1,0 +1,59 @@
+'use strict';
+/* 細緻地標（一）：擺在地圖的哪裡、佔多大一塊地。
+   模型是離線做好的（tools/oldstreet 之類），資料在 assets/<名字>/：plan.js（開場就要：範圍、房子輪廓、門）、scene.bin、atlas.webp、light.webp（走近才下載，js/kitplace.js）。
+   這個檔案排在 assets/map/base.js 後面、city.js 前面：路要先改好，路網才會照新的位置建。
+   KITP.at(x, z)：這一點在不在細緻地標裡（樹、路燈、圍牆、攤子、路邊停車都不放進來）。 */
+(function () {
+const RG = window.MAPRG, M = window.ZHONGLI_MAP;
+/* 每個地標：pos、ry＝擺的位置和轉的角度；roads(M, 工具)＝要改的路；spots＝任務和店家的定位點 */
+const PLACE = {
+  oldstreet: {
+    name: '三坑老街', pos: [2194.35, 0.065, 12113.37], ry: 0.8692, id0: 9000000,
+    /* 要改的路。座標是地標自己的 (s, q)：第一個、最後一個點用來找是哪條路；p 是新的走法（null＝那一點不動）；j 是路口在第幾個點 */
+    roads: [
+      { nm: '三坑老街', a: [-104.04, 10.49], b: [84.69, -0.29], w: 3.4, kit: 1, p: [null, [-98, 9.6], [-90, 10], [-80, 11], [-66, 12.4], [-48, 14.1], [-36, 15.2], [-28, 15], [-20, 13.4], [-14, 11.6], [-8, 7.9], [-3.5, 4.4], [0, 1], [3, -1.6], [7, -2.35], [30, -2.7], [46, -2.8], [60, -2.7], [72, -2.7], [87.3, -2.65]], j: [0, 19] }, // 街道真正的彎法（量街景得來）；kit：路面是地標自己的，不畫柏油
+      { nm: '三坑老街', a: [84.69, -0.29], b: [89.72, -31.89], p: [[87.3, -2.65], [88.3, -9], [89, -20], [89.6, -36.2]], j: [0, 3] },
+      { nm: '永福路255巷', a: [84.69, -0.29], ins: [[88.9, 3], [88.9, 13]], drop: 2 }, // 從大樓旁邊走，不穿過房子
+    ],
+    joints: [[84.69, -0.29, 87.3, -2.65], [89.72, -31.89, 89.6, -36.2]], // 路口搬家：從哪裡搬到哪裡，接在那裡的路都跟著動
+    spots: { ltOld: [24.6, -2.6, 24.6, -4.15] }, // 地標中心、老街小吃站的地方（地標自己的座標）
+    pool: { y: -0.215, b: [[-78, 8.6], [-71.65, 8.56], [-69.94, 8.58], [-69.4, 8.68], [-69.27, 8.86], [-68.9, 8.83], [-68.55, 8.64], [-68.1, 8.7], [-67.75, 8.52], [-66.7, 8.38], [-65.7, 8.28], [-65.35, 8.42], [-65.05, 8.78]], f: [[-78, 8.97], [-73.5, 9.04], [-71.31, 9.12], [-69.86, 9.42], [-69.38, 9.51], [-68.95, 9.55], [-68.52, 9.62], [-67.75, 9.75], [-67.33, 9.79], [-66.65, 9.87], [-65.95, 9.88], [-65.55, 9.74], [-65.05, 8.82]] }, // 洗衣池的水面：後緣、前緣
+    street: [-24, -14, 95, 9], start: [9.5, -2.55, Math.PI / 2], // 新遊戲從這裡出發，面向永福宮
+    people: { oDe: [90.4, -6.6, -Math.PI / 2, '永福宮前'], oChen: [-17.5, 9.4, 0, '老街街口'], oZhu: [25, -0.7, Math.PI, '老街中間'], oBike: [22.6, -1.3, Math.PI / 2, '老街中間'], oTaxi: [-24, 12.3, Math.PI / 2, '老街街口'], oTemple: [86.5, -1.2, -Math.PI / 2, '永福宮'] }, // 接任務的人和任務地點：位置、朝哪邊、名字
+  },
+};
+const KITP = window.KITP = { list: [], place: PLACE };
+const pip = (p, x, z) => { let c = false; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c; };
+/* 照上面的表改路。路口在每條路上都是同一個點，所以搬路口要把接在那裡的路一起改 */
+function reroute(K, o) {
+  const at = (r, end) => { const n = r.p.length; return K.local(r.p[end ? n - 2 : 0], r.p[end ? n - 1 : 1]); }, same = (q, c) => Math.hypot(q[0] - c[0], q[1] - c[1]) < 1.5, near = M.roads.filter(r => { for (let i = 0; i < r.p.length; i += 2) if (r.p[i] > K.bb[0] - 60 && r.p[i] < K.bb[2] + 60 && r.p[i + 1] > K.bb[1] - 60 && r.p[i + 1] < K.bb[3] + 60) return true; return false; }), jt = (o.joints || []).map(q => { for (const r of near) for (let k = 0; k < r.j.length; k += 2) { const v = r.j[k], c = K.local(r.p[2 * v], r.p[2 * v + 1]); if (same(c, q)) return [r.j[k + 1], K.world(q[2], q[3])]; } return null; });
+  K.roads = []; for (const e of o.roads || []) {
+    const r = near.find(q => q.n >= 0 && M.names[q.n] === e.nm && same(at(q), e.a) && (!e.b || same(at(q, 1), e.b))); if (!r) { console.warn('找不到要改的路 ' + e.nm); continue; } K.roads.push(r); if (e.w) r.w = e.w; if (e.kit) r.kit = 1;
+    if (e.p) { const p = []; e.p.forEach(c => p.push(...(c ? K.world(c[0], c[1]) : [r.p[0], r.p[1]]))); const j = []; for (let k = 0; k < r.j.length; k += 2) j.push(k ? e.j[1] : e.j[0], r.j[k + 1]); r.p = p; r.j = j; }
+    else { const q = Array.from(r.p), add = []; for (const c of e.ins) add.push(...K.world(c[0], c[1])); q.splice(2, (e.drop - 1) * 2, ...add); const d = e.ins.length - (e.drop - 1); r.p = q; r.j = r.j.map((v, k) => k % 2 || v === 0 ? v : v + d); }
+  }
+  for (const q of jt) if (q) for (const r of M.roads) for (let k = 0; k < r.j.length; k += 2) if (r.j[k + 1] === q[0]) { r.p = Array.from(r.p); r.p[2 * r.j[k]] = q[1][0]; r.p[2 * r.j[k] + 1] = q[1][1]; }
+}
+KITP.setHide = (name, s) => { const o = PLACE[name]; if (!o) return; o.hide = new Set(); for (const g of s.split(' ')) { const [k, l] = g.split('='); for (const c of l.split('.')) o.hide.add(c + ':' + k); } };
+KITP.plan = function (name, d) { // assets/<名字>/plan.js 呼叫
+  const o = PLACE[name]; if (!o || !M) return; const c = Math.cos(o.ry), s = Math.sin(o.ry), px = o.pos[0], pz = o.pos[2], F = d.foot;
+  const G = new Uint8Array(F.w * F.h); { let k = 0, v = 0; for (const q of F.s.split(' ')) { const n = parseInt(q, 36); if (v) G.fill(1, k, k + n); k += n; v ^= 1; } }
+  const K = { name, label: o.name, o, d, ry: o.ry, pos: o.pos, local: (x, z) => { x -= px; z -= pz; return [x * c - z * s, x * s + z * c]; }, world: (x, z) => [x * c + z * s + px, -x * s + z * c + pz] };
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const q = K.world(F.x0 + a * F.w * F.d, F.z0 + b * F.h * F.d); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } K.bb = [x0, z0, x1, z1];
+  K.at = (x, z) => { if (x < x0 || x > x1 || z < z0 || z > z1) return false; const q = K.local(x, z), i = Math.floor((q[0] - F.x0) / F.d), j = Math.floor((q[1] - F.z0) / F.d); return i >= 0 && j >= 0 && i < F.w && j < F.h && G[j * F.w + i] === 1; };
+  K.houses = d.houses.map((h, k) => { const p = []; for (let i = 0; i < h[1].length; i += 2) p.push(...K.world(h[1][i], h[1][i + 1])); let a = 0; const bb = [1e9, 1e9, -1e9, -1e9]; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) { a += p[j] * p[i + 1] - p[i] * p[j + 1]; bb[0] = Math.min(bb[0], p[i]); bb[2] = Math.max(bb[2], p[i]); bb[1] = Math.min(bb[1], p[i + 1]); bb[3] = Math.max(bb[3], p[i + 1]); }
+    if (a < 0) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); p.length = 0; p.push(...q); } // 統一成逆時針
+    return { i: o.id0 + k, bb, make: () => ({ p, t: 3, a: Math.round(Math.abs(a) / 2), h: h[0], n: -1, m: 1, g: 1, f: 0, bb: bb.slice(), cx: 0, cz: 0, fac: 0, cp: null, stT: 1, ft: { t: 'kit', k: -1, A: 0, D: 0 }, kit: { K, k } }) }; }); // m：碰撞用模型自己的；stT：樓梯怪不要選這裡
+  KITP.list.push(K);
+  reroute(K, o);
+  if (o.spots && M.spots) for (const q of M.spots) { const t = o.spots[q[0]]; if (!t) continue; const a = K.world(t[0], t[1]), b = K.world(t[2], t[3]); q[1] = a[0]; q[2] = a[1]; q[3] = b[0]; q[4] = b[1]; }
+};
+KITP.get = (x, z) => { for (const K of KITP.list) if (K.at(x, z)) return K; return null; };
+KITP.at = (x, z) => { for (const K of KITP.list) if (K.at(x, z)) return true; return false; };
+/* 分區拆開的時候：壓到地標的舊房子不要（region.js 呼叫） */
+RG.drop = b => { for (const K of KITP.list) { const B = K.bb, q = b.bb; if (q[2] < B[0] || q[0] > B[2] || q[3] < B[1] || q[1] > B[3]) continue; const p = b.p, n = p.length;
+  for (let i = 0; i < n; i += 2) { const j = (i + 2) % n, L = Math.max(1, Math.ceil(Math.hypot(p[j] - p[i], p[j + 1] - p[i + 1]) / 1.5)); for (let k = 0; k < L; k++) if (K.at(p[i] + (p[j] - p[i]) * k / L, p[i + 1] + (p[j + 1] - p[i + 1]) * k / L)) return true; }
+  for (let x = q[0] + 1; x < q[2]; x += 2) for (let z = q[1] + 1; z < q[3]; z += 2) if (pip(p, x, z) && K.at(x, z)) return true; } return false; };
+/* 分區拆開的時候：地標自己的房子放進去（只有輪廓，地圖、門、怪物用） */
+RG.extra = C => { const out = []; for (const K of KITP.list) for (const h of K.houses) if (h.bb[2] >= C.x0 && h.bb[0] < C.x1 && h.bb[3] >= C.z0 && h.bb[1] < C.z1) out.push(h); return out; };
+})();

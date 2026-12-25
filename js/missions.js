@@ -5,8 +5,8 @@ const W = G.world, E = G.ent, FX = G.fx;
 const MS = G.missions = { defs: [], givers: [], active: null, done: {}, idx: -1, timer: -1, ctx: null, marker: null, target: null };
 
 const GIVERS = [
-  { id: 'chen', name: '運將老陳', at: () => W.spot('station', 14, 0), icon: '運', idle: '最近生意普普，改天再來找我。', look: { shirt: 0xe0a92a, top: 'long', pants: 0x2b3442, skin: 0xe0ac69, hair: 0xb4b4b0, hairStyle: 'short', shoes: 'leather', glasses: 'clear', build: 1.08 } },
-  { id: 'zhu', name: '阿珠姨', at: () => W.spot('market', -8, 4), icon: '雞', idle: '今天訂單都送完了，謝謝你喔少年欸！', look: { female: true, shirt: 0xb3202b, top: 'apron', inner: 0x6f5fb8, pants: 0x2c3446, skin: 0xf1c9a5, hair: 0x4a2416, hairStyle: 'bun', shoes: 'slipper', build: 1.1, scale: 0.94 } },
+  { id: 'chen', name: '運將老陳', at: () => W.spot('oChen'), icon: '運', idle: '最近生意普普，改天再來找我。', look: { shirt: 0xe0a92a, top: 'long', pants: 0x2b3442, skin: 0xe0ac69, hair: 0xb4b4b0, hairStyle: 'short', shoes: 'leather', glasses: 'clear', build: 1.08 } },
+  { id: 'zhu', name: '阿珠姨', at: () => W.spot('oZhu'), icon: '雞', idle: '今天訂單都送完了，謝謝你喔少年欸！', look: { female: true, shirt: 0xb3202b, top: 'apron', inner: 0x6f5fb8, pants: 0x2c3446, skin: 0xf1c9a5, hair: 0x4a2416, hairStyle: 'bun', shoes: 'slipper', build: 1.1, scale: 0.94 } },
   { id: 'bao', name: '豹哥', at: () => W.spot('betel'), icon: '豹', idle: '現在沒事。有事我會找你。', look: { shirt: 0xb07c34, top: 'tee', pants: 0x141416, skin: 0xc68642, hair: 0x141414, hairStyle: 'buzz', glasses: 'sun', chain: true, shoes: 'leather', build: 1.14, scale: 1.04 } },
   { id: 'yi', name: '黑手阿義', at: () => W.spot('garage', 0, 3), icon: '義', idle: '最近沒有「特別」的單，要修車自己開進來。', look: { shirt: 0x2f4f78, top: 'long', pants: 0x223e60, skin: 0xe0ac69, hair: 0x141414, hairStyle: 'short', hat: 'cap', hatColor: 0xc0392b, shoes: 'leather' } },
   { id: 'ma', name: '飆仔小馬', at: () => W.spot('river', 6, 0), icon: '飆', idle: '想再比一場隨時來。', look: { shirt: 0x7d3fb0, top: 'jacket', inner: 0xe8e8e8, pants: 0x1a1a1c, skin: 0xf1c9a5, hair: 0xa98a5e, hairStyle: 'short', shoes: 'sneaker', shoe: 0xf1c40f, scale: 0.98 } },
@@ -62,21 +62,21 @@ MS.defs = [
   { id: 'm3', giver: 'chen', name: '排班運將', reward: 1200, repeat: true,
     intro: ['肖年欸，會開車嗎？', '我腰閃到，今天沒辦法跑車。你幫我跑三趟，車資算你的。', '記得：客人上下車要把車停好，開太慢客人會生氣喔！'],
     steps: [
-      { t: 'do', fn(c) { const q = W.spotRoad('station'); c.veh = E.spawnVehicle('taxi', q.x, q.z, q.yaw, { fuel: 1 }); c.veh.mission = true; c.vehs.push(c.veh); c.needVeh = true; } },
+      { t: 'do', fn(c) { const q = W.spotRoad('oTaxi'); c.veh = E.spawnVehicle('taxi', q.x, q.z, q.yaw, { fuel: 1 }); c.veh.mission = true; c.vehs.push(c.veh); c.needVeh = true; } },
       { t: 'getin', text: '坐上老陳的計程車（按 F）' },
     ].concat(
-      fare('hospital', 'sogo'),
-      fare('temple', 'cycu'),
-      fare('market', 'station')
+      fare('ltDam', 'ltHakka'),
+      fare('oPolice', 'oSchool'),
+      fare('oPark', 'oTaxi')
     ) },
   { id: 'm1', giver: 'zhu', name: '雞排快遞', reward: 800, repeat: true,
     intro: ['少年欸！你來得正好啦！', '外送小弟今天請假，我這邊三份雞排訂單沒人送。', '機車借你騎，送慢了客人會給一星負評喔！快去快去！'],
     steps: [
-      { t: 'do', fn(c) { const q = W.spot('market', -3, 6); c.veh = E.spawnVehicle('scooter', q.x, q.z, q.yaw, { color: 0xe91e63, fuel: 1, box: 0xff8fb1 }); c.veh.mission = true; c.vehs.push(c.veh); } },
+      { t: 'do', fn(c) { const q = W.spot('oBike'); c.veh = E.spawnVehicle('scooter', q.x, q.z, q.yaw, { color: 0xe91e63, fuel: 1, box: 0xff8fb1 }); c.veh.mission = true; c.vehs.push(c.veh); } },
       { t: 'getin', text: '騎上阿珠姨的粉紅外送機車（按 F）' },
-      { t: 'goto', at: curb('police'), r: 8, time: () => legTime(W.spot('market'), W.spot('police'), 12, 20), text: () => '把雞排送到【' + nm('police') + '】門口（值班警察訂的）' },
-      { t: 'goto', at: curb('hospital'), r: 8, time: () => legTime(W.spot('police'), W.spot('hospital'), 12, 10), add: true, text: () => '下一單：送到【' + nm('hospital') + '】門口' },
-      { t: 'goto', at: curb('station'), r: 8, time: () => legTime(W.spot('hospital'), W.spot('station'), 12, 10), add: true, text: '最後一單：送到【中壢車站】前' },
+      { t: 'goto', at: curb('oPolice'), r: 8, time: () => legTime(W.spot('oZhu'), W.spot('oPolice'), 12, 25), text: () => '把雞排送到【' + nm('oPolice') + '】門口（值班警察訂的）' },
+      { t: 'goto', at: curb('oSchool'), r: 8, time: () => legTime(W.spot('oPolice'), W.spot('oSchool'), 12, 15), add: true, text: () => '下一單：送到【' + nm('oSchool') + '】門口' },
+      { t: 'goto', at: curb('oTaxi'), r: 8, time: () => legTime(W.spot('oSchool'), W.spot('oTaxi'), 12, 15), add: true, text: '最後一單：送到【三坑老街】的街口' },
     ] },
   { id: 'm2', giver: 'bao', name: '討債公司', reward: 1500,
     intro: ['你就是新來的？看起來還算有擋頭。', '有個叫阿猴的，欠我二十萬三個月沒還，整天躲在中正公園裡喝酒。', '去「提醒」他一下。對方有三個人，空手去會被打爆——夜市旁邊有根球棒，五金行也有賣。'],
@@ -144,7 +144,7 @@ function avail(m) {
 MS.avail = avail;
 MS.init = function () {
   for (const g of GIVERS) {
-    const q = g.at(); g.x = q.x; g.z = q.z; g.yaw = (q.yaw || 0) + Math.PI / 2;
+    const q = g.at(); g.x = q.x; g.z = q.z; g.yaw = q.face ? q.yaw : (q.yaw || 0) + Math.PI / 2;
     g.npc = E.spawnNPC({ type: 'giver', state: 'idle', name: g.name, x: g.x, z: g.z, yaw: g.yaw, look: g.look, hp: 9999, mission: true, keep: true });
     MS.givers.push(g);
   }

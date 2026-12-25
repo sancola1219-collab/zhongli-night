@@ -1,0 +1,3 @@
+<!DOCTYPE html><meta charset="utf-8"><title>轉 webp</title><script>
+(async () => { try { const L = JSON.parse(await (await fetch('/@tmp/webp.json')).text()); for (const f of L) { const bm = await createImageBitmap(await (await fetch('/@tmp/' + f.png)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); const b = await new Promise(r => c.toBlob(r, 'image/webp', f.q)); await save('root/' + f.out, b); log(f.out + ' ' + bm.width + '×' + bm.height + ' ' + Math.round(b.size / 1024) + ' KB'); } done(); } catch (e) { fail(e); } })();
+</script>

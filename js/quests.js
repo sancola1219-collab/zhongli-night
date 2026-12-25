@@ -1,4 +1,4 @@
-/* 闖關任務：中壢車站前的「任務仲介 阿德」，十關，過一關才開下一關（打敵人、找東西、幫助別人）。
+/* 闖關任務：三坑老街永福宮前的「任務仲介 阿德」，十關，過一關才開下一關（打敵人、找東西、幫助別人）。
    沿用 missions.js 的任務引擎（goto／getin／kill／pickup／custom 步驟），這裡另外做：
    護送（有人跟著你走）、搜尋（只給範圍，靠「很遠／近了／就在附近」的提示找東西）、載人（停到他旁邊他會上車）、追扒手 */
 (function () {
@@ -110,28 +110,28 @@
   /* ---------- 十關 ---------- */
   const LV = [
     { id: 'q1', kind: '幫助', name: '第 1 關：迷路的阿嬤', reward: 600,
-      intro: ['歡迎來到「闖關任務」。我這裡的委託，有打架的、找東西的，也有幫人的。', '第一關簡單：中正公園有個阿嬤迷路了，家人拜託我們找人。', '找到她，陪她走回家。阿嬤走得慢，你也別跑太快。'],
+      intro: ['歡迎來到「闖關任務」。我這裡的委託，有打架的、找東西的，也有幫人的。', '第一關簡單：生態公園有個阿嬤迷路了，家人拜託我們找人。', '找到她，陪她走回家。阿嬤走得慢，你也別跑太快。'],
       steps: [
-        { t: 'goto', at: () => spot('park'), r: 22, text: () => '前往【' + nm('park') + '】找迷路的阿嬤',
-          enter(c) { c.ama = person(c, freeNear(spot('park'), 6, 18), { name: '阿嬤', look: look({ female: true, old: true, hairStyle: 'bun', hair: 0xd8d8d8, top: 'long', shirt: 0x8e2a6a, bottom: 'pants', pants: 0x3a3a46, shoes: 'slipper', hat: null, bag: null, scale: 0.88 }), hp: 80 }); } },
+        { t: 'goto', at: () => spot('oPark'), r: 22, text: () => '前往【' + nm('oPark') + '】找迷路的阿嬤',
+          enter(c) { c.ama = person(c, freeNear(spot('oPark'), 6, 18), { name: '阿嬤', look: look({ female: true, old: true, hairStyle: 'bun', hair: 0xd8d8d8, top: 'long', shirt: 0x8e2a6a, bottom: 'pants', pants: 0x3a3a46, shoes: 'slipper', hat: null, bag: null, scale: 0.88 }), hp: 80 }); } },
         meet('ama', '少年欸……我出來散步，找不到回家的路了。我家就在附近的巷子裡。', '找到阿嬤（頭上有藍綠色光環），走過去跟她說話'),
         escort('ama', c => homeDoor(c.ama), 3.5, '陪阿嬤走回家（黃圈是她家門口）'),
         { t: 'do', fn(c) { say(c.ama, '到了到了！真是好孩子，這個紅包你拿去喝飲料。', 4); } },
       ] },
-    { id: 'q2', kind: '找東西', name: '第 2 關：老街溪的錢包', reward: 900, req: ['q1'],
-      intro: ['有位小姐在老街溪邊慢跑，錢包掉了，裡面有她媽媽的照片。', '她只記得掉在河邊步道附近。', '我給你範圍，東西自己找——越靠近，你的直覺會越清楚。'],
+    { id: 'q2', kind: '找東西', name: '第 2 關：大圳邊的錢包', reward: 900, req: ['q1'],
+      intro: ['有位小姐在石門大圳邊慢跑，錢包掉了，裡面有她媽媽的照片。', '她只記得掉在水圳旁邊的路上。', '我給你範圍，東西自己找——越靠近，你的直覺會越清楚。'],
       steps: [
-        { t: 'goto', at: () => spot('river'), r: 14, text: () => '前往【' + nm('river') + '】找失主',
-          enter(c) { c.owner = person(c, freeNear(spot('river'), 2, 6), { name: '慢跑的小姐', look: look({ female: true, top: 'tee', shirt: 0xe84a7a, bottom: 'shorts', shoes: 'sneaker', hairStyle: 'pony', hat: null, bag: null }) }); } },
-        meet('owner', '拜託你！錢包是咖啡色的，應該掉在這附近的步道邊。', '跟慢跑的小姐說話'),
-        search(() => spot('river'), 24, 'wallet', '咖啡色皮夾', '在紫色圈圈裡找咖啡色皮夾'),
+        { t: 'goto', at: () => spot('oCanal'), r: 14, text: () => '前往【' + nm('oCanal') + '】找失主',
+          enter(c) { c.owner = person(c, freeNear(spot('oCanal'), 2, 6), { name: '慢跑的小姐', look: look({ female: true, top: 'tee', shirt: 0xe84a7a, bottom: 'shorts', shoes: 'sneaker', hairStyle: 'pony', hat: null, bag: null }) }); } },
+        meet('owner', '拜託你！錢包是咖啡色的，應該掉在這附近的路邊。', '跟慢跑的小姐說話'),
+        search(() => spot('oCanal'), 24, 'wallet', '咖啡色皮夾', '在紫色圈圈裡找咖啡色皮夾'),
         meet('owner', '就是這個！照片還在……謝謝你，真的謝謝你。', '把錢包還給慢跑的小姐'),
       ] },
-    { id: 'q3', kind: '打倒', name: '第 3 關：夜市扒手', reward: 1300, req: ['q2'],
-      intro: ['中壢觀光夜市最近有個扒手，專搶阿姨的包包。', '你去夜市晃晃，他一出手就追上去把他撂倒，把包包拿回來。', '別讓他跑掉——他跑得很快，騎車追也可以。'],
+    { id: 'q3', kind: '打倒', name: '第 3 關：老街扒手', reward: 1300, req: ['q2'],
+      intro: ['老街這裡最近有個扒手，專搶阿姨的包包。', '你去街頭晃晃，他一出手就追上去把他撂倒，把包包拿回來。', '別讓他跑掉——他跑得很快，騎車追也可以。'],
       steps: [
-        { t: 'goto', at: () => spot('market'), r: 16, text: () => '前往【' + nm('market') + '】',
-          enter(c) { const q = freeNear(spot('market'), 2, 8); c.vic = person(c, q, { name: '王阿姨', look: look({ female: true, old: true, hairStyle: 'perm', top: 'tee', shirt: 0x2a6a8e, bottom: 'pants', hat: null, bag: null }) }); c.thief = foe(c, freeNear(q, 3, 6), { name: '扒手', hp: 60, look: look({ female: false, bottom: 'pants', top: 'jacket', shirt: 0x2a2a2e, inner: 0x2a2a2e, pants: 0x1c1c1e, hat: 'cap', hatColor: 0x111111, mask: true, bag: null }) }); } },
+        { t: 'goto', at: () => spot('ltOld'), r: 12, text: () => '前往【' + nm('ltOld') + '】的街頭',
+          enter(c) { const q = freeNear(spot('ltOld'), 2, 8); c.vic = person(c, q, { name: '王阿姨', look: look({ female: true, old: true, hairStyle: 'perm', top: 'tee', shirt: 0x2a6a8e, bottom: 'pants', hat: null, bag: null }) }); c.thief = foe(c, freeNear(q, 3, 6), { name: '扒手', hp: 60, look: look({ female: false, bottom: 'pants', top: 'jacket', shirt: 0x2a2a2e, inner: 0x2a2a2e, pants: 0x1c1c1e, hat: 'cap', hatColor: 0x111111, mask: true, bag: null }) }); } },
         { t: 'custom', text: c => '追上扒手把他撂倒！（他離你 ' + Math.round(dist(P(), c.thief)) + ' m）', exit: clearMarks,
           enter(c) { say(c.vic, '搶劫啊！！我的包包！', 3); c.thief.fast = 5.4; },
           update(c) { const n = c.thief, p = P(); if (n.hp <= 0) return true; if (dist(p, n) > 160) return failLater(c, '扒手跑掉了……');
@@ -140,60 +140,60 @@
         meet('vic', '我的包包！少年欸，你是好人！', '把包包還給王阿姨'),
       ] },
     { id: 'q4', kind: '幫助', name: '第 4 關：送醫急救', reward: 1600, req: ['q3'],
-      intro: ['全家便利商店門口有個大叔中暑昏倒了，救護車塞在路上。', '找一台車——借的、搶的都行——把他送到天晟醫院。', '時間很趕，路上別撞車。'],
+      intro: ['石門那邊的便利商店門口有個大叔中暑昏倒了，救護車塞在路上。', '找一台車——借的、搶的都行——把他送到龍潭的國軍醫院。', '時間很趕，路上別撞車。'],
       steps: [
-        { t: 'goto', at: () => spot('cvs'), r: 14, text: () => '前往【' + nm('cvs') + '】',
-          enter(c) { c.sick = person(c, freeNear(spot('cvs'), 2, 6), { name: '中暑的大叔', look: look({ female: false, bottom: 'pants', old: true, top: 'tank', shirt: 0xf2f2f2, bottom: 'shorts', shoes: 'slipper', hat: null, bag: null }) }); c.sick.state = 'down'; c.sick.downT = 9999; } },
+        { t: 'goto', at: () => spot('oCvs'), r: 14, text: () => '前往石門的【' + nm('oCvs') + '】',
+          enter(c) { c.sick = person(c, freeNear(spot('oCvs'), 2, 6), { name: '中暑的大叔', look: look({ female: false, bottom: 'pants', old: true, top: 'tank', shirt: 0xf2f2f2, bottom: 'shorts', shoes: 'slipper', hat: null, bag: null }) }); c.sick.state = 'down'; c.sick.downT = 9999; } },
         pickUp('sick', '找一台汽車（可以搶車），開到大叔旁邊'),
-        dropOff(() => W.spotRoad('hospital'), () => '快把大叔送到【' + nm('hospital') + '】！', 10, 40, '醫生說還好送得快……謝謝你救了我一命。'),
+        dropOff(() => W.spotRoad('ltHosp'), () => '快把大叔送到【' + nm('ltHosp') + '】！', 10, 40, '醫生說還好送得快……謝謝你救了我一命。'),
       ] },
     { id: 'q5', kind: '打倒', name: '第 5 關：收保護費的混混', reward: 2200, req: ['q4'],
-      intro: ['中油加油站的老闆被一群混混勒索，每個月要交「清潔費」。', '他不敢報警，怕被報復。', '去把那四個人教訓一頓。他們有棍子，小心。'],
+      intro: ['龍潭加油站的老闆被一群混混勒索，每個月要交「清潔費」。', '他不敢報警，怕被報復。', '去把那四個人教訓一頓。他們有棍子，小心。'],
       steps: [
-        { t: 'goto', at: () => spot('gas'), r: 20, text: () => '前往【' + nm('gas') + '】',
-          enter(c) { const q = spot('gas'); c.boss = person(c, freeNear(q, 2, 5), { name: '加油站老闆', look: look({ female: false, bottom: 'pants', top: 'vest', inner: 0x2e7d32, shirt: 0x2e7d32, bottom: 'pants', hat: 'cap', hatColor: 0x2e7d32, bag: null }) });
+        { t: 'goto', at: () => spot('ltGas'), r: 20, text: () => '前往龍潭的【' + nm('ltGas') + '】',
+          enter(c) { const q = spot('ltGas'); c.boss = person(c, freeNear(q, 2, 5), { name: '加油站老闆', look: look({ female: false, bottom: 'pants', top: 'vest', inner: 0x2e7d32, shirt: 0x2e7d32, bottom: 'pants', hat: 'cap', hatColor: 0x2e7d32, bag: null }) });
             for (let i = 0; i < 4; i++) foe(c, freeNear(q, 3, 9), { name: i ? '混混' : '帶頭的阿明', hp: i ? 110 : 160, weapon: ['bat', 'bat', 'knife', null][i] || undefined }); } },
         { t: 'kill', text: c => '教訓收保護費的混混（剩 ' + alive(c) + ' 人）', enter(c) { const lead = c.targets[0]; say(lead, '看三小？想幫他出頭喔？', 3); attack(c); } },
         meet('boss', '他們以後應該不敢再來了……這點心意你收下。', '跟加油站老闆說一聲'),
       ] },
     { id: 'q6', kind: '找東西', name: '第 6 關：拜拜的三樣東西', reward: 2800, req: ['q5'],
-      intro: ['仁海宮的廟公今晚要辦法會，三樣東西被風吹得到處都是。', '一把香在中正公園、金紙在老街溪邊、平安符掉在廟附近。', '九分鐘內找齊送回廟裡，晚了法會就趕不上了。'],
+      intro: ['永福宮的廟公今晚要辦法會，三樣東西被風吹得到處都是。', '一把香在生態公園、金紙在石門大圳邊、平安符掉在廟附近。', '九分鐘內找齊送回廟裡，晚了法會就趕不上了。'],
       steps: [
-        search(() => spot('park'), 20, 'incense', '一把香', '第一樣：在中正公園找一把香', false),
-        search(() => spot('river'), 20, 'gold', '一疊金紙', '第二樣：在老街溪邊找一疊金紙', true),
-        search(() => spot('temple'), 18, 'charm', '平安符', '第三樣：在仁海宮附近找平安符', true),
-        { t: 'goto', at: () => spot('temple'), r: 6, keep: true, text: '把三樣東西送回【仁海宮】',
-          enter(c) { c.keeper = person(c, freeNear(spot('temple'), 1, 3), { name: '廟公', look: look({ female: false, bottom: 'pants', old: true, top: 'long', shirt: 0xd8c27a, bottom: 'pants', hat: null, bag: null, glasses: 'clear' }) }); },
+        search(() => spot('oPark'), 20, 'incense', '一把香', '第一樣：在生態公園找一把香', false),
+        search(() => spot('oCanal'), 20, 'gold', '一疊金紙', '第二樣：在石門大圳邊找一疊金紙', true),
+        search(() => spot('oTemple'), 14, 'charm', '平安符', '第三樣：在永福宮附近找平安符', true),
+        { t: 'goto', at: () => spot('oTemple'), r: 6, keep: true, text: '把三樣東西送回【永福宮】',
+          enter(c) { c.keeper = person(c, freeNear(spot('oTemple'), 1, 3), { name: '廟公', look: look({ female: false, bottom: 'pants', old: true, top: 'long', shirt: 0xd8c27a, bottom: 'pants', hat: null, bag: null, glasses: 'clear' }) }); },
           exit(c) { say(c.keeper, '都找齊了！神明會保佑你的。', 4); } },
       ],
       start(c) { MS.timer = 540; } },
     { id: 'q7', kind: '幫助', name: '第 7 關：趕考的學生', reward: 3500, req: ['q6'],
-      intro: ['有個高中生睡過頭，等一下要去中央大學考試。', '公車已經開走了，他在中壢車站前急得快哭了。', '載他過去，一定要在開考前到。'],
+      intro: ['有個高中生睡過頭，等一下要去客家文化館考客語認證。', '公車已經開走了，他在老街的街口急得快哭了。', '載他過去，一定要在開考前到。'],
       steps: [
-        { t: 'goto', at: () => spot('station', 6, -4), r: 14, text: '前往【中壢車站】前找考生',
-          enter(c) { c.stu = person(c, freeNear(spot('station', 6, -4), 2, 6), { name: '考生小宇', look: look({ female: false, bottom: 'pants', top: 'long', shirt: 0xf2f2f2, bottom: 'pants', pants: 0x2a3a5a, bag: 'backpack', hat: null }) }); } },
+        { t: 'goto', at: () => spot('oTaxi'), r: 14, text: '前往【三坑老街】的街口找考生',
+          enter(c) { c.stu = person(c, freeNear(spot('oTaxi'), 2, 6), { name: '考生小宇', look: look({ female: false, bottom: 'pants', top: 'long', shirt: 0xf2f2f2, bottom: 'pants', pants: 0x2a3a5a, bag: 'backpack', hat: null }) }); } },
         pickUp('stu', '找一台汽車（可以搶車），開到考生旁邊'),
-        dropOff(() => W.spotRoad('ncu'), () => '在開考前把考生送到【' + nm('ncu') + '】', 13, 45, '趕上了！考完請你喝珍奶！'),
+        dropOff(() => W.spotRoad('ltHakka'), () => '在開考前把考生送到【' + nm('ltHakka') + '】', 13, 45, '趕上了！考完請你喝珍奶！'),
       ] },
     { id: 'q8', kind: '打倒＋找東西', name: '第 8 關：搶回軍火', reward: 5000, req: ['q7'],
-      intro: ['醫院旁邊老K的店被偷了一箱貨，聽說藏在振宇五金後面。', '那群人有槍。我建議你先去老K那裡買把像樣的傢伙。', '把箱子拿回來還給老K，他不會虧待你。'],
+      intro: ['中壢的老K要送來的一箱貨，半路被人劫走了，聽說那群人躲在三坑外面的田邊空地。', '那群人有槍，記得帶像樣的傢伙。', '把箱子拿回來給我，我轉交給老K，他不會虧待你。'],
       steps: [
-        { t: 'goto', at: () => spot('hardware'), r: 26, text: () => '前往【' + nm('hardware') + '】附近',
-          enter(c) { const q = spot('hardware'), W5 = ['pistol', 'pistol', 'smg', 'smg', 'shotgun'];
+        { t: 'goto', at: () => spot('oShed'), r: 26, text: () => '前往【' + nm('oShed') + '】附近',
+          enter(c) { const q = spot('oShed'), W5 = ['pistol', 'pistol', 'smg', 'smg', 'shotgun'];
             for (let i = 0; i < 5; i++) foe(c, freeNear(q, 6, 18), { name: '偷貨的', hp: 120, weapon: W5[i] });
             c.gboss = foe(c, freeNear(q, 8, 14), { name: '大頭', hp: 220, weapon: 'rifle', look: look({ female: false, bottom: 'pants', top: 'jacket', shirt: 0x1a1a1a, inner: 0x8e2a2a, pants: 0x1c1c1e, glasses: 'sun', chain: true, hairStyle: 'buzz', bag: null }) }); } },
         { t: 'kill', text: c => '幹掉偷貨的人（剩 ' + alive(c) + ' 人）', enter(c) { say(c.gboss, '老K派你來的？想得美！開火！', 3); attack(c); } },
         { t: 'pickup', text: '拿起被偷的槍箱', enter(c) { c.pk = dropItem(c, c.gboss, 'case', '老K的槍箱'); } },
-        { t: 'goto', at: () => { const s = W.shops.find(o => /老K/.test(o.name || '')); return s ? { x: s.x, z: s.z } : spot('hospital'); }, r: 5, text: '把槍箱送回醫院旁的【老K 地下槍店】',
-          exit() { const p = P(); p.weapons.rifle = true; if (p.ammo.rifle !== undefined) p.ammo.rifle += 90; UI.sub('老K：有種。這把步槍和子彈送你。', 4); } },
+        { t: 'goto', at: () => giverPos(), r: 3.5, text: '把槍箱帶回永福宮前，交給【任務仲介 阿德】',
+          exit() { const p = P(); p.weapons.rifle = true; if (p.ammo.rifle !== undefined) p.ammo.rifle += 90; UI.sub('阿德：老K 說你有種，這把步槍和子彈送你。他的店在中壢的醫院旁邊，有空去坐坐。', 5); } },
       ] },
     { id: 'q9', kind: '幫助＋打倒', name: '第 9 關：保護證人', reward: 6500, req: ['q8'],
-      intro: ['有個證人看到鱷魚幫殺人，要去中壢分局作證。', '鱷魚幫一定會派殺手堵他。他不敢坐車，怕被認出來。', '陪他走到分局，路上會有人找麻煩——他死了，案子就沒了。'],
+      intro: ['有個證人看到鱷魚幫殺人，要去石門派出所作證。', '鱷魚幫一定會派殺手堵他。他不敢坐車，怕被認出來。', '陪他走到派出所，路上會有人找麻煩——他死了，案子就沒了。'],
       steps: [
-        { t: 'goto', at: c => (c.wpos = freeNear(spot('police'), 230, 380)), r: 6, text: '前往證人躲的地方（黃圈）',
+        { t: 'goto', at: c => (c.wpos = freeNear(spot('oPolice'), 230, 380)), r: 6, text: '前往證人躲的地方（黃圈）',
           enter(c) { c.wit = person(c, c.wpos, { name: '證人老周', hp: 150, look: look({ female: false, bottom: 'pants', top: 'suit', shirt: 0x3a3f4a, pants: 0x3a3f4a, inner: 0xf2f2f2, glasses: 'clear', hat: null, bag: null }) }); } },
         meet('wit', '你就是阿德找來的？好……我們快走，他們一定在找我。', '跟證人老周會合'),
-        escort('wit', () => spot('police'), 7, () => '陪證人走到【' + nm('police') + '】',
+        escort('wit', () => spot('oPolice'), 7, () => '陪證人走到【' + nm('oPolice') + '】',
           (c, prog) => { if (c.amb && !c.self && alive(c) === 0) { c.self = true; if (P().wanted > 0) { E.clearWanted(); UI.sub('附近的員警：我們都看到了，是他們先開槍的——你是正當防衛。', 4); } } // 殺手都倒了：正當防衛，不用被通緝
             if (c.amb || prog < 0.35) return; c.amb = true; const w = c.wit, d = c.dest, l = Math.max(1, dist(w, d)), ux = (d.x - w.x) / l, uz = (d.z - w.z) / l;
             for (let i = 0; i < 4; i++) { const q = freeNear({ x: w.x + ux * (18 + i * 4) - uz * (i % 2 ? 8 : -8), z: w.z + uz * (18 + i * 4) + ux * (i % 2 ? 8 : -8) }, 0, 6); foe(c, q, { name: '鱷魚幫殺手', hp: 130, weapon: i === 3 ? 'smg' : 'pistol' }); }
@@ -201,21 +201,21 @@
         { t: 'do', fn(c) { say(c.wit, '到了……謝謝你，我會好好作證的。', 4); } },
       ] },
     { id: 'q10', kind: '打倒', name: '第 10 關：鱷魚王', reward: 15000, req: ['q9'],
-      intro: ['最後一關。證人作證以後，鱷魚幫老大「鱷魚王」躲進城外的鐵皮倉庫區。', '他身邊都是拿長槍的人。這件防彈衣和步槍給你。', '把鱷魚王打倒，你就是中壢的闖關王。'],
+      intro: ['最後一關。證人作證以後，鱷魚幫老大「鱷魚王」躲在三坑外面的溪邊空地。', '他身邊都是拿長槍的人。這件防彈衣和步槍給你。', '把鱷魚王打倒，你就是這一帶的闖關王。'],
       steps: [
         { t: 'do', fn() { const p = P(); p.weapons.rifle = true; if (p.ammo.rifle !== undefined) p.ammo.rifle += 150; p.armor = 100; UI.sub('阿德給了你步槍（150 發）和防彈衣。', 3.5); } },
-        { t: 'goto', at: () => spot('ware'), r: 28, text: () => '前往【' + nm('ware') + '】',
-          enter(c) { const q = spot('ware'), WP = ['rifle', 'rifle', 'smg', 'smg', 'shotgun', 'ashotgun', 'lmg'];
+        { t: 'goto', at: () => spot('oYard'), r: 28, text: () => '前往【' + nm('oYard') + '】',
+          enter(c) { const q = spot('oYard'), WP = ['rifle', 'rifle', 'smg', 'smg', 'shotgun', 'ashotgun', 'lmg'];
             for (let i = 0; i < 7; i++) foe(c, freeNear(q, 8, 26), { name: '鱷魚幫', hp: 140, weapon: WP[i] });
             c.king = foe(c, freeNear(q, 14, 22), { name: '鱷魚王', hp: 700, weapon: 'lmg', look: look({ female: false, bottom: 'pants', top: 'suit', shirt: 0x1a3a1a, pants: 0x1a1a1c, inner: 0x2e7d32, glasses: 'sun', chain: true, hairStyle: 'short', bag: null, hat: null }) }); } },
         { t: 'kill', text: c => '打倒鱷魚王和他的手下（剩 ' + alive(c) + ' 人，鱷魚王 ' + Math.max(0, Math.round(c.king.hp)) + ' 血）', enter(c) { say(c.king, '一個人就敢闖進來？給我轟成蜂窩！', 3.5); attack(c); } },
-        { t: 'goto', at: () => giverPos(), r: 3.5, text: '回中壢車站找【任務仲介 阿德】領賞' },
+        { t: 'goto', at: () => giverPos(), r: 3.5, text: '回永福宮前找【任務仲介 阿德】領賞' },
       ],
-      after(first) { if (first) setTimeout(() => UI.banner('闖關全破！', '你是中壢的闖關王', '#ffe14d', 6), 4800); } },
+      after(first) { if (first) setTimeout(() => UI.banner('闖關全破！', '你是桃園的闖關王', '#ffe14d', 6), 4800); } },
   ];
 
   /* ---------- 接到任務引擎 ---------- */
-  const QG = { id: 'quest', name: '任務仲介 阿德', icon: '關', idle: '十關都破了，厲害！之後有新委託再找你。', at: () => spot('station', -16, 2),
+  const QG = { id: 'quest', name: '任務仲介 阿德', icon: '關', idle: '十關都破了，厲害！之後有新委託再找你。', at: () => spot('oDe'),
     look: { female: false, bottom: 'pants', shirt: 0x18233d, top: 'suit', inner: 0xf0f0f0, pants: 0x151e35, hair: 0x141414, hairStyle: 'side', glasses: 'clear', hat: null, bag: null, chain: false, shoes: 'leather' } };
   const giverPos = () => ({ x: QG.x, z: QG.z });
   const FRIENDS = ['ama', 'owner', 'vic', 'sick', 'stu', 'wit', 'boss', 'keeper', 'thx'];
@@ -228,7 +228,7 @@
   const init0 = MS.init;
   MS.init = function () {
     init0.apply(this, arguments);
-    const q = QG.at(); QG.x = q.x; QG.z = q.z; QG.yaw = (q.yaw || 0) + Math.PI / 2;
+    const q = QG.at(); QG.x = q.x; QG.z = q.z; QG.yaw = q.face ? q.yaw : (q.yaw || 0) + Math.PI / 2;
     QG.npc = E.spawnNPC({ type: 'giver', state: 'idle', name: QG.name, x: QG.x, z: QG.z, yaw: QG.yaw, look: Object.assign(E.randLook(), QG.look), hp: 9999, mission: true, keep: true });
     MS.givers.push(QG);
   };

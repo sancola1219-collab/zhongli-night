@@ -79,13 +79,19 @@ GX.init = function (r, sc, cam) {
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
   stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.7, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false, toneMapped: false }));
   stars.frustumCulled = false; stars.renderOrder = -9; scene.add(stars);
-  // 雲
-  const cb = new Batch();
-  for (let k = 0; k < 18; k++) {
-    const a = Math.random() * TAU, R = U.rand(230, 620), cx = Math.cos(a) * R, cz = Math.sin(a) * R, cy = U.rand(150, 250), sc2 = U.rand(0.7, 1.5);
-    for (let j = 0; j < 5; j++) cb.ell(cx + U.rand(-45, 45) * sc2, cy + U.rand(-6, 6), cz + U.rand(-30, 30) * sc2, U.rand(28, 55) * sc2, U.rand(9, 15) * sc2, U.rand(20, 38) * sc2, { color: 0xffffff, w: 8, h: 5 });
+  // 雲：離線算好的六朵（tools/sky/clouds.js），貼在天空的一圈，面向中間
+  {
+    const pos = [], uv = [], idx = [], R = 640, NC = 17;
+    for (let k = 0; k < NC; k++) {
+      const low = k % 3 === 0, a = (k + U.rand(-0.32, 0.32)) / NC * TAU, el = low ? U.rand(0.13, 0.2) : U.rand(0.26, 0.72), w = (low ? U.rand(190, 300) : U.rand(270, 430)), h = w * 0.45, c = k * 5 % 6, fl = Math.random() < 0.5 ? 1 : 0;
+      const n = [Math.cos(el) * Math.cos(a), Math.sin(el), Math.cos(el) * Math.sin(a)], r = [-Math.sin(a), 0, Math.cos(a)], u = [-Math.sin(el) * Math.cos(a), Math.cos(el), -Math.sin(el) * Math.sin(a)], u0 = c % 2 / 2, v1 = 1 - Math.floor(c / 2) / 3, o = pos.length / 3;
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { for (let q = 0; q < 3; q++) pos.push(n[q] * R + r[q] * x * w / 2 + u[q] * y * h / 2); uv.push(u0 + ((x > 0) !== !!fl ? 0.497 : 0.003), v1 - (y > 0 ? 0.004 : 0.329)); }
+      idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const tx = new THREE.TextureLoader().load('assets/sky/clouds.webp', () => { clouds.visible = true; }); tx.encoding = THREE.sRGBEncoding; tx.anisotropy = 2;
+    clouds = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide })); clouds.visible = false;
   }
-  clouds = cb.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, transparent: true, opacity: 0.92, depthWrite: false, emissive: 0xffffff, emissiveIntensity: 0.25 }));
   clouds.frustumCulled = false; clouds.renderOrder = -7; scene.add(clouds);
   // 環境反射用的小場景
   pm = new THREE.PMREMGenerator(renderer);
@@ -93,6 +99,7 @@ GX.init = function (r, sc, cam) {
   envSun = new THREE.Mesh(new THREE.SphereGeometry(5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false })); envScene.add(envSun);
 };
 /* 依時間（G.clock）與雨量更新天空、光線、霧、反射 */
+let stSun = false;
 GX.update = function (dt, P) {
   const sa = (G.clock - 6) / 12 * Math.PI, el = Math.sin(sa), ce = Math.cos(sa);
   const dayF = G.dayF = U.clamp(el * 2.5 + 0.25, 0, 1), rn = G.rain || 0, lit = dayF * (1 - rn * (G.weather && /storm|typhoon/.test(G.weather.type) ? 0.68 : 0.5)), nt = 1 - dayF;
@@ -106,7 +113,10 @@ GX.update = function (dt, P) {
   hemi.color.copy(ZEN).lerp(WHITE, 0.55); hemi.groundColor.copy(GROUND).lerp(HOR, 0.25);
   hemi.intensity = 0.3 + lit * 0.58;
   const lx = ce * 90, ly = Math.max(0.25, Math.abs(el)) * 150, lz = 70;
-  sun.position.set(P.x + lx, ly, P.z + lz); sun.target.position.set(P.x, 0, P.z); sun.target.updateMatrixWorld();
+  /* 窄街上：影子只算前方這一段（範圍和貼圖都縮一半，影子邊緣一樣細，時間省很多）；中心對齊貼圖的格子，轉頭時影子邊才不會跳 */
+  let cx = P.x, cy = 0, cz = P.z; const st = !!(window.KITP && KITP.onStreet && sun.castShadow && KITP.onStreet(P.x, P.z, stSun ? 8 : 0)); if (st !== stSun || (sun.shadow.mapSize.x >= 2048) === st) { stSun = st; const c = sun.shadow.camera, r = st ? 45 : 85, m = (G.quality >= 3 ? 4096 : 2048) / (st ? 2 : 1); c.left = c.bottom = -r; c.right = c.top = r; c.updateProjectionMatrix(); sun.shadow.normalBias = 0.45; if (sun.shadow.mapSize.x !== m) { sun.shadow.mapSize.set(m, m); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } renderer.shadowMap.needsUpdate = true; } }
+  if (st) { const yaw = G.cam ? G.cam.yaw : 0; cx += Math.sin(yaw) * 26; cz += Math.cos(yaw) * 26; const e = 90 / sun.shadow.mapSize.x, l = Math.hypot(lx, ly, lz), dx = lx / l, dy = ly / l, dz = lz / l, h = Math.hypot(dx, dz), rx = dz / h, rz = -dx / h, ux = -dx * dy / h, uy = h, uz = -dz * dy / h, a = cx * rx + cz * rz, b = cx * ux + cz * uz, sa2 = Math.round(a / e) * e - a, sb = Math.round(b / e) * e - b; cx += rx * sa2 + ux * sb; cy += uy * sb; cz += rz * sa2 + uz * sb; }
+  sun.position.set(cx + lx, cy + ly, cz + lz); sun.target.position.set(cx, cy, cz); sun.target.updateMatrixWorld();
   plight.intensity = nt * 1.5; plight.position.set(P.x, P.y + 5, P.z);
   G.uGlow.value = 0.25 + nt * 2.6;
   G.mat.pbr.envMapIntensity = 0.35 + 0.75 * lit; G.mat.glass.envMapIntensity = 0.6 + 1.6 * lit;
@@ -115,7 +125,7 @@ GX.update = function (dt, P) {
   G.world.setDay(dayF);
   // 天空物件跟著鏡頭
   const cp = camera.position;
-  dome.position.copy(cp); stars.position.copy(cp); clouds.position.set(cp.x, 0, cp.z); clouds.rotation.y += dt * (0.0015 + (G.wind ? G.wind.s * 0.0004 : 0));
+  dome.position.copy(cp); stars.position.copy(cp); clouds.position.copy(cp); clouds.rotation.y += dt * (0.0015 + (G.wind ? G.wind.s * 0.0004 : 0));
   const dl = Math.hypot(ce * 90, el * 150, 70), dx = ce * 90 / dl, dy = el * 150 / dl, dz = 70 / dl;
   sunSp.position.set(cp.x + dx * 660, cp.y + dy * 660, cp.z + dz * 660); glowSp.position.copy(sunSp.position);
   const sv = U.clamp((dy + 0.08) * 6, 0, 1) * (1 - rn * 0.9);
@@ -124,8 +134,7 @@ GX.update = function (dt, P) {
   moonSp.position.set(cp.x - dx * 600, cp.y + Math.max(0.25, -dy + 0.35) * 600, cp.z - dz * 600);
   moonSp.material.opacity = nt * (1 - rn); moonSp.visible = nt > 0.05;
   stars.material.opacity = Math.max(0, nt - 0.3) * 1.4 * (1 - rn);
-  clouds.material.color.copy(WHITE).lerp(WARM, dusk * 0.6).multiplyScalar(0.18 + 0.82 * lit); clouds.material.opacity = 0.75 + rn * 0.2;
-  clouds.material.emissiveIntensity = 0.05 + 0.25 * lit;
+  clouds.material.color.copy(WHITE).lerp(WARM, dusk * 0.75).multiplyScalar(0.035 + 1.55 * Math.pow(lit, 1.3)); clouds.material.opacity = 0.95 - nt * 0.45;
   skyT -= dt;
   if (skyT <= 0) { skyT = 0.5; paintDome(dome, false); }
   // 環境反射：天色變化夠大才重算
