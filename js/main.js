@@ -973,6 +973,7 @@ G.setQuality = function (q, quiet) {
 /* 畫面持續低於約 30fps 時：先關陰影，再降解析度（只有標準以下；高、最高是玩家自己選的，只提醒一次） */
 function autoQuality(dt) {
   G.avgDt = U.lerp(G.avgDt || 0.016, dt, 0.04);
+  if (window.KITP && KITP.loading) { G.qT = 0; G.avgDt = 0.02; return; } /* 旁邊的地標正在載入：卡是暫時的，不要因為這樣關陰影 */
   G.qT = (G.qT || 0) + dt;
   if (G.qT < 6 || G.avgDt < 0.034) return;
   if (G.quality >= 2) { G.qT = 0; G.avgDt = 0.02; if (!G.qWarn) { G.qWarn = true; UI.sub('畫面有點卡：可以在暫停選單把畫質調低。', 5); } return; }

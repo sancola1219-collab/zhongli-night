@@ -57,13 +57,13 @@ KITP.ready = 0; KITP.err = null; let near = [], hooked = false; const V3 = new T
 { const g0 = W.groundY; W.groundY = function (x, z, y) { if (near.length && !(G.loot && G.loot.inside && G.loot.inside())) for (const K of near) { const B = K.bb; if (x < B[0] || x > B[2] || z < B[1] || z > B[3]) continue; const h = K.S.floorAt(x, z); if (h !== null) return h; } return g0.call(this, x, z, y); }; }
 function load(K) {
   if (K.busy || K.S || (K.failT && G.t < K.failT)) return K.busy; const small = phone();
-  return K.busy = KIT.open(K.name, { pos: K.pos, ry: K.ry, small, atlas: K.o.atlas }).then(S => { K.busy = null; K.S = S; place(K); near = KITP.list.filter(k => k.S); }).catch(e => { K.busy = null; K.failT = G.t + 15; KITP.err = String(e && e.message || e); console.error('地標 ' + K.name + ' 載入失敗：' + KITP.err); });
+  return K.busy = KIT.open(K.name, { pos: K.pos, ry: K.ry, small, atlas: K.o.atlas, hurry: () => !G.started ? 100 : distK(K, G.player.x, G.player.z) < 60 ? 45 : 0 }).then(S => { K.busy = null; K.S = S; place(K); near = KITP.list.filter(k => k.S); }).catch(e => { K.busy = null; K.failT = G.t + 15; KITP.err = String(e && e.message || e); console.error('地標 ' + K.name + ' 載入失敗：' + KITP.err); });
 }
 /* 是不是在地標的街上（地標自己座標的範圍 street；more 多算幾公尺） */
 KITP.onStreet = (x, z, more) => { more = more || 0; for (const K of near) { const b = K.o.street; if (!b || !K.S) continue; const q = K.S.local(x, z); if (q[0] > b[0] - more && q[1] > b[1] - more && q[0] < b[2] + more && q[1] < b[3] + more) return true; } return false; };
 KITP.load = load; // 測試用：馬上載入
 G.onTick.push(KITP.tick = () => {
-  const p = G.player, R = phone() ? KITP.nearPhone : KITP.near; if (!G.scene || !p) return;
+  const p = G.player, R = phone() ? KITP.nearPhone : KITP.near; if (!G.scene || !p) return; KITP.loading = KITP.list.some(k => k.busy && distK(k, p.x, p.z) < 60);
   for (const K of KITP.list) { const d = distK(K, p.x, p.z); if (d < R) { if (!K.S) load(K); } else if (K.S && d > R + 160 && !KITP.keep) { // keep：測試用，走遠也不收掉
       unplace(K); near = KITP.list.filter(k => k.S); } }
 });

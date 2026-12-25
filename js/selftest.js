@@ -49,7 +49,7 @@ window.SelfTest = function (opt) { // SelfTest({ only: [33, 34] })：只跑 js/t
   const pickC = txt => 'Digit' + (UI.D.o.choices.findIndex(c => c.text.indexOf(txt) === 0) + 1);
   const toEnd = () => { while (UI.D && UI.D.i < UI.D.o.lines.length - 1) T.tap('KeyE'); };
   const hasLines = UI.D && UI.D.o.lines.length >= 1; toEnd(); T.tap(pickC('離開')); ok('選「離開」結束對話', hasLines && !G.busy);
-  G.sim(0.1); T.tap('KeyE'); toEnd(); T.tap(pickC('嗆聲')); T.tap('Digit1'); T.tap('KeyE'); G.sim(0.1); ok('嗆聲後路人逃跑或翻臉', n.state === 'flee' || n.state === 'fight', n.state);
+  G.sim(0.1); T.tap('KeyE'); for (let k = 0; k < 6 && !(UI.D && UI.D.o.choices); k++) { fresh(); if (k) { T.tp(ST.x, ST.z); G.sim(2); n = civ('flee') || n; } n.pause = 60; T.tp(n.x + 1.2, n.z); G.sim(0.1); T.tap('KeyE'); } /* 路人剛好走開、旁邊有別的互動：再試一次，不要整套中斷 */ toEnd(); T.tap(pickC('嗆聲')); T.tap('Digit1'); T.tap('KeyE'); G.sim(0.1); ok('嗆聲後路人逃跑或翻臉', n.state === 'flee' || n.state === 'fight', n.state);
 
   // 3. 打人與目擊者
   fresh(); n = civ('flee'); n.pause = 60; T.tp(n.x, n.z + 1.2, Math.PI); for (const q of G.npcs.slice()) if (q.type === 'cop' && U.dist(q.x, q.z, n.x, n.z) < 70) E.removeNPC(q); // 附近不要有員警（員警親眼看到會直接通緝，另外測）
