@@ -409,7 +409,7 @@ function step(n, dt0) {
   const u = n.und, r = u.rig, p = P(), inst = u.inst, dx = n.x - p.x, dz = n.z - p.z, d = hyp(dx, dz); if (frN !== G.tickN) { frN = G.tickN; fr++; if (G.camera) { G.camera.getWorldDirection(FWD); camF = G.camera.position; } }
   u.acc += dt0; u.dP = d; let see = true; if (camF) { const cx = n.x - camF.x, cz = n.z - camF.z, cd = hyp(cx, cz); see = cd < 6 || (cx * FWD.x + cz * FWD.z) / cd > 0.25 * hyp(FWD.x, FWD.z); } u.see = see;
   const lim = u.big ? 150 : 62, draw = d < lim; u.far = d > 30; const many = UD.list.length > 30 && !u.big, k = !UD.full && !(u.st === 'hold') ? (d > (many ? 40 : 55) ? 4 : d > 28 || !see ? (low() ? 3 : 2) : d > (low() ? 11 : many ? 12 : 1e9) ? 2 : 1) : 1; // 遠的、背後的隔幾格算一次，時間累積起來補上
-  if (draw && G.horde) G.horde.detail(n, u, d); if (inst.grp.visible !== draw) inst.grp.visible = draw; if (!draw && d < 170 && n.hp > 0 && u.st !== 'down' && u.st !== 'play' && !u.beast) MD.farAdd(n.x, n.y, n.z, n.yaw, n.h.look); const sh = d < (u.big ? 45 : 30) && draw; if (inst.mesh.castShadow !== sh) inst.mesh.castShadow = sh;
+  if (draw && G.horde) G.horde.detail(n, u, d); if (inst.grp.visible !== draw) inst.grp.visible = draw; if (!draw && d < 170 && n.hp > 0 && u.st !== 'down' && u.st !== 'play' && !u.beast) MD.farAdd(n.x, n.y, n.z, n.yaw, n.h.look); const sh = d < (u.cls ? 28 /* 巨型、會飛的：更遠只留腳下的暗影，投在地上的影子看不出來 */ : u.big ? 45 : 30) && draw; if (inst.mesh.castShadow !== sh) inst.mesh.castShadow = sh;
   if (k > 1 && (fr + u.i) % k) return; const dt = Math.min(u.acc, 0.12); u.acc = 0; u.age += dt;
   if (n.state === 'down' && u.st !== 'down' && u.st !== 'play' && n.hp > 0) { if (u.big) n.state = 'und'; else { knock(n, { vx: sin(p.yaw) * 1.6, vy: 0.5, vz: cos(p.yaw) * 1.6, high: 0.5, t: Math.max(1, n.downT || 1) }); } } // 被玩家的拳頭、球棒打倒（main.js 直接改 state）
   if (n.air && n.hp > 0) { if (u.big) { n.air = false; n.vx = n.vy = n.vz = 0; } else { n.air = false; knock(n, { vx: n.vx * 0.75, vy: n.vy * 0.7, vz: n.vz * 0.75, spin: R(-3, 3) }); } }
@@ -508,7 +508,7 @@ UD.newNight = newNight;
 const nh = () => G.clock < 12 ? G.clock + 24 : G.clock; // 晚上用 20～29 點來算，跨過午夜不會斷
 UD.target = function () { const q = UD.night; if (!q) return 0; const h = nh(); let f = h < 24 ? 0.3 + 0.7 * sat((h - 20) / 4) : h > 27.5 ? 0.6 : 1; f *= q.k; if (q.horde && h > q.horde && h < q.horde + 2.2) f = 1; if (G.missions && G.missions.active) f *= 0.5; return Math.max(1, Math.round(UD.max() * f)); };
 function director(dt) {
-  const p = P(), N = dark(), h = nh(); if (UD.manual) return; if (!N) { if (UD.night) { UD.night = null; UD.dawn(); } if (G.clock > 19.3 && G.clock < 20 && US) US.warm(); return; }
+  const p = P(), N = dark(), h = nh(); if (UD.manual) return; if (!N) { if (UD.night) { UD.night = null; UD.dawn(); } if ((UD.sunT = (UD.sunT || 0) - dt) <= 0) { UD.sunT = 0.5; for (const n of UD.list) if (n.hp > 0 && !n.und.mimic && !n.mission && n.und.burnT === undefined) n.und.burnT = R(0.3, 4); } /* 天亮那一下漏掉的（從一大群換成完整模型的、天亮後才從屍體爬起來的）也要化成灰 */ if (G.clock > 19.3 && G.clock < 20 && US) US.warm(); return; }
   let q = UD.night; if (!q) q = newNight(); q.t += dt; if (US && !US.ready) US.warm();
   if (!q.warn && G.clock >= 20 && G.clock < 21 && !G.busy && !(G.missions && G.missions.active)) { q.warn = true; UI.sub(UD.told ? '天黑了……街上又有東西在走動。' : '天黑了……街上有東西在拖著腳走。那些「人」不太對勁，小心一點。（暫停選單可以關掉夜間怪物）', UD.told ? 3 : 6.5); UD.told = true; }
   // 模型一種一種載入，不要一次全部

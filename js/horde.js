@@ -36,7 +36,7 @@ HD.geoM = function (def) {
 };
 const NEARD = { titan: 46, stair: 15, hound: 24, steed: 26, brute: 26, stilt: 26 };
 HD.detail = function (n, u, d) { // undead.js 每格問一次
-  const ms = u.inst.mesh, def = u.def; if (u.rig.noLegs || ms.geometry === def.geoC) return; const lim = (NEARD[u.id] || (def.A && def.A.low ? 30 : 15)) * (phone() ? 0.42 : low() ? 0.65 : 1), far = d > (u.lodF ? lim * 0.92 : lim); if (far === !!u.lodF) return;
+  const ms = u.inst.mesh, def = u.def; if (u.rig.noLegs || ms.geometry === def.geoC) return; const lim = (NEARD[u.id] || (def.A && def.A.low ? (phone() ? 30 : low() ? 24 : 18) /* 電腦 18 公尺、省電 15.6、手機 12.6：同一個距離並排看不出差別 */ : 15)) * (phone() ? 0.42 : low() ? 0.65 : 1), far = d > (u.lodF ? lim * 0.92 : lim); if (far === !!u.lodF) return;
   if (far) { const g = HD.geoM(def); if (!g) return; u.lodF = true; ms.geometry = g; } else { u.lodF = false; ms.geometry = def.geo; }
 };
 
