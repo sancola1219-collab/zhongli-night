@@ -29,6 +29,15 @@ const PLACE = {
       no: [[[236, -28.3], [205.3, -15.7], [182.6, -5.6], [186.8, 15.6], [194.6, 15.4], [204.8, 45], [249, 29], [240.4, 6], [244.1, -6.8]], [[166.8, 11.2], [175.8, 7.6], [194.5, 50.9], [184.8, 55.1]]],
       ln: [[2.6, [[138, 0], [173, 0], [178.6, -1.6], [184.2, -3.6]]], [1.9, [[244.3, -31.4], [241.6, -24.4], [238.4, -17.6]]], [2.7, [[240.2, -9.2], [245.6, 3.4], [251.8, 16.1], [258.2, 21.6], [266.2, 25.9]]]] },
   },
+  jingfu: {
+    name: '桃園景福宮', pos: [8546.9, 0.065, -4609.3], ry: 0.5097, id0: 9002000, atlas: '../oldstreet/atlas.webp', paths: 1, // paths：地圖上原本畫在廟埕裡的步道不用畫
+    roads: [ // 廟埕兩邊的單行道：窄一點、順一點，跟人行道的邊對齊
+      { nm: '中正路', a: [16.2, 49.7], b: [16.1, -37.5], w: 5.6, p: [null, [17.4, 40], [18.1, 30], [18.3, 6], [17.6, -25], [16.1, -37.5]], at: [[16.2, 49.7, 0], [18.3, 6, 3], [16.1, -37.5, 5]] },
+      { nm: '中正路', a: [-19.8, -32.7], b: [-14.7, 51.3], w: 5.6, p: [null, [-18.9, -8.7], [-18.1, 3.2], [-17.9, 5.7], [-17.4, 38], [-15.1, 46.3], [-14.7, 51.3]], at: [[-19.8, -32.7, 0], [-18.1, 3.2, 2], [-17.9, 5.7, 3], [-15.1, 46.3, 5], [-14.7, 51.3, 6]] },
+    ],
+    spots: { tyTemple: [0, 9.5, 0, 12] },
+    street: [-20, -34, 20, 52],
+  },
 };
 const KITP = window.KITP = { list: [], place: PLACE };
 const pip = (p, x, z) => { let c = false; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c; };
@@ -37,9 +46,10 @@ function reroute(K, o) {
   const at = (r, end) => { const n = r.p.length; return K.local(r.p[end ? n - 2 : 0], r.p[end ? n - 1 : 1]); }, same = (q, c) => Math.hypot(q[0] - c[0], q[1] - c[1]) < 1.5, near = M.roads.filter(r => { for (let i = 0; i < r.p.length; i += 2) if (r.p[i] > K.bb[0] - 60 && r.p[i] < K.bb[2] + 60 && r.p[i + 1] > K.bb[1] - 60 && r.p[i + 1] < K.bb[3] + 60) return true; return false; }), jt = (o.joints || []).map(q => { for (const r of near) for (let k = 0; k < r.j.length; k += 2) { const v = r.j[k], c = K.local(r.p[2 * v], r.p[2 * v + 1]); if (same(c, q)) return [r.j[k + 1], K.world(q[2], q[3])]; } return null; });
   K.roads = []; for (const e of o.roads || []) {
     const r = near.find(q => q.n >= 0 && M.names[q.n] === e.nm && same(at(q), e.a) && (!e.b || same(at(q, 1), e.b))); if (!r) { console.warn('找不到要改的路 ' + e.nm); continue; } K.roads.push(r); if (e.w) r.w = e.w; if (e.kit) r.kit = 1;
-    if (e.p) { const p = []; e.p.forEach(c => p.push(...(c ? K.world(c[0], c[1]) : [r.p[0], r.p[1]]))); const j = []; for (let k = 0; k < r.j.length; k += 2) j.push(k ? e.j[1] : e.j[0], r.j[k + 1]); r.p = p; r.j = j; }
+    if (e.p) { const p = []; e.p.forEach(c => p.push(...(c ? K.world(c[0], c[1]) : [r.p[0], r.p[1]]))); const j = []; for (let k = 0; k < r.j.length; k += 2) { if (e.at) { const q = K.local(r.p[2 * r.j[k]], r.p[2 * r.j[k] + 1]); let b = e.at[0]; for (const t of e.at) if (Math.hypot(t[0] - q[0], t[1] - q[1]) < Math.hypot(b[0] - q[0], b[1] - q[1])) b = t; j.push(b[2], r.j[k + 1]); p[2 * b[2]] = r.p[2 * r.j[k]]; p[2 * b[2] + 1] = r.p[2 * r.j[k] + 1]; /* 路口照原本的點，一公分都不差 */ } else j.push(k ? e.j[1] : e.j[0], r.j[k + 1]); } r.p = p; r.j = j; }
     else if (e.ins) { const q = Array.from(r.p), add = []; for (const c of e.ins) add.push(...K.world(c[0], c[1])); q.splice(2, (e.drop - 1) * 2, ...add); const d = e.ins.length - (e.drop - 1); r.p = q; r.j = r.j.map((v, k) => k % 2 || v === 0 ? v : v + d); }
   }
+  if (o.paths) for (const r of M.roads) if (r.c >= 10 && !r.b) { let n = 0; for (let i = 0; i < r.p.length; i += 2) if (K.at(r.p[i], r.p[i + 1])) n++; if (n * 2 >= r.p.length / 2) r.kit = 1; }
   for (const q of jt) if (q) for (const r of M.roads) for (let k = 0; k < r.j.length; k += 2) if (r.j[k + 1] === q[0]) { r.p = Array.from(r.p); r.p[2 * r.j[k]] = q[1][0]; r.p[2 * r.j[k] + 1] = q[1][1]; }
 }
 KITP.setHide = (name, s) => { const o = PLACE[name]; if (!o) return; o.hide = new Set(); for (const g of s.split(' ')) { const [k, l] = g.split('='); for (const c of l.split('.')) o.hide.add(c + ':' + k); } };

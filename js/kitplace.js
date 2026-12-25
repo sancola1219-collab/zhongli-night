@@ -5,7 +5,7 @@
 const W = G.world; if (!W || !W.ready || !window.KITP || !KITP.list.length) return;
 const E = G.ent, D = G.doors, phone = () => !!(G.touch && G.touch.on);
 /* 每個地標自己的事：廟、椅子、賣東西的櫃台（座標是地標自己的：s、高度、q） */
-const EXTRA = { oldstreet: { temple: '永福宮' }, ltpond: { temple: '南天宮' } };
+const EXTRA = { oldstreet: { temple: '永福宮' }, ltpond: { temple: '南天宮' }, jingfu: { temple: '桃園景福宮' } };
 const distK = (K, x, z) => Math.hypot(Math.max(K.bb[0] - x, 0, x - K.bb[2]), Math.max(K.bb[1] - z, 0, z - K.bb[3]));
 KITP.near = 560; KITP.nearPhone = 380;
 
