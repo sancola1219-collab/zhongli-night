@@ -38,6 +38,15 @@ const PLACE = {
     spots: { tyTemple: [0, 9.5, 0, 12] },
     street: [-20, -34, 20, 52],
   },
+  tystation: {
+    name: '桃園車站', pos: [8873.45, 0.065, -3936.54], ry: -2.8463, id0: 9003000, paths: 1,
+    roads: [ // 站前的單行圈：從站房前面過去、繞過圓環、從百貨前面出來（tools/station/frame.js 算的）
+      { nm: null, a: [81.7, 62.5], b: [48.3, 124.7], w: 6.4, kit: 1, p: [null,[78,61.7],[77,59.7],[76,56.9],[75,54],[74,51.1],[72.9,48.1],[71.6,45],[70,41.8],[68,38.5],[65.8,35.6],[63.2,33.1],[60.2,30.9],[57,29.2],[53.7,28],[50.1,27.2],[46,26.6],[41.6,26.3],[36.6,26.3],[30,26.3],[0,26.3],[-17,26.3],[-20.7,26.7],[-23.6,27.3],[-26,28.6],[-28.3,30.8],[-30.2,33.6],[-31,36.4],[-30.2,39.2],[-28.3,42],[-26,44.2],[-23.6,45.5],[-20.7,46.2],[-17,46.6],[-12.3,46.8],[-6.8,46.7],[0,46.6],[28,46.8],[34.4,47.2],[39.5,47.9],[44,49],[48.1,50.6],[51.5,52.6],[54.5,55],[57.1,57.7],[59.2,60.7],[61,64],[62.6,67.2],[64,70.7],[65,76.2],[65.8,85.8],[66.2,97.4],[66.3,106.3],[63.8,111.8],[58.6,117.1],[53.7,121.2],[48.3,124.7]], at: [[81.7,62.5,0],[78,61.7,1],[66.3,106.3,52],[48.3,124.7,56]] },
+    ],
+    spots: { tyStation: [0, 6, 2, 18.75] },
+    train: { id: 'taoyuan', at: [13.75, 13.1], y: 0.515 }, // 售票機擺在雨遮下面
+    street: [-44, 0, 92, 58],
+  },
 };
 const KITP = window.KITP = { list: [], place: PLACE };
 const pip = (p, x, z) => { let c = false; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c; };
@@ -45,7 +54,7 @@ const pip = (p, x, z) => { let c = false; for (let i = 0, n = p.length, j = n - 
 function reroute(K, o) {
   const at = (r, end) => { const n = r.p.length; return K.local(r.p[end ? n - 2 : 0], r.p[end ? n - 1 : 1]); }, same = (q, c) => Math.hypot(q[0] - c[0], q[1] - c[1]) < 1.5, near = M.roads.filter(r => { for (let i = 0; i < r.p.length; i += 2) if (r.p[i] > K.bb[0] - 60 && r.p[i] < K.bb[2] + 60 && r.p[i + 1] > K.bb[1] - 60 && r.p[i + 1] < K.bb[3] + 60) return true; return false; }), jt = (o.joints || []).map(q => { for (const r of near) for (let k = 0; k < r.j.length; k += 2) { const v = r.j[k], c = K.local(r.p[2 * v], r.p[2 * v + 1]); if (same(c, q)) return [r.j[k + 1], K.world(q[2], q[3])]; } return null; });
   K.roads = []; for (const e of o.roads || []) {
-    const r = near.find(q => q.n >= 0 && M.names[q.n] === e.nm && same(at(q), e.a) && (!e.b || same(at(q, 1), e.b))); if (!r) { console.warn('找不到要改的路 ' + e.nm); continue; } K.roads.push(r); if (e.w) r.w = e.w; if (e.kit) r.kit = 1;
+    const r = near.find(q => (e.nm ? q.n >= 0 && M.names[q.n] === e.nm : q.n < 0) && same(at(q), e.a) && (!e.b || same(at(q, 1), e.b))); if (!r) { console.warn('找不到要改的路 ' + e.nm); continue; } K.roads.push(r); if (e.w) r.w = e.w; if (e.kit) r.kit = 1;
     if (e.p) { const p = []; e.p.forEach(c => p.push(...(c ? K.world(c[0], c[1]) : [r.p[0], r.p[1]]))); const j = []; for (let k = 0; k < r.j.length; k += 2) { if (e.at) { const q = K.local(r.p[2 * r.j[k]], r.p[2 * r.j[k] + 1]); let b = e.at[0]; for (const t of e.at) if (Math.hypot(t[0] - q[0], t[1] - q[1]) < Math.hypot(b[0] - q[0], b[1] - q[1])) b = t; j.push(b[2], r.j[k + 1]); p[2 * b[2]] = r.p[2 * r.j[k]]; p[2 * b[2] + 1] = r.p[2 * r.j[k] + 1]; /* 路口照原本的點，一公分都不差 */ } else j.push(k ? e.j[1] : e.j[0], r.j[k + 1]); } r.p = p; r.j = j; }
     else if (e.ins) { const q = Array.from(r.p), add = []; for (const c of e.ins) add.push(...K.world(c[0], c[1])); q.splice(2, (e.drop - 1) * 2, ...add); const d = e.ins.length - (e.drop - 1); r.p = q; r.j = r.j.map((v, k) => k % 2 || v === 0 ? v : v + d); }
   }

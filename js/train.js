@@ -871,6 +871,7 @@ function buildStations() {
     // 車站前的售票口（地面）
     const f = st.id === 'zhongli' && W.anchors.station ? { x: W.anchors.station.cx, z: W.anchors.station.cz } : W.safeCurb(st.x, st.z, 90, -0.8);
     st.front = { x: f.x, z: f.z };
+    { const K = window.KITP && KITP.list.find(k => k.o.train && k.o.train.id === st.id); if (K) { const t = K.o.train, w = K.world(t.at[0], t.at[1]); st.front = { x: w[0], z: w[1], y: t.y, dx: -Math.sin(K.ry), dz: -Math.cos(K.ry) }; } } // 照街景重做的站房：在雨遮下面
   }
   TR.plats = plats;
   // 模型
@@ -927,7 +928,7 @@ function buildStations() {
   // 車站前：雨遮下兩台自動售票機（斜面觸控螢幕、投幣孔、紙鈔口、出票口、頂部燈箱）＋站名立牌
   GF.tvmMat = GF.tvmMat || (() => { const t = G.texLib.canvasTex(256, 64, (x, w, h) => { x.fillStyle = '#0f6f6a'; x.fillRect(0, 0, w, h); x.fillStyle = '#fff'; G.texLib.fitText(x, '售票　TICKETS', w / 2, h / 2, w - 20, 40); }); return new THREE.MeshBasicMaterial({ map: t, toneMapped: false, color: 0xe6e6e6 }); })();
   for (const st of TR.stations) {
-    const f = st.front, b = new Batch(), tb = new Batch(), nb = new Batch(); let dx = st.x - f.x, dz = st.z - f.z; const l = hyp(dx, dz) || 1; dx /= l; dz /= l;
+    const f = st.front, b = new Batch(), tb = new Batch(), nb = new Batch(); let dx = st.x - f.x, dz = st.z - f.z; const l = hyp(dx, dz) || 1; dx /= l; dz /= l; if (f.dx !== undefined) { dx = f.dx; dz = f.dz; }
     const yaw = Math.atan2(-dx, -dz), base = [f.x + dx * 1.5, f.z + dz * 1.5], col = Batch.rgb(0xffffff); // 機器正面朝向街上（玩家站的地方）
     const at2 = (lx, lz) => [base[0] + Math.cos(yaw) * lx + Math.sin(yaw) * lz, base[1] - Math.sin(yaw) * lx + Math.cos(yaw) * lz];
     for (const e of [-0.48, 0.48]) {
@@ -950,7 +951,7 @@ function buildStations() {
     { const c = at2(0, 0.05); b.setM(Batch.M(c[0], 2.82, c[1], 0.12, yaw, 0)); b.box(0, 0, 0, 2.8, 0.06, 1.5, { color: 0x9aa2a6 }); b.box(0, -0.06, 0.74, 2.8, 0.1, 0.04, { color: 0x3d5a57 }); pb(b, 'light'); b.box(0, -0.05, 0.3, 2.2, 0.02, 0.1, { color: C.lamp }); b.setM(null); }
     // 站名立牌（跟月台站名牌同一款）
     { const c = at2(-1.9, 0.1), cp = at2(-1.9, 0.02); pb(b, 'paint'); b.cyl(cp[0], 1.2, cp[1], 0.045, 0.045, 2.4, 8, { color: 0x333333 }); /* 柱子在牌子後面，不擋站名 */ const c2 = at2(-1.9, 0.12); nb.setM(Batch.M(c2[0], 2.15, c2[1], 0, yaw, 0)); nb.quadUV([-0.8, -0.25, 0], [0.8, -0.25, 0], [0.8, 0.25, 0], [-0.8, 0.25, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], col, [0, 0], [1, 0], [1, 1], [0, 1]); nb.setM(null); b.setM(Batch.M(c[0], 2.15, c[1], 0, yaw, 0)); b.box(0, 0, -0.01, 1.66, 0.56, 0.03, { color: 0x2a2f33 }); b.setM(null); }
-    const m = b.mesh(G.mat.pbr); m.castShadow = true; scene.add(m); const m2 = tb.mesh(GF.tvmMat); scene.add(m2); const m3 = nb.mesh(nm.get(st)); scene.add(m3); st.meshes = [m, m2, m3];
+    const m = b.mesh(G.mat.pbr); m.castShadow = true; scene.add(m); const m2 = tb.mesh(GF.tvmMat); scene.add(m2); const m3 = nb.mesh(nm.get(st)); scene.add(m3); st.meshes = [m, m2, m3]; if (f.y) for (const q of st.meshes) q.position.y += f.y;
     { const c4 = [[-1.0, -0.4], [1.0, -0.4], [1.0, 0.3], [-1.0, 0.3]].map(([lx, lz]) => at2(lx, lz)); W.addPoly([].concat(...c4), 2.2, owner); } // 售票機是實心的
   }
 }

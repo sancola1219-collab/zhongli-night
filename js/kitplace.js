@@ -36,7 +36,7 @@ function place(K) { // 模型下載好了：放進世界
   for (const s of S.solids) W.addPoly(flat(s[0]), s[1] + y0, own);
   for (const t of S.thins) { const c = K.world(t[0], t[1]); W.addCollider(c[0] - t[2], c[1] - t[2], c[0] + t[2], c[1] + t[2], t[3] + y0, true, own); }
   G.scene.add(S.group); if (!hooked) { hooked = true; const h0 = G.scene.onBeforeRender; G.scene.onBeforeRender = function (r, s, cam) { if (h0) h0.apply(this, arguments); KITP.frame(r, s, cam); }; } if (D) { D.clearReach(); D.forget(b => b.kit && b.kit.K === K); }
-  for (const k of ['car', 'truck', 'scooter']) for (const q of K.d[k] || []) { const w = K.world(q[0], q[1]); E.parkSpots.push({ x: w[0], z: w[1], yaw: q[2] + K.ry, car: k !== 'scooter', big: k === 'truck' ? 'truck' : false, T: own, v: null, ok: true, near: true }); }
+  for (const k of ['car', 'truck', 'scooter', 'taxi']) for (const q of K.d[k] || []) { const w = K.world(q[0], q[1]); E.parkSpots.push({ x: w[0], z: w[1], yaw: q[2] + K.ry, car: k !== 'scooter', big: k === 'truck' || k === 'taxi' ? k : false, T: own, v: null, ok: true, near: true }); }
   for (const s of S.seats || []) { const w = K.world(s.x, s.z), yaw = (s.yaw || 0) + K.ry; W.seats.push({ x: w[0], z: w[1], yaw, tx: w[0] + Math.sin(yaw) * 0.6, tz: w[1] + Math.cos(yaw) * 0.6, tyRel: 0.75, tile: own }); }
   const al = S.marks && S.marks.altar && S.marks.altar[0], X = EXTRA[K.name];
   if (al && X && X.temple) { // 廟：站在香爐前面拜（流程在 life.js）
