@@ -244,7 +244,7 @@ function thumbStep() {
     }
     let obj, side = true; const sq = id === 'vest', tw = sq ? 112 : TW, thh = sq ? 112 : THH, rt = sq ? (thRTs || (thRTs = new THREE.WebGLRenderTarget(224, 224))) : thRT; rt.texture.encoding = THREE.sRGBEncoding;
     if (id === 'vest') { obj = vestModel(); side = false; }
-    else if (WEAPONS[id] && WEAPONS[id].blade && G.blades && G.blades.thumbObj) obj = G.blades.thumbObj(id); /* 日輪刀：真的材質（blades.js） */
+    else if (WEAPONS[id] && WEAPONS[id].blade && G.blades && G.blades.thumbObj) { obj = G.blades.thumbObj(id); obj.scale.set(1.9, 1, 1.9); } /* 日輪刀：真的材質（blades.js）；小格子裡刀太細看不清楚，畫粗一點 */
     else { const b = new Batch(); G.arms.bakeInto(b, id, new THREE.Matrix4()); obj = new THREE.Mesh(b.geo(), G.mat.pbr); }
     const box0 = new THREE.Box3().setFromObject(obj), sz = box0.getSize(new THREE.Vector3());
     if (side && sz.y > sz.z) obj.rotation.x = -Math.PI / 2; // 球棒、開山刀是直的：躺下來
@@ -281,6 +281,9 @@ const css = `
 #eqbar .guns i img{width:100%;height:100%;object-fit:contain;opacity:.85}
 #eqbar .guns i b{position:absolute;left:2px;top:0;font-size:9px;color:#ffd24d;font-weight:700}
 #eqbar .guns i.on{border-color:#ffd24d;background:rgba(255,210,77,.18)}#eqbar .guns i.on img{opacity:1}
+#eqbar em{position:absolute;right:1px;bottom:1px;font-style:normal;font-size:10px;line-height:12px;width:12px;text-align:center;font-weight:700;border-radius:3px;text-shadow:none;box-shadow:0 0 0 1px rgba(0,0,0,.45)}#eqbar .hand{position:relative}#eqbar .guns i.bd img{width:calc(100% - 11px)}#eqbar .hand em{right:5px;bottom:auto;top:5px;font-size:12px;line-height:15px;width:15px;border-radius:4px}
+body.eqbd #weapon{display:none}/* 日輪刀的名字裝備列已經有了，右上角不再寫一次 */
+#eqbar .bl{position:relative;pointer-events:auto;font:inherit;color:#fff;text-align:center}
 #eqbar .guns i span{position:absolute;inset:0;font-size:10px;display:flex;align-items:center;justify-content:center;color:#ddd}
 #eqbar .vest img{width:50px;height:50px;object-fit:contain;display:block;margin:0 auto}
 #eqbar .vest .bar{width:60px;height:5px;margin:2px auto 0;border-radius:3px}#eqbar .vest.off img{opacity:.28;filter:grayscale(1)}
@@ -297,16 +300,20 @@ body.touch #eqbar .eq{min-width:0;width:40px;height:40px;padding:2px;border-radi
 body.touch #eqbar .eq .k{display:none}
 body.touch #eqbar .hand{width:76px;min-width:0}
 body.touch #eqbar .hand img{width:56px;height:20px;margin:0 auto}
+body.touch #eqbar .hand em{right:3px;top:2px;font-size:10px;line-height:12px;width:12px;border-radius:3px}
 body.touch #eqbar .hand .ico{font-size:17px;height:20px;line-height:20px}
 body.touch #eqbar .hand>div:last-child{white-space:nowrap;text-align:center;max-width:72px;overflow:hidden;text-overflow:ellipsis}
 body.touch #eqbar .hand .nm{font-size:10px;letter-spacing:-.3px}body.touch #eqbar .hand .am{font-size:9px;margin-left:2px}
 body.touch #eqbar .ico{font-size:19px;height:24px;line-height:24px}
 body.touch #eqbar .vest img{width:26px;height:26px}body.touch #eqbar .vest .bar{width:30px;height:4px;margin-top:2px}
+body.touch #eqbar .bl{width:54px}body.touch #eqbar .bl img{width:48px;height:20px;object-fit:contain;display:block;margin:0 auto}body.touch #eqbar .bl .nm{font-size:10px;font-weight:700;line-height:1.1}body.touch #eqbar .bl em{right:2px;top:2px;bottom:auto}
+body.touch #eqbar.two{flex-wrap:wrap;width:260px;align-content:flex-start}body.touch #eqbar.two .brk{flex-basis:100%;height:0}
 body.touch #eqbar .tank{width:46px}body.touch #eqbar .tank canvas{width:40px!important;height:21px!important}
 body.touch #eqbar .tank .st{font-size:9px}
 /* 直拿：六格要排得進右上角狀態欄的左邊（多了快艇那一格，不縮會蓋住日期和血條） */
-@media (max-aspect-ratio:1/1){body.touch #eqbar{--w:calc(100vw - 128px);gap:2px}body.touch #eqbar .eq{width:min(40px,calc(var(--w)*.12))}body.touch #eqbar .hand{width:min(76px,calc(var(--w)*.25))}body.touch #eqbar .hand>div:last-child{max-width:100%}body.touch #eqbar .hand .nm{font-size:9px}body.touch #eqbar .hand img{width:50px}body.touch #eqbar .vest img{width:22px;height:22px}body.touch #eqbar .vest .bar{width:24px}body.touch #eqbar .tank{width:min(46px,calc(var(--w)*.155))}body.touch #eqbar .tank canvas{width:34px!important;height:18px!important}body.touch #eqbar .tank .st{white-space:normal;line-height:1}}
+@media (max-aspect-ratio:1/1){body.touch #eqbar{--w:calc(100vw - 128px);gap:2px}body.touch #eqbar .eq{width:min(40px,calc(var(--w)*.12))}body.touch #eqbar .hand{width:min(76px,calc(var(--w)*.25))}body.touch #eqbar .hand>div:last-child{max-width:100%}body.touch #eqbar .hand .nm{font-size:9px}body.touch #eqbar .hand img{width:50px}body.touch #eqbar.two{width:var(--w);gap:3px}body.touch #eqbar .bl{width:min(54px,calc(var(--w)*.2))}body.touch #eqbar .bl img{width:min(46px,calc(var(--w)*.18))}body.touch #eqbar .vest img{width:22px;height:22px}body.touch #eqbar .vest .bar{width:24px}body.touch #eqbar .tank{width:min(46px,calc(var(--w)*.155))}body.touch #eqbar .tank canvas{width:34px!important;height:18px!important}body.touch #eqbar .tank .st{white-space:normal;line-height:1}}
 body.touch.eqon #objective{top:188px}body.touch.eqon #timer{top:218px}
+html body.touch.eqon.eqtwo #objective{top:232px}body.touch.eqon.eqtwo #timer{top:262px}
 #eqbar .guns.many{grid-template-columns:repeat(6,44px)}
 @media (max-width:1100px){#eqbar .guns{grid-template-columns:repeat(3,54px)}#eqbar .guns.many{grid-template-columns:repeat(5,38px)}}
 `;
@@ -325,10 +332,15 @@ function build() {
   if (!el) {
     const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s);
     el = document.createElement('div'); el.id = 'eqbar'; el.className = 'ui'; document.body.appendChild(el);
-    el.addEventListener('pointerdown', e => { const b = e.target.closest('.tank'); if (!b) return; e.preventDefault(); e.stopPropagation(); EQ.summon(b.dataset.own); });
+    el.addEventListener('pointerdown', e => { const w = e.target.closest('.bl'); if (w) { e.preventDefault(); e.stopPropagation(); if (!G.busy) { if (G.arms && G.arms.equip) G.arms.equip(w.dataset.w); else G.setWeapon(w.dataset.w); dirty = true; } return; } const b = e.target.closest('.tank'); if (!b) return; e.preventDefault(); e.stopPropagation(); EQ.summon(b.dataset.own); });
   }
 }
 const WN = id => WEAPONS[id].name;
+/* 日輪刀的屬性字（水、炎、雷…）：小圖右下角的色塊，三把一眼分得出來 */
+const elTag = id => { const d = WEAPONS[id] && WEAPONS[id].blade && G.blades && G.blades.byId[id]; if (!d) return ''; const c = d.color, lum = (c >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11; return '<em style="background:#' + c.toString(16).padStart(6, '0') + ';color:' + (lum > 150 ? '#1a1408' : '#fff') + '">' + d.el + '</em>'; };
+EQ.elTag = elTag;
+/* 手機：手上那格旁邊放另外兩把（手上不是刀就放三把），點一下就換。超過三把時從手上那把往後輪 */
+const otherBlades = (own, cur) => { const B = own.filter(w => WEAPONS[w].blade), i = B.indexOf(cur); if (i < 0) return B.slice(0, 3); if (B.length <= 3) return B.filter(w => w !== cur); return [1, 2].map(k => B[(i + k) % B.length]); };
 function heliIcon(w, h, k) { // 直升機的剪影（主旋翼、機身、座艙、尾桁、尾旋翼、滑橇、莢艙）
   const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2);
   const col = k === 'cd' ? '#8a6a62' : '#8fb0c4', dk = k === 'cd' ? '#4a3a36' : '#42596a';
@@ -358,13 +370,15 @@ function render() {
   document.body.classList.toggle('eqveh', !!p.veh);
   const bp = G.backpack || G.pack || null, extra = EQ.slots.map(f => { try { return f(); } catch (e) { return null; } }).filter(Boolean);
   const os = Object.keys(OWN).filter(k => OWN[k].ok()).map(k => [k, ...ownState(OWN[k])]), ar = Math.round(p.armor);
-  const s = [cur, own.join(','), ar > 0 ? 1 : 0, os.map(q => q[0] + q[1]).join(','), touch, !!bp, extra.map(q => q.key || q.html).join('|'), Object.keys(TH).length, G.started, p.dead].join(';');
+  const s = [cur, own.join(','), ar > 0 ? 1 : 0, os.map(q => q[0] + q[1]).join(','), touch, !!bp, extra.map(q => q.key || q.html).join('|'), Object.keys(TH).length, G.started, p.dead, !!p.veh].join(';');
   if (s !== sig) {
     sig = s; let h = '';
     const im = cur === 'fist' ? null : thumb(cur);
-    h += '<div class="eq hand"><div class="k">手上</div>' + (cur === 'fist' ? '<div class="ico">✊</div>' : im && im !== 'x' ? '<img src="' + im + '">' : '<div class="ico">🔫</div>') + '<div><span class="nm">' + wd.name + '</span><span class="am" id="eqMag"></span></div></div>';
+    h += '<div class="eq hand"><div class="k">手上</div>' + (cur === 'fist' ? '<div class="ico">✊</div>' : im && im !== 'x' ? '<img src="' + im + '">' : '<div class="ico">🔫</div>') + elTag(cur) + '<div><span class="nm">' + wd.name + '</span><span class="am" id="eqMag"></span></div></div>';
+    const ob = touch && !p.veh ? otherBlades(own, cur) : []; for (const w of ob) { const t = thumb(w); h += '<button class="eq bl" data-w="' + w + '">' + (t && t !== 'x' ? '<img src="' + t + '">' : '<div style="height:20px"></div>') + '<div class="nm">' + WN(w).split('・').pop() + '</div>' + elTag(w) + '</button>'; } if (ob.length) h += '<div class="brk"></div>';
+    el.classList.toggle('two', ob.length > 0); document.body.classList.toggle('eqtwo', ob.length > 0); document.body.classList.toggle('eqbd', !!wd.blade);
     const gs = own.filter(w => w !== 'fist');
-    if (gs.length) h += '<div class="eq arms"><div class="k">身上武器（' + gs.length + '）・子彈 ∞</div><div class="guns' + (gs.length > 8 ? ' many' : '') + '">' + gs.map(w => { const t = thumb(w); return '<i class="' + (w === cur ? 'on' : '') + '" title="' + WN(w) + '"><b>' + WEAPONS[w].cat + '</b>' + (t && t !== 'x' ? '<img src="' + t + '">' : '<span>' + WN(w) + '</span>') + '</i>'; }).join('') + '</div></div>';
+    if (gs.length) h += '<div class="eq arms"><div class="k">身上武器（' + gs.length + '）・子彈 ∞</div><div class="guns' + (gs.length > 8 ? ' many' : '') + '">' + gs.map(w => { const t = thumb(w); return '<i class="' + (w === cur ? 'on' : '') + (WEAPONS[w].blade ? ' bd' : '') + '" title="' + WN(w) + '"><b>' + WEAPONS[w].cat + '</b>' + (t && t !== 'x' ? '<img src="' + t + '">' : '<span>' + WN(w) + '</span>') + elTag(w) + '</i>'; }).join('') + '</div></div>';
     const vi = thumb('vest');
     h += '<div class="eq vest' + (ar > 0 ? '' : ' off') + '"><div class="k">防彈衣</div>' + (vi && vi !== 'x' ? '<img src="' + vi + '">' : '<div class="ico">🦺</div>') + '<div class="bar ar"><i id="eqAr"></i></div><div class="k" id="eqArT" style="text-align:center;white-space:nowrap"></div></div>';
     if (bp) h += '<div class="eq pack"><div class="k">背包</div><div class="ico">🎒</div><div class="k" style="text-align:center">' + (bp.label || '背著') + '</div></div>';

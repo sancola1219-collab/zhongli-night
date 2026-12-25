@@ -307,7 +307,7 @@ VF.boom = boom; VF.light = (x, y, z, I, dist, dur) => init() && light(x, y, z, I
 /* 燃燒的小火（地上殘火、落地的碎片、燒毀的車）：持續冒火、冒煙 */
 const FLAMES = [];
 function flame(x, y, z, dur, size, v) { FLAMES.push({ x, y, z, t: 0, dur, size, v: v || null, e: 0, sm: 0, lx: 0, lz: 0, ly: 0 }); if (FLAMES.length > 60) FLAMES.shift(); return FLAMES[FLAMES.length - 1]; }
-VF.flame = flame; VF.flames = FLAMES; VF.light = (x, y, z, I, dist, dur) => light(x, y, z, I, dist, dur, 0); VF.debris = debris; /* 日輪刀的招式（bladefx.js）用 */
+VF.flame = flame; VF.flames = FLAMES; VF.light = (x, y, z, I, dist, dur, still) => { light(x, y, z, I, dist, dur, 0); LIGHTS[0].still = still; }; VF.debris = debris; /* 日輪刀的招式（bladefx.js）用 */
 function stepFlames(dt) {
   let bestB = null, bd = 70;
   for (let i = FLAMES.length - 1; i >= 0; i--) {
@@ -323,8 +323,8 @@ function stepFlames(dt) {
   // 燃燒的火光（最近的一堆大火）：一閃一閃的橘光
   const BL = LIGHTS && LIGHTS[1]; if (BL) { if (bestB) { const k = Math.max(0.2, 1 - bestB.t / bestB.dur); BL.l.position.set(bestB.x, bestB.y + 1.6, bestB.z); BL.l.intensity = (2.2 + Math.random() * 1.6) * k * Math.min(2, bestB.size); BL.l.distance = 22; BL.burn = true; } else if (BL.burn) { BL.burn = false; BL.l.intensity = 0; BL.l.position.y = -999; } }
 }
-function light(x, y, z, I, dist, dur, idx) { const L = LIGHTS[idx || 0]; if (idx === 1 && L.burn) return; L.l.position.set(x, y, z); L.l.distance = dist; L.I = I; L.t = dur; L.dur = dur; L.l.intensity = I; }
-function stepLights(dt) { const L = LIGHTS && LIGHTS[0]; if (!L || L.t <= 0) return; L.t -= dt; const u = Math.max(0, L.t / L.dur); L.l.intensity = L.I * u * u * (0.8 + Math.random() * 0.4); if (L.t <= 0) { L.l.intensity = 0; L.l.position.y = -999; } }
+function light(x, y, z, I, dist, dur, idx) { const L = LIGHTS[idx || 0]; if (idx === 1 && L.burn) return; L.l.position.set(x, y, z); L.l.distance = dist; L.I = I; L.t = dur; L.dur = dur; L.still = 0; L.l.intensity = I; }
+function stepLights(dt) { const L = LIGHTS && LIGHTS[0]; if (!L || L.t <= 0) return; L.t -= dt; const u = Math.max(0, L.t / L.dur); L.l.intensity = L.I * u * u * (L.still ? 1 : 0.8 + Math.random() * 0.4); /* still（可不寫）：不要抖 */ if (L.t <= 0) { L.l.intensity = 0; L.l.position.y = -999; } }
 /* 碎片 */
 const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _de = new THREE.Euler(), _ds = new THREE.Vector3(), _dp = new THREE.Vector3();
 function debris(x, y, z, s, burning, type, kind) {

@@ -432,6 +432,8 @@ function roofSpot(b) { // 屋頂上離樓梯間最近、離邊緣夠遠的點
   for (let k = 0; k < 40 && !best; k++) { const t = k / 40, x = b.cx + (W.hash(b.i, k) - 0.5) * (b.bb[2] - b.bb[0]) * (1 - t * 0.9), z = b.cz + (W.hash(b.i, k + 99) - 0.5) * (b.bb[3] - b.bb[1]) * (1 - t * 0.9); if (roofIn(b, x, z, 1.2)) best = { x, z }; }
   return best || { x: b.cx, z: b.cz };
 }
+/* 不管被什麼推到樓外：拉回屋頂上最近的地方，不會卡在半空中 */
+function roofBack(b) { let s = null, sd = 1e9; for (let k = 0; k < 90; k++) { const x = U.lerp(b.bb[0], b.bb[2], W.hash(b.i, k)), z = U.lerp(b.bb[1], b.bb[3], W.hash(b.i, k + 199)), d = U.dist(x, z, P.x, P.z); if (d < sd && roofIn(b, x, z, 0.6)) { sd = d; s = [x, z]; } } if (s) { P.x = s[0]; P.z = s[1]; P.vx = P.vz = 0; } }
 function roofIn(b, x, z, m) { if (!W.geo.pip(b.p, x, z)) return false; const p = b.p; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) if (W.geo.near(x, z, p[j], p[j + 1], p[i], p[i + 1])[3] < m * m) return false; return true; }
 function goRoof(rm) {
   const b = rm.b, sp = roofSpot(b);
@@ -562,7 +564,7 @@ function updateFoot(dt, busy) {
   }
   P.speed = Math.hypot(P.vx, P.vz);
   if (P.roof) { // 頂樓：只能在女兒牆裡面走，樓梯間也擋人
-    const b = P.roof.b; if (!roofIn(b, P.x, P.z, 0.45)) { if (roofIn(b, P.x, oz, 0.45)) P.z = oz; else if (roofIn(b, ox, P.z, 0.45)) P.x = ox; else { P.x = ox; P.z = oz; } }
+    const b = P.roof.b; if (!roofIn(b, P.x, P.z, 0.45)) { if (roofIn(b, P.x, oz, 0.45)) P.z = oz; else if (roofIn(b, ox, P.z, 0.45)) P.x = ox; else { P.x = ox; P.z = oz; if (!roofIn(b, ox, oz, 0.3)) roofBack(b); } }
     const ddx = P.x - P.roof.dx, ddz = P.z - P.roof.dz; if (Math.abs(ddx) < 1.6 && Math.abs(ddz) < 1.6) { if (Math.abs(ddx) > Math.abs(ddz)) P.x = P.roof.dx + Math.sign(ddx) * 1.6; else P.z = P.roof.dz + Math.sign(ddz) * 1.6; }
   } else if (inH) G.loot.foot(ox, oz);
   else {
@@ -696,7 +698,7 @@ function syncPlayer(dt) {
   const mf = moveFeel(dt); P.phase += dt * (P.speed > 0.05 ? Math.max(P.speed * (P.crouch ? 3.4 : 2.3), 6) : 0) + dt * mf.shuffle; // 慢慢走時步子變小但步頻不掉（一起步就跨出第一步、不會腳不動在滑）；原地轉身踩小碎步
   { const tgt = P.act === 'lie' ? 1.35 : P.act === 'sitf' ? 0.85 : P.crouch ? 0.6 : 0; P.eyeDrop = U.lerp(P.eyeDrop || 0, tgt, Math.min(1, dt * 6)); } // 蹲、坐、躺：眼睛（鏡頭）跟著往下
   const wd = WEAPONS[P.cur], gun = !wd.melee;
-  E.pose(P.h, { rum: G.loot && G.loot.rum ? G.loot.rum() : 0, phase: P.phase, spd: P.speed, amp: P.speed > 5 ? 1 : Math.max(0.5 * Math.min(1, P.speed / 1.6), mf.shAmp), acc: mf.acc, look: mf.look, lookP: mf.lookP, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, guard: P.cur === 'fist' && P.speed < 3.6 && !P.act && !P.sit && (P.atkT > 0 || G.t - (P.lastAtk || -9) < 1.6) ? 1 : 0, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.carry && !P.sit) });
+  E.pose(P.h, { rum: G.loot && G.loot.rum ? G.loot.rum() : 0, phase: P.phase, spd: P.speed, amp: P.speed > 5 ? 1 : Math.max(0.5 * Math.min(1, P.speed / 1.6), mf.shAmp), acc: mf.acc, look: mf.look, lookP: mf.lookP, attack: gun ? 0 : P.atkT / (P.atkDur || 0.3), kind: P.atkKind, guard: P.cur === 'fist' && P.speed < 3.6 && !P.act && !P.sit && (P.atkT > 0 || G.t - (P.lastAtk || -9) < 1.6) ? 1 : 0, aim: gun && (P.aimT > 0 || Input.mb[2]), hit: P.flinch, talk: G.busy && !!UI.D, habit: false, umbrella: !!P.umbOn, jump: P.vault && !P.vault.kind && P.vault.t >= 0.55 ? -3.5 : P.jumpT !== undefined ? P.vy : null, land: P.landT > 0 ? P.landT / 0.32 : 0, prep: P.jumpPrep > 0 ? 1 - P.jumpPrep / 0.1 : 0, climb: P.climb ? P.climb.t : P.vault && !P.vault.kind ? (P.vault.t < 0.55 ? P.vault.t / 0.55 : 0) : 0, vault: P.vault && P.vault.kind ? P.vault.t : -1, vk: P.vault ? P.vault.kind || 0 : 0, crouch: P.crouch ? 1 : 0, sitf: P.act === 'sitf' ? 1 : 0, lie: P.act === 'lie' ? 1 : 0, dance: P.act === 'dance' ? P.danceK : -1, pray: P.pray ? P.pray.t : 0, seat: P.sit ? 1 : 0, eat: G.meal && ((P.sit && G.meal.carry && !G.meal.carry.done) || P.eatWalk) ? G.meal.bite() : -1, carry: !!(G.meal && G.meal.inHand()) });
   if (P.act === 'lie') { const k = Math.min(1, (P.actT || 0) / 0.6); g.rotation.order = 'YXZ'; g.rotation.set(-1.52 * k, P.yaw, 0); g.position.set(P.x, P.y + 0.13 * k, P.z); }
   else { g.rotation.order = 'YXZ'; g.rotation.set(P.leanF || 0, P.yaw, P.leanS || 0); g.position.set(P.x, P.y, P.z); } // 以腳底為支點：轉彎往內傾、起跑往前、急停往後
 }
@@ -780,7 +782,8 @@ function updateCamera(dt) {
     if (sh) { const rx = -Math.cos(cam.yaw), rz = Math.sin(cam.yaw), s2 = Math.max(0, Math.min(sh, W.rayHit(tx, ty, tz, rx, 0, rz, sh + 0.3, true) - 0.3)); tx += rx * s2; tz += rz * s2; } /* 右手邊貼著牆：肩膀的偏移縮小，鏡頭不會穿到牆的另一邊 */
     if (inH && G.loot.cam) { const T = G.loot.T0 || (G.loot.T0 = {}); T.x = tx; T.y = ty; T.z = tz; T.d = td; G.loot.cam(dt, cam, T); tx = T.x; ty = T.y; tz = T.z; td = T.d; } /* 搜東西：鏡頭轉到側面、靠近抽屜（loot.js） */
   }
-  const lkUp = v || inH ? 0 : Math.min(1, Math.max(0, -0.3 - cam.pitch)); td *= 1 - 0.42 * Math.min(1, lkUp / 0.7); /* 抬頭看天上：鏡頭留在人的後下方、靠近一點，視線再往上抬 */
+  { const bl = !v && !inH && WEAPONS[P.cur] && WEAPONS[P.cur].blade, air = bl && P.y - W.groundY(P.x, P.z, P.y + 0.3) > 0.9, sw = bl && G.bladefx && G.bladefx.st.mv; cam.lkM = U.lerp(cam.lkM === undefined ? 1 : cam.lkM, air ? 0.2 : sw ? 0.32 : 1, Math.min(1, dt * (air ? 9 : sw ? 6 : 1.2))); } /* 拿刀往上砍：視線最多再抬一點，人和刀留在畫面裡看得到；在空中更少，落下來的時候人不會掉到畫面外 */
+  const lkUp = v || inH ? 0 : Math.min(cam.lkM, Math.max(0, -0.3 - cam.pitch)); td *= 1 - 0.42 * Math.min(1, lkUp / 0.7); /* 抬頭看天上：鏡頭留在人的後下方、靠近一點，視線再往上抬 */
   cam.dist = U.lerp(cam.dist, td, Math.min(1, 6 * dt));
   const cp = Math.cos(cam.pitch + lkUp), sp = Math.sin(cam.pitch + lkUp);
   const dx = -Math.sin(cam.yaw) * cp, dy = sp, dz = -Math.cos(cam.yaw) * cp;
@@ -790,8 +793,31 @@ function updateCamera(dt) {
   if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }
   if (!inH && !P.swim) { let g = 0; for (const [ox, oz] of [[0, 0], [dx * -0.6, dz * -0.6]]) g = Math.max(g, W.groundY(cx + ox, cz + oz, Math.max(P.y, cy) + 0.3)); cy = Math.max(cy, g + 0.42); } /* 鏡頭（連震動）都要在地面上面：不然畫面下緣會看到地底下的天空 */
   camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz); if (lkUp > 0.001) camera.rotateX(lkUp);
+  { /* 拿刀打天上的怪物：鏡頭拉遠、壓低、往上抬，人的腳和怪物的頭都留在畫面裡（怪物在正上方時才看得到自己在打什麼） */
+    const sk = !v && !inH && !P.swim && WEAPONS[P.cur] && WEAPONS[P.cur].blade && G.bladefx && G.bladefx.skyCam ? G.bladefx.skyCam() : null, on = sk && (sk.n.y - P.y > 0.9 || P.y - W.groundY(P.x, P.z, P.y + 0.3) > 1) && cam.pitch < 0.45 ? 1 : 0, S = cam.sk || (cam.sk = { w: 0, h: 0, d: 6, al: 0, p: new THREE.Vector3(), q: new THREE.Quaternion() });
+    S.w += (on - S.w) * (1 - Math.exp(-dt * (on ? 5.5 : 2.2))); if (S.w < 0.004) S.w = 0;
+    if (S.w) { if (on && cam.idle > 0.12) { const ex = sk.n.x - P.x, ez = sk.n.z - P.z, D = Math.hypot(ex, ez), df = U.angDiff(cam.yaw, Math.atan2(ex, ez)), al = camera.aspect < 1 ? 0.16 : 0.4; const hv = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), seen = S.w > 0.6 && Math.abs(U.angDiff(cam.yaw, Math.atan2(sk.n.x - camera.position.x, sk.n.z - camera.position.z))) < hv * 0.72; if (D > 1 && Math.abs(df) > al && !seen) cam.yaw += (df - Math.sign(df) * al) * (1 - Math.exp(-dt * 7)) * Math.min(1, D - 1); } /* 怪物跑到旁邊：鏡頭跟著轉過去 */
+      if (on && cam.idle > 0.12) skyDodge(S, sk, dt);
+      const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), first = S.w < 0.12 && on; if (on) { const h = sk.top + 0.5, al = U.clamp((sk.n.x - P.x) * fx + (sk.n.z - P.z) * fz, -3, 14), k = first ? 1 : 1 - Math.exp(-dt * 7); S.top = first || S.top === undefined ? h : S.top + (h - S.top) * k; S.al += (al - S.al) * k; S.bt = first || S.bt === undefined ? sk.n.y : S.bt + (sk.n.y - S.bt) * k; } const bot = Math.max(-7, Math.min(0, (S.bt || 0) - P.y)); /* 人跳得比怪物高：往下也要看得到牠 */ S.h = Math.max(2.2, S.top - P.y);
+      const yc = 0.75, sp0 = camera.aspect < 1 ? 0.74 : 0.86; let d2 = Math.max(4.6, td), lo = 0, hi = 0; for (; d2 < 12; d2 += 0.25) { lo = Math.min(Math.atan2(-yc - 0.15, d2), Math.atan2(bot - yc, Math.max(1.5, d2 + S.al))); hi = Math.atan2(S.h - yc, Math.max(1.5, d2 + S.al)); if (hi - lo < sp0) break; }
+      S.d += (d2 - S.d) * (first ? 1 : 1 - Math.exp(-dt * 5)); const hx = P.x, hy = P.y + 1.5, hz = P.z, ex = -fx * S.d, ey = yc - 1.5, ez = -fz * S.d, L = Math.hypot(ex, ey, ez), t2 = Math.min(W.rayHit(hx, hy, hz, ex / L, ey / L, ez / L, L + 0.4, true), camVehHit(hx, hy, hz, ex / L, ey / L, ez / L, L + 0.4) + 0.05), dd = Math.max(1.2, Math.min(L, t2 - 0.3));
+      S.p.set(hx + ex / L * dd, hy + ey / L * dd, hz + ez / L * dd); S.p.y = Math.max(S.p.y, W.groundY(S.p.x, S.p.z, Math.max(P.y, S.p.y) + 0.3) + 0.4); const hd = Math.hypot(S.p.x - hx, S.p.z - hz), l2 = Math.min(Math.atan2(P.y - 0.15 - S.p.y, hd), Math.atan2(P.y + bot - S.p.y, Math.max(1.2, hd + S.al))), h2 = Math.atan2(P.y + S.h - S.p.y, Math.max(1.2, hd + S.al)), mid = h2 - l2 > 0.98 ? h2 - 0.49 : (l2 + h2) / 2, w = S.w * S.w * (3 - 2 * S.w);
+      const q0 = camera.quaternion.clone(); camera.position.lerp(S.p, w); const p0 = camera.position.clone(); camera.position.set(0, 0, 0); camera.lookAt(fx * Math.cos(mid), Math.sin(mid), fz * Math.cos(mid)); S.q.copy(camera.quaternion); camera.position.copy(p0); camera.quaternion.copy(q0).slerp(S.q, w); }
+  }
   if (P.swim && !v && G.swim) G.swim.cam(camera, tx, ty, tz, dx, dy, dz, cam.dist); // 游泳：鏡頭留在河道裡、不鑽進岸裡（swim.js）
   if (G.arms && G.arms.kickP > 1e-4) camera.rotateX(G.arms.kickP); // 第三人稱的後座力：準心往上跳，再慢慢回來
+}
+
+/* 往上打的時候，鏡頭後面、旁邊有牆：試左右幾個角度，挑「人和怪物都看得到、牆不會貼在鏡頭旁邊」的那個，慢慢轉過去 */
+const DGO = [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.15, -1.15, 1.6, -1.6, 2.2, -2.2, 2.8];
+function skyDodge(S, sk, dt) {
+  S.ck = (S.ck || 0) - dt; if (S.ck <= 0) { S.ck = 0.14; const n = sk.n, hx = P.x, hy = P.y + 1.3, hz = P.z, dv = Math.max(4.6, S.d), hf = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), my = Math.max(n.y + 1, (n.y + sk.top) / 2), Dn = Math.hypot(n.x - hx, n.z - hz); let bc = 1e9, bo = 0;
+    for (const o of DGO) { const y = cam.yaw + o, s = Math.sin(y), c = Math.cos(y), t = Math.min(W.rayHit(hx, hy, hz, -s, -0.08, -c, dv + 0.6, false), dv + 0.6), d = Math.max(1, t - 0.5), X = hx - s * d, Y = hy - 0.08 * d, Z = hz - c * d; let k = Math.max(0, dv - d) / dv * 2 + Math.abs(o) * 0.3;
+      const vx = n.x - X, vy = my - Y, vz = n.z - Z, V = Math.hypot(vx, vy, vz) || 1; if (W.rayHit(X, Y, Z, vx / V, vy / V, vz / V, V - 1, true) < V - 1) k += 1.6; if (Dn > 1) k += Math.max(0, Math.abs(U.angDiff(y, Math.atan2(vx, vz))) - hf * 0.62) * 4;
+      for (const [q, w] of [[0.95, 0.5], [0.55, 0.9], [-0.55, 0.9], [-0.95, 0.5]]) for (const up of [0.05, 0.55]) { const a = y + q * hf, h = W.rayHit(X, Y, Z, Math.sin(a) * Math.cos(up), Math.sin(up), Math.cos(a) * Math.cos(up), 7, true); if (h < 7) k += w * (1 - h / 7) * 1.5; }
+      if (k < bc) { bc = k; bo = o; } }
+    S.yt = bo ? cam.yaw + bo : null; }
+  if (S.yt !== null && S.yt !== undefined) { const df = U.angDiff(cam.yaw, S.yt); if (Math.abs(df) < 0.02) S.yt = null; else cam.yaw += df * (1 - Math.exp(-dt * 5)); }
 }
 
 /* ---------- 日夜與天氣 ---------- */
@@ -862,7 +888,7 @@ G.newGame = function (c, name, slot) {
   MS.done = {}; G.clock = c.clock || 9; for (const k in G.saveExt) G.saveExt[k].set(undefined);
   { const q = startPos(); if (q) placeAt(q.x, q.z, q.yaw); }
   G.setWeapon('fist'); G.started = false; G.resume(); save();
-  if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到三坑老街。身上帶著衝鋒槍和火箭筒，子彈無限（' + (G.touch && G.touch.on ? '點「換武器」拿出來' : '按 3 拿衝鋒槍、按 8 拿火箭筒') + '）。沿著老街走到永福宮前找【任務仲介 阿德】（小地圖上的「關」），或者……隨你高興。', 9);
+  if (P.weapons.smg && P.weapons.rpg) UI.sub((P.pname ? P.pname + '，' : '') + '歡迎來到三坑老街。身上有三把日輪刀：水、炎、雷（' + (G.touch && G.touch.on ? '點「換武器」換刀' : '按 1 換刀，按 3 衝鋒槍、按 8 火箭筒') + '）。沿著老街走到永福宮前找【任務仲介 阿德】（小地圖上的「關」），或者……隨你高興。', 9);
 };
 /* 讀檔 */
 G.loadSlot = function (slot) {

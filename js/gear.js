@@ -36,7 +36,7 @@ function weaveTex() { // 尼龍布（Cordura）的織紋：細的經緯線＋1 �
 function mats() {
   if (MAT) return MAT;
   const base = G.mat.pbr, fab = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, normalMap: weaveTex(), normalScale: new THREE.Vector2(0.42, 0.42) });
-  fab.onBeforeCompile = base.onBeforeCompile; // 頂點自帶粗糙度／金屬度（跟車子、警察裝備同一套）
+  fab.onBeforeCompile = function (s, r) { base.onBeforeCompile.call(this, s, r); if (!G.blades || !G.blades.NT) return; s.uniforms.uNt = G.blades.NT; s.fragmentShader = 'uniform float uNt;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rm = 1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0); totalEmissiveRadiance += vec3(0.16, 0.22, 0.36) * (rm * rm * rm * uNt); }'); }; fab.customProgramCacheKey = () => 'gearRim'; /* 晚上輪廓有一圈淡月光 */ // 頂點自帶粗糙度／金屬度（跟車子、警察裝備同一套）
   MAT = { fab, hard: base, gun: base };
   return MAT;
 }
@@ -122,8 +122,9 @@ function* measureGen(av, full) {
   const env = [0, 1, 2, 3].map(() => new Float32Array(ENV.NX * ENV.NY).fill(9)), Wp = new Float32Array(3), qT = new Q4(), pT = new V3(), refT = s2.q.clone(), qP = new Q4(), pP = new V3(), refP = pel.q.clone();
   const VT = new Uint8Array(VX.NX * VX.NY * VX.NZ), VP = new Uint8Array(VX.NX * VX.NY * VX.NZ), vv = new V3();
   const vox = (G2, x, y, z, bit) => { const a = Math.floor((x - VX.X0) / VX.C), b = Math.floor((y - VX.Y0) / VX.C), c = Math.floor((z - VX.Z0) / VX.C); if (a < 0 || b < 0 || c < 0 || a >= VX.NX || b >= VX.NY || c >= VX.NZ) return; G2[(b * VX.NZ + c) * VX.NX + a] |= bit; };
-  const sample = () => { // 這一格姿勢：每個頂點換到 T 座標，記進格子
-    const b = bones[BN.Bip01_Spine2]; b.getWorldPosition(pT); b.getWorldQuaternion(qT).multiply(refT.clone().invert()).invert(); const bp = bones[BN.Bip01_Pelvis]; bp.getWorldPosition(pP); bp.getWorldQuaternion(qP).multiply(refP.clone().invert()).invert();
+  const TP = [];
+  const sample = wt => { // 這一格姿勢：每個頂點換到 T 座標，記進格子
+    const b = bones[BN.Bip01_Spine2]; b.getWorldPosition(pT); b.getWorldQuaternion(qT).multiply(refT.clone().invert()).invert(); const bp = bones[BN.Bip01_Pelvis]; bp.getWorldPosition(pP); bp.getWorldQuaternion(qP).multiply(refP.clone().invert()).invert(); { const q = qP.clone().multiply(qT.clone().invert()); TP.push({ q, p: pT.clone().sub(pP).applyQuaternion(qP), w: wt || 1 }); } // T → P
     const e = qT, ix = e.x, iy = e.y, iz = e.z, iw = e.w;
     for (let k = 0; k < NS; k++) { skin(k, Wp, 0); const x = Wp[0] - pT.x, y = Wp[1] - pT.y, z = Wp[2] - pT.z;
       const tx = iw * x + iy * z - iz * y, ty = iw * y + iz * x - ix * z, tz = iw * z + ix * y - iy * x, tw = -ix * x - iy * y - iz * z; // 四元數旋轉
@@ -135,12 +136,12 @@ function* measureGen(av, full) {
   if (full) {
     const clips = [[av.female ? 'walkF' : 'walk', 6], ['run', 6], ['run2', 6], ['crouch', 3], ['idle2', 3]];
     for (const [ck, n] of clips) { const clip = PP.clips[ck]; if (!clip) continue; mx.stopAllAction(); const a = mx.clipAction(clip); a.reset(); a.play();
-      for (let f = 0; f < n; f++) { mx.setTime(0.001 + f / n * clip.duration * 0.999); poseMats(); sample(); yield; } }
+      for (let f = 0; f < n; f++) { mx.setTime(0.001 + f / n * clip.duration * 0.999); poseMats(); sample(/run|crouch/.test(ck) ? 0.45 : 1); yield; } }
   }
   mx.stopAllAction(); mx.uncacheRoot(cl);
   // 換成 T 座標（站好時）：關節
   const T = p => new V3(p.x - s2.p.x, p.y - s2.p.y, p.z - s2.p.z), jT = {}; for (const n of JOINTS) if (J[n]) jT[n] = T(J[n].p);
-  const M = { key: av.name, av, full, J, BN, jT, env, VT, VP, NV, FP, FC, FSI, FSW, bcat, NS, IP, SI, SW, cat, MBidle, bindMatrix: body.bindMatrix.clone(), bodyIndex: bi, nb, s2p: s2.p.clone(), pelP: pel.p.clone() };
+  const M = { key: av.name, av, full, J, BN, jT, env, VT, VP, NV, FP, FC, FSI, FSW, bcat, NS, IP, SI, SW, cat, MBidle, bindMatrix: body.bindMatrix.clone(), bodyIndex: bi, nb, TP, s2p: s2.p.clone(), pelP: pel.p.clone() };
   M.shY = (jT.Bip01_L_UpperArm.y + jT.Bip01_R_UpperArm.y) / 2; M.pelY = jT.Bip01_Pelvis.y; M.headY = jT.Bip01_Head.y; M.neckY = jT.Bip01_Neck.y;
   return M;
 }
@@ -182,7 +183,7 @@ function packParams(M) {
   const NR = Math.ceil(H / 0.02) + 1, req = new Float32Array(NR);
   for (let i = 0; i < NR; i++) { const y = yb + i * 0.02, w = hw(y) + 0.01; let m = 9;
     for (let x = -w; x <= w + 1e-6; x += 0.02) { m = Math.min(m, envAt(M, [0, 2], x, y, 1), envAt(M, [3], x, y, 1) - (y > M.neckY - 0.06 ? 0.015 : 0.006)); }
-    req[i] = m < 9 ? m - 0.012 : NaN; }
+    req[i] = m < 9 ? m + 0.002 : NaN; /* 背墊是軟的：貼著衣服，不留縫 */ }
   for (let i = 0; i < NR; i++) if (isNaN(req[i])) { let a = i, b = i; while (a > 0 && isNaN(req[a])) a--; while (b < NR - 1 && isNaN(req[b])) b++; req[i] = Math.min(isNaN(req[a]) ? 9 : req[a], isNaN(req[b]) ? 9 : req[b]); if (req[i] > 1) req[i] = -0.12; }
   const zfr = new Float32Array(NR); for (let i = 0; i < NR; i++) { let m = 9; for (let k = -2; k <= 2; k++) { const q = U.clamp(i + k, 0, NR - 1); m = Math.min(m, req[q]); } zfr[i] = m; } // 保守地抹平
   const zf = y => { const f = U.clamp((y - yb) / 0.02, 0, NR - 1), i = Math.floor(f), k = Math.min(NR - 1, i + 1), t = f - i; return zfr[i] * (1 - t) + zfr[k] * t; };
@@ -312,16 +313,20 @@ function skinGeo(geo, M, o) { const g = skinGen(geo, M, o); let r; while (!(r = 
 function* skinGen(geo, M, o) {
   o = o || {}; const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4);
   const MB = M.MBidle, s2 = M.BN.Bip01_Spine2, fb = o.fallback !== undefined ? o.fallback : s2, drop = o.drop || [0, 1, 1, 0], A = new M4(), L = new Float32Array(16), bmE = M.bindMatrix.elements, v = new V3(), nn = new V3(), m3 = new THREE.Matrix3();
-  const acc = new Map();
+  const up = {}; for (const s of ['L', 'R']) { const c = M.BN['Bip01_' + s + '_Clavicle'], u = M.BN['Bip01_' + s + '_UpperArm']; if (c !== undefined) { up[c] = c; if (u !== undefined) up[u] = c; } } /* 上臂的份算到鎖骨：肩膀抬起來，帶子跟著抬 */
+  const seen = new Map(), uid = new Int32Array(n), US = []; /* 同一個位置的頂點只算一次 */
+  for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ky = Math.round(x * 2000) + ',' + Math.round(y * 2000) + ',' + Math.round(z * 2000); let u = seen.get(ky); if (u === undefined) { u = US.length; seen.set(ky, u); US.push({ x, y, z, w: null, r: o.rigid ? U.clamp(o.rigid(x, y, z), 0, 1) : 0 }); } uid[i] = u; }
+  for (let i = 0; i < US.length; i++) { if (i % 200 === 199) yield; const q0 = US[i], acc = q0.w = new Map(); let tw = 0;
+    for (const [q, d] of nearBody(M, q0.x, q0.y, q0.z, 10, o.skipNear || [0, 1, 0, 0])) { const iw = 1 / (Math.sqrt(d) + 0.012) ** 2; for (let t = 0; t < 4; t++) { const w = M.FSW[q * 4 + t]; if (!w) continue; let b = M.FSI[q * 4 + t]; if (drop[M.bcat[b] || 0]) { if (up[b] === undefined || o.noClav) continue; b = up[b]; } acc.set(b, (acc.get(b) || 0) + w * iw); tw += w * iw; } }
+    if (tw > 0) for (const [b, w] of acc) acc.set(b, w / tw); else acc.set(fb, 1); }
+  /* 抹平：每一點和 4.5 公分內的點平均（隔著身體的另一面不會算到） */
+  { const C = 0.045, H = new Map(), kk = (a, b, c) => (a + 60) * 1e6 + (b + 60) * 1e3 + c + 60; for (let i = 0; i < US.length; i++) { const u = US[i], k = kk(Math.floor(u.x / C), Math.floor(u.y / C), Math.floor(u.z / C)); let a = H.get(k); if (!a) H.set(k, a = { n: 0, x: 0, y: 0, z: 0, w: new Map() }); a.n++; a.x += u.x; a.y += u.y; a.z += u.z; for (const [b, w] of u.w) a.w.set(b, (a.w.get(b) || 0) + w); }
+    for (const a of H.values()) { a.x /= a.n; a.y /= a.n; a.z /= a.n; for (const [b, w] of a.w) a.w.set(b, w / a.n); }
+    for (let i = 0; i < US.length; i++) { if (i % 400 === 399) yield; const u = US[i], cx = Math.floor(u.x / C), cy = Math.floor(u.y / C), cz = Math.floor(u.z / C), acc = new Map(); let tw = 0; for (let a = cx - 2; a <= cx + 2; a++) for (let b = cy - 2; b <= cy + 2; b++) for (let c = cz - 2; c <= cz + 2; c++) { const q = H.get(kk(a, b, c)); if (!q) continue; const d2 = (q.x - u.x) ** 2 + (q.y - u.y) ** 2 + (q.z - u.z) ** 2, k = Math.max(0, 1 - d2 / 0.0072) ** 2; if (!k) continue; tw += k; for (const [bb, w] of q.w) acc.set(bb, (acc.get(bb) || 0) + w * k); } if (tw > 0) { for (const [b, w] of acc) acc.set(b, w / tw); u.w2 = acc; } else u.w2 = u.w; }
+    for (const u of US) { const m = new Map(); for (const [b, w] of u.w2) m.set(b, w * (1 - u.r)); if (u.r > 0) m.set(s2, (m.get(s2) || 0) + u.r); u.top = [...m].sort((a, b) => b[1] - a[1]).slice(0, 4); } }
   for (let i = 0; i < n; i++) {
     if (i % 250 === 249) yield;
-    const x = P.getX(i), y = P.getY(i), z = P.getZ(i); acc.clear();
-    const r = o.rigid ? U.clamp(o.rigid(x, y, z), 0, 1) : 0;
-    if (r < 1) { const nb = nearBody(M, x, y, z, 6, o.skipNear || [0, 1, 0, 0]); let tw = 0;
-      for (const [q, d] of nb) { const iw = 1 / (Math.sqrt(d) + 0.006) ** 2; for (let t = 0; t < 4; t++) { const w = M.FSW[q * 4 + t]; if (!w) continue; const b = M.FSI[q * 4 + t]; if (drop[M.bcat[b] || 0]) continue; acc.set(b, (acc.get(b) || 0) + w * iw); tw += w * iw; } }
-      if (tw > 0) for (const [b, w] of acc) acc.set(b, w / tw * (1 - r)); else acc.set(fb, 1 - r); }
-    if (r > 0) acc.set(s2, (acc.get(s2) || 0) + r);
-    const top = [...acc].sort((u, w) => w[1] - u[1]).slice(0, 4); let sum = 0; for (const t of top) sum += t[1];
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), top = US[uid[i]].top; let sum = 0; for (const t of top) sum += t[1];
     L.fill(0); for (let t = 0; t < 4; t++) { const e = top[t]; SI[i * 4 + t] = e ? e[0] : 0; const w = e ? e[1] / sum : 0; SW[i * 4 + t] = w; if (!w) continue; for (let c = 0; c < 16; c++) L[c] += w * MB[e[0] * 16 + c]; }
     A.fromArray(L).multiply(M.bindMatrix); // 綁定座標 → 角色座標（站好時）
     v.set(x + M.s2p.x, y + M.s2p.y, z + M.s2p.z); nn.fromBufferAttribute(N, i);
@@ -338,6 +343,10 @@ GR.skinGeo = skinGeo; GR.skinnedMesh = skinnedMesh;
 /* 在一片「切片」裡，從中心點往各角度看身體最外面在哪（肩帶繞過肩膀、織帶繞過身體側面用） */
 function polarProfile(M, test, cy, cz, th0, th1, dth, axisH) {
   const n = Math.round((th1 - th0) / dth) + 1, R = new Float32Array(n), P = M.FP;
+  if (!axisH) { const Q = []; for (let i = 0; i < M.NV; i++) { if (M.FC[i] === 1) continue; const a = P[i * 3 + 1] - cy, b = P[i * 3 + 2] - cz; if (!test(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], Math.atan2(b, a))) continue; Q.push([a, b]); }
+    if (Q.length > 8) { Q.sort((p, q) => p[0] - q[0] || p[1] - q[1]); const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]), half = A => { const h = []; for (const p of A) { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); } h.pop(); return h; }, H = half(Q).concat(half(Q.slice().reverse()));
+      for (let k = 0; k < n; k++) { const th = th0 + k * dth, ca = Math.cos(th), cb = Math.sin(th); let r = 0; for (let i = 0; i < H.length; i++) { const p = H[i], q = H[(i + 1) % H.length], ex = q[0] - p[0], ey = q[1] - p[1], D = ca * ey - cb * ex; if (Math.abs(D) < 1e-9) continue; const t = (p[0] * ey - p[1] * ex) / D, u = (p[0] * cb - p[1] * ca) / D; if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) r = Math.max(r, t); } R[k] = r; }
+      let ok = true; for (let k = 0; k < n; k++) if (!R[k]) ok = false; if (ok) { let O = R.slice(); for (let it = 0; it < 3; it++) { const C = O.slice(); for (let k = 1; k < n - 1; k++) O[k] = Math.max(R[k], (C[k - 1] + 2 * C[k] + C[k + 1]) / 4); } for (let k = 0; k < n; k++) O[k] += 0.002; return O; } } R.fill(0); }
   for (let i = 0; i < M.NV; i++) { const c = M.FC[i]; if (c === 1) continue; const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
     let a, b; if (axisH) { a = z - cz; b = x; } else { a = y - cy; b = z - cz; } // 垂直切片：角度從上方量（往前為正）；水平切片：從前方量（往左為正）
     const th = Math.atan2(b, a), r = Math.hypot(a, b); if (!test(x, y, z, th)) continue; const k = Math.round((th - th0) / dth); for (let q = k - 1; q <= k + 1; q++) if (q >= 0 && q < n && r > R[q]) R[q] = r; }
@@ -379,9 +388,12 @@ function* strapsGen(M, pp, col) {
     const yB = pp.yb + 0.04, Bp = new V3(s * (pp.hw(yB) - 0.006), yB, pp.zf(yB) - 0.035), zc2 = 0.0;
     const start = E.clone().addScaledVector(Et, 0.024), ps0 = Math.atan2(Math.abs(start.x), start.z - zc2), ps1 = Math.atan2(Math.abs(Bp.x), Bp.z - zc2);
     const NWb = 28, wp = [start.clone()], wn = [En.clone()];
-    for (let i = 1; i <= NWb; i++) { const t = i / NWb, ps = U.lerp(ps0, ps1, t), y = U.lerp(start.y, Bp.y, sstep(0, 1, t)); let r = 0;
-      for (let q = 0; q < M.NV; q += 1) { const c = M.FC[q]; if (c === 1) continue; const py = M.FP[q * 3 + 1]; if (Math.abs(py - y) > 0.018) continue; const px = M.FP[q * 3] * s, pz = M.FP[q * 3 + 2] - zc2; if (Math.abs(Math.atan2(px, pz) - ps) > 0.07) continue; r = Math.max(r, Math.hypot(px, pz)); }
-      const p = new V3(s * Math.sin(ps) * (r + 0.003), y, zc2 + Math.cos(ps) * (r + 0.003));
+    const RR = new Float32Array(NWb + 1); for (let i = 0; i <= NWb; i++) { const t = i / NWb, ps = U.lerp(ps0, ps1, t), y = U.lerp(start.y, Bp.y, sstep(0, 1, t)); let r = 0;
+      for (let q = 0; q < M.NV; q += 1) { const c = M.FC[q]; if (c === 1) continue; const py = M.FP[q * 3 + 1]; if (Math.abs(py - y) > 0.018) continue; const px = M.FP[q * 3] * s, pz = M.FP[q * 3 + 2] - zc2; if (Math.abs(Math.atan2(px, pz) - ps) > 0.07) continue; r = Math.max(r, Math.hypot(px, pz)); } RR[i] = r; }
+    /* 有些角度附近剛好沒有衣服的頂點：用兩邊的補起來（以前當成 0，織帶會鑽進身體，只露出一小塊一小塊） */
+    for (let i = 0; i <= NWb; i++) if (!RR[i]) { let a = i, b = i; while (a > 0 && !RR[a]) a--; while (b < NWb && !RR[b]) b++; RR[i] = RR[a] && RR[b] ? U.lerp(RR[a], RR[b], (i - a) / Math.max(1, b - a)) : RR[a] || RR[b]; }
+    { const Q2 = RR.slice(); for (let i = 0; i <= NWb; i++) RR[i] = Math.max(Q2[Math.max(0, i - 1)], Q2[i], Q2[Math.min(NWb, i + 1)]); const Q3 = RR.slice(); for (let i = 1; i < NWb; i++) RR[i] = Math.max(Q2[i], (Q3[i - 1] + 2 * Q3[i] + Q3[i + 1]) / 4); }
+    for (let i = 1; i <= NWb; i++) { const t = i / NWb, ps = U.lerp(ps0, ps1, t), y = U.lerp(start.y, Bp.y, sstep(0, 1, t)), rr = RR[i] + 0.003 + 0.007 * sstep(0, 0.22, t); const p = new V3(s * Math.sin(ps) * rr, y, zc2 + Math.cos(ps) * rr);
       if (p.z < pp.zf(y) + 0.004) { wp.push(Bp.clone()); wn.push(new V3(s, 0, 0)); break; }
       wp.push(p); wn.push(new V3(s * Math.sin(ps), 0, Math.cos(ps))); }
     if (wp.length > 1 && wp[wp.length - 1] !== Bp && wp[wp.length - 1].distanceTo(Bp) > 0.01) { wp.push(Bp.clone()); wn.push(new V3(s, 0, 0)); }
@@ -447,12 +459,13 @@ function* rasterGeo(H, geo) { // 把一個網格（背包）畫進高度圖：�
     const x0 = Math.max(0, Math.floor((Math.min(v[0].x, v[1].x, v[2].x) - HG.X0) / HG.C)), x1 = Math.min(HG.NX - 1, Math.floor((Math.max(v[0].x, v[1].x, v[2].x) - HG.X0) / HG.C)), y0 = Math.max(0, Math.floor((Math.min(v[0].y, v[1].y, v[2].y) - HG.Y0) / HG.C)), y1 = Math.min(HG.NY - 1, Math.floor((Math.max(v[0].y, v[1].y, v[2].y) - HG.Y0) / HG.C));
     const z = Math.min(v[0].z, v[1].z, v[2].z); for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const c = yy * HG.NX + xx; if (z < H[c]) H[c] = z; } }
 }
+const BACKORD3 = ['bat', 'rpg', 'machete', 'gl', 'sniper', 'lmg', 'dbarrel', 'ashotgun', 'rifle', 'micro', 'smg', 'shotgun', 'pdw', 'knife']; /* 背後斜揹日輪刀時的順序：試過一千五百種，五個主角每把都露出三成五以上、也最薄 */
 const BACKORDER = ['rpg', 'machete', 'bat', 'sniper', 'dbarrel', 'lmg', 'shotgun', 'ashotgun', 'gl', 'smg', 'rifle', 'micro', 'knife', 'pdw']; // 試過三百多種順序，這個順序全帶的時候最薄、每把都看得到
 const HOLSTER = { pistol: 1, revolver: 1, hpistol: 1, mpistol: 1 };
-function cands(id, pp) { // 候選：x 參考點、y、ref（'mid' 中心、'top' 模型 f 最小的那端：槍托、握把）、a 前方和 +y 的夾角（往 +x＝角色左邊為正）、sd 哪一面朝外、w 偏好扣分
+function cands(id, pp, bl) { // 候選：x 參考點、y、ref（'mid' 中心、'top' 模型 f 最小的那端：槍托、握把）、a 前方和 +y 的夾角（往 +x＝角色左邊為正）、sd 哪一面朝外、w 偏好扣分
   const out = [], add = (x, y, ref, a, sd, w) => out.push({ x, y, ref, a, sd, w: w || 0, sheath: id === 'machete' || id === 'knife' }), yb = pp.yb;
-  if (id === 'rpg') { for (const a of [0.3, 0.42, 0.54]) for (const x of [-0.04, 0, 0.04]) for (const sd of [1, -1]) add(x, -0.03, 'mid', a, sd, Math.abs(x) * 0.1); }
-  else if (id === 'bat' || id === 'machete') { for (const x of [-0.2, -0.16, -0.12, -0.08, 0.08, 0.12, 0.16, 0.2, 0.24]) for (const dy of [0, -0.05]) add(x, (id === 'bat' ? 0.4 : 0.31) + dy, 'top', Math.PI + x * 1.1, 1, (id === 'bat' ? x > 0 : x < 0) ? 0.01 : 0); }
+  if (id === 'rpg') { if (!bl) for (const a of [0.3, 0.42, 0.54]) for (const x of [-0.04, 0, 0.04]) for (const sd of [1, -1]) add(x, -0.03, 'mid', a, sd, Math.abs(x) * 0.1); if (bl) for (const a of [-0.1, 0, 0.1, 0.2]) for (const x of [0.05, 0.075, 0.1, 0.125]) for (const y of [0.16, 0.22]) add(x, y, 'mid', a, 1); /* 背後有刀：火箭筒靠左邊、拿高一點，尾巴才不會壓到左腰那把 */ }
+  else if (id === 'bat' || id === 'machete') { for (const x of [-0.2, -0.16, -0.12, -0.08, ...(id === 'bat' && bl ? [-0.02, 0.02, 0.05] : []), 0.08, 0.12, 0.16, 0.2, 0.24]) for (const dy of bl && id === 'bat' ? [0.1, 0.05] : [0, -0.05]) for (const da of bl ? [0, 0.14, -0.14] : [0]) add(x, (id === 'bat' ? 0.4 : 0.31) + dy, 'top', Math.PI + x * 1.1 + da, 1, (id === 'bat' ? x > 0 : x < 0) ? 0.01 : 0); }
   else if (id === 'knife') { for (const x of [-0.11, -0.07, 0.07, 0.11]) for (const y of [0.12, 0.05, -0.02]) add(x, y, 'top', Math.PI + x * 0.8, 1); }
   else if (id === 'smg' || id === 'micro') { for (const x of [-0.16, -0.12, -0.08, 0.08, 0.12, 0.16]) for (const y of [-0.22, -0.15, -0.08]) for (const sd of [1, -1]) add(x, y, 'mid', Math.PI + x * 1.1, sd); for (const y of [yb - 0.05, yb + 0.03, yb + 0.1, yb + 0.2]) for (const x of [-0.03, 0, 0.03]) for (const s of [1, -1]) add(x, y, 'mid', s * Math.PI / 2, -s, 0.012); }
   else { for (const x of [-0.17, -0.13, -0.09, -0.05, 0, 0.05, 0.09, 0.13, 0.17, 0.21]) for (const dy of [-0.1, -0.03]) for (const sd of [1, -1]) add(x, yb + dy, 'top', x * (x < 0 ? 1.2 : 1.7), sd, Math.abs(x) * 0.06); }
@@ -479,20 +492,33 @@ function bodyHeight(M, armPad) { // 高度圖一開始：身體（跑步時手�
     H[b * HG.NX + a] = z; }
   return H;
 }
+const OCC = GR.occ = { lim: 0.45, w: 3 }; /* 露出不到幾成就扣分、扣多重 */
 GR.solveBack = solveBack;
+/* 斜揹在背後的那把日輪刀：最先放，直接貼著背包（右肩 → 左腰）；其他武器再往兩邊排，不壓在它上面 */
+function bladeBack(M, H) {
+  const BL = G.blades; if (!BL || !BL.KS) return null; const KS = BL.KS; let best = null; const Y = new V3(), Z = new V3(), X = new V3();
+  for (const a of [0.26, 0.32, 0.38, 0.44]) for (const tx of [-0.23, -0.2, -0.17, -0.14, -0.11]) for (const ty of [0.02, 0.06, 0.1]) for (const b of [0, 0.05, -0.05, 0.1, -0.1, 0.16, -0.16]) {
+    Y.set(Math.sin(a) * Math.cos(b), -Math.cos(a) * Math.cos(b), Math.sin(b)); Z.set(-Math.cos(a), -Math.sin(a), 0); X.crossVectors(Y, Z).normalize(); const py0 = M.shY + ty; let dz = 9, far = 0, n = 0;
+    for (let pass = 0; pass < 2; pass++) for (let y = -0.255; y <= 0.765; y += 0.02) { const g = Math.abs(y) < 0.012, w = g ? 0.04 : 0.0205, t = g ? 0.04 : 0.0145, z = y > 0 ? KS.sori * Math.pow((y - KS.y0) / KS.L, 2) : 0; for (const s of [-1, 0, 1]) { const q = hIdx(tx + Y.x * y + Z.x * (z + s * w), py0 + Y.y * y + Z.y * (z + s * w)), h = q >= 0 ? H[q] : 9, pz = Y.z * y; if (h > 1) continue; if (!pass) dz = Math.min(dz, h - 0.003 - t - pz); else if (y > 0) { far += h - (pz + dz); n++; } } }
+    if (dz > 1) continue; far /= n || 1; const tipX = tx + Y.x * 0.765, cost = far - dz * 0.6 + Math.abs(tipX - 0.12) * 0.3 + Math.abs(ty - 0.06) * 0.2 + Math.abs(a - 0.36) * 0.1; if (!best || cost < best.cost) best = { cost, a, b, tx, py0, dz };
+  }
+  if (!best) return null; const { a, b, tx, py0, dz } = best; Y.set(Math.sin(a) * Math.cos(b), -Math.cos(a) * Math.cos(b), Math.sin(b)); Z.set(-Math.cos(a), -Math.sin(a), 0); X.crossVectors(Y, Z).normalize(); best.q = new Q4().setFromRotationMatrix(new M4().makeBasis(X, Y, Z)); best.p = new V3(tx, py0, dz); best.cells = new Set();
+  const v = new V3(); best.H0 = H.slice(); for (let y = -0.255; y <= 0.77; y += 0.006) { const g = Math.abs(y) < 0.012, w = g ? 0.04 : 0.0215, z = y > 0 ? KS.sori * Math.pow((y - KS.y0) / KS.L, 2) : 0; for (let s = -1; s <= 1.001; s += 0.25) { v.set(0, y, z + s * w).applyQuaternion(best.q).add(best.p); const q = hIdx(v.x, v.y); if (q < 0) continue; best.cells.add(q); const zz = v.z - (g ? 0.04 : 0.0155); if (zz < H[q]) H[q] = zz; } }
+  return best;
+}
 function* solveBack(M, pk, ids, order) {
   const H = bodyHeight(M), top = new Int16Array(HG.NX * HG.NY).fill(-1), list = []; yield;
   for (const g of [pk.fab, pk.hard]) { yield* rasterGeo(H, g); yield; }
-  const base = outerZ(pk.pp, 0, (pk.pp.yb + pk.pp.yt) / 2); yield;
-  for (const id of (order || BACKORDER).concat(ids.filter(q => BACKORDER.indexOf(q) < 0 && !HOLSTER[q]))) { if (ids.indexOf(id) < 0) continue; /* 以後新加的武器沒排到順序的放最後 */
+  const base = outerZ(pk.pp, 0, (pk.pp.yb + pk.pp.yt) / 2), bld = bladeBack(M, H); yield;
+  for (const id of (order || (bld ? BACKORD3 : BACKORDER)).concat(ids.filter(q => BACKORDER.indexOf(q) < 0 && !HOLSTER[q]))) { if (ids.indexOf(id) < 0) continue; /* 以後新加的武器沒排到順序的放最後 */
     const bk = bake(id); yield; silhouette(bk); yield;
     let best = null; let t0 = performance.now();
-    for (const c of cands(id, pk.pp)) { for (const b of PITCH) {
+    for (const c of cands(id, pk.pp, bld)) { for (const b of PITCH) {
       const T = itemMat(bk, c, b), p = project(bk, T.R, 4); let dz = 9; for (let i = 0; i < p.n; i++) { const q = hIdx(p.X[i], p.Y[i]); if (q < 0) continue; const d = H[q] - 0.004 - p.Zh[i]; if (d < dz) dz = d; } if (dz > 2) dz = base;
-      let sum = 0, mn = 9, far = 0; const cov = {}; let nc = 0;
-      for (let i = 0; i < p.n; i++) { const z = p.Zl[i] + dz; sum += z; if (z < mn) mn = z; const ax = Math.abs(p.X[i]); if (p.X[i] < -0.31 || ax > 0.2 && p.Y[i] < M.shY) far++; const q = hIdx(p.X[i], p.Y[i]); if (q >= 0 && top[q] >= 0) { cov[top[q]] = (cov[top[q]] || 0) + 1; nc++; } }
-      let cost = (base - sum / p.n) + 0.45 * (base - mn) + c.w + Math.abs(b) * 0.05 + far / p.n * 0.2;
-      for (const k in cov) { const it = list[k], fr = cov[k] * 4 / it.cells, left = it.vis - fr; cost += fr * 0.16 + (left < 0.45 ? (0.45 - left) * 1.2 : 0); }
+      let sum = 0, mn = 9, far = 0; const cov = {}; let nc = 0, nb = 0;
+      for (let i = 0; i < p.n; i++) { const z = p.Zl[i] + dz; sum += z; if (z < mn) mn = z; const ax = Math.abs(p.X[i]); if (p.X[i] < -0.31 || ax > 0.2 && p.Y[i] < M.shY) far++; const q = hIdx(p.X[i], p.Y[i]); if (q >= 0 && top[q] >= 0) { cov[top[q]] = (cov[top[q]] || 0) + 1; nc++; } if (bld && q >= 0 && bld.cells.has(q)) nb++; }
+      let cost = (base - sum / p.n) + 0.45 * (base - mn) + c.w + Math.abs(b) * 0.05 + far / p.n * 0.2 + (bld ? Math.min(1, nb * 0.25 / bld.cells.size) * 4 : 0);
+      for (const k in cov) { const it = list[k], fr = cov[k] * 4 / it.cells, left = it.vis - fr; cost += fr * 0.16 + (left < OCC.lim ? (OCC.lim - left) * OCC.w : 0); }
       if (!best || cost < best.cost) best = { cost, c, b, T, dz }; }
       if (performance.now() - t0 > 4) { yield; t0 = performance.now(); } }
     const R = best.T.R; R.elements[14] += best.dz; const p = project(bk, R, 1); // 用全部的格子再精確貼一次
@@ -502,7 +528,7 @@ function* solveBack(M, pk, ids, order) {
     for (let i = 0; i < p.n; i++) { const q = hIdx(p.X[i], p.Y[i]); if (q < 0) continue; if (top[q] >= 0 && top[q] !== n) { hit[top[q]] = (hit[top[q]] || 0) + 4; top[q] = n; } else top[q] = n; if (p.Zl[i] < H[q]) H[q] = p.Zl[i]; }
     for (const k in hit) list[k].vis -= hit[k] / list[k].cells;
     list.push(it); yield; }
-  return { list, H };
+  return { list, H, blade: bld };
 }
 /* 綁帶：在武器某一段（f）繞一圈織帶，兩端塞進下面那層 */
 function loopAt(fab, hard, it, fst, col) {
@@ -584,6 +610,91 @@ function holster(M, id, sl, yh) { // 回傳 P 座標：槍的矩陣、槍套幾�
 }
 GR.holster = holster;
 
+/* ---------- 日輪刀掛在身上的地方（blades.js 用） ----------
+   左腰、右腰各一把，掛在骨盆座標 P（跟槍套一樣，跑步時跟著骨盆轉）。位置不是寫死的：
+   走、跑、蹲的時候大腿、屁股會擺到多外面（從量身體的格子 M.VP 來），背包、背上每一把武器（火箭筒的尾巴垂在右腰後面）、槍套也先填進格子，
+   再試幾千種「插在腰的哪裡、往下斜多少、往外張多少」，挑不碰到東西又最自然的。 */
+const OB = { X0: -0.56, Y0: -1.1, Z0: -0.86, C: 0.02, NX: 56, NY: 90, NZ: 64 };
+const oIdx = (x, y, z) => { const a = Math.floor((x - OB.X0) / OB.C), b = Math.floor((y - OB.Y0) / OB.C), c = Math.floor((z - OB.Z0) / OB.C); return a < 0 || b < 0 || c < 0 || a >= OB.NX || b >= OB.NY || c >= OB.NZ ? -1 : (b * OB.NZ + c) * OB.NX + a; };
+/* 拿刀的架式：上半身比骨盆多轉的角度（往右、往左；實際量過 12～20 度），火箭筒的尾巴會跟著甩 */
+const TWIST = GR.TWIST = [[0, 0, 0]];
+const STANCE = { h: 0.499, arms: [[[-0.205, 0.27, 0.142], [-0.05, 0.25, 0.35], [-0.045, 0.17, 0.397]], [[0.19, 0.238, 0.054], [0, 0.168, 0.208], [0.005, 0.09, 0.254]]] }; // 手肘、手腕、指節（骨盆座標，公尺；h＝量的那個人肩膀比骨盆高多少）
+function* hipObst(S) { // 背包、武器、槍套掃過的格子：值越大越不能放
+  const M = S.B.M, pp = S.B.pk.pp, pe = M.jT.Bip01_Pelvis, N = OB.NX * OB.NY * OB.NZ, A = new Float32Array(N), v = new V3(), C = [], col = (x, y, z0, z1) => { for (let z = z0; ; z += 0.018) { const q = Math.min(z, z1); C.push(x, y, q); if (q >= z1) break; } };
+  for (let y = pp.yb; y <= pp.yt; y += 0.018) { const hw = pp.hw(y), zf = pp.zf(y); for (let x = -hw; x <= hw; x += 0.018) { const z0 = zf - pp.D(y) - pp.bul; C.push(x, y, z0, x, y, (z0 + zf) / 2, x, y, zf); } } yield;
+  for (const it of S.back.list) { for (let i = 0; i < it.X.length; i++) if (it.Y[i] < pe.y + 0.35) col(it.X[i], it.Y[i], it.Zl[i], it.Zh[i]); yield; }
+  const TPs = (M.TP || []).slice(), e = new THREE.Euler(), q0 = TPs[0] || { q: new Q4(), p: new V3(-pe.x, -pe.y, -pe.z) }; if (M.full) for (const t of TWIST) { e.set(t[0], t[1], t[2], 'YXZ'); TPs.push({ q: new Q4().setFromEuler(e).multiply(q0.q), p: q0.p, w: 1 }); }
+  const B = new Uint8Array(N), nz = OB.NX, ny = OB.NX * OB.NZ, nb = [1, -1, nz, -nz, ny, -ny]; for (const t of TPs) { const m = new M4().compose(t.p, t.q, new V3(1, 1, 1)), k = m.elements; B.fill(0); let last = -1;
+    for (let i = 0; i < C.length; i += 3) { const x = C[i], y = C[i + 1], z = C[i + 2], c = oIdx(k[0] * x + k[4] * y + k[8] * z + k[12], k[1] * x + k[5] * y + k[9] * z + k[13], k[2] * x + k[6] * y + k[10] * z + k[14]); if (c < 0 || c === last || B[c]) continue; last = c; B[c] = 1; if (A[c] < 1.6 * t.w) A[c] = 1.6 * t.w; for (const d of nb) { const j = c + d; if (j >= 0 && j < N && A[j] < 0.9 * t.w) A[j] = 0.9 * t.w; } } yield; }
+  { const k = (M.shY - pe.y) / STANCE.h, c = OB.C, n = 3; for (const L of STANCE.arms) for (let j = 0; j + 1 < L.length; j++) for (let t = 0; t < 1; t += 0.08) { const x = U.lerp(L[j][0], L[j + 1][0], t) * k, y = U.lerp(L[j][1], L[j + 1][1], t) * k, z = U.lerp(L[j][2], L[j + 1][2], t) * k; for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) for (let d = -n; d <= n; d++) { const r = Math.hypot(a, b, d) * c; if (r > 0.055) continue; const q = oIdx(x + a * c, y + b * c, z + d * c), e = r > 0.042 ? 0.45 : 0.9; if (q >= 0 && A[q] < e) A[q] = e; } } yield; }
+  for (const id in S.hol) { const h = S.hol[id], sil = h.bk.sil, f = h.bk.f, u = h.bk.u, s = h.bk.s; for (let i = 0; i < sil.cf.length; i++) for (let k = sil.cl[i]; ; k += 0.012) { const q = Math.min(k, sil.ch[i]); v.set(0, 0, 0).addScaledVector(f, sil.cf[i]).addScaledVector(u, sil.cu[i]).addScaledVector(s, q).applyMatrix4(h.R); const c = oIdx(v.x, v.y, v.z); if (c >= 0) { A[c] = 1.6; for (const d of nb) if (c + d >= 0 && c + d < N) A[c + d] = Math.max(A[c + d], 0.9); } if (q >= sil.ch[i]) break; } yield; }
+  return A;
+}
+function latOf(M, side) { // 身體（軀幹、腿；含走、跑、蹲）在每個 (y, z) 最外側到哪裡
+  const L = new Float32Array(VX.NY * VX.NZ).fill(-9), O = new Float32Array(L.length); for (let b = 0; b < VX.NY; b++) for (let c = 0; c < VX.NZ; c++) for (let a = 0; a < VX.NX; a++) if (M.VP[(b * VX.NZ + c) * VX.NX + a] & 5) L[b * VX.NZ + c] = Math.max(L[b * VX.NZ + c], side * (VX.X0 + (a + 0.5) * VX.C) + 0.004);
+  for (let b = 0; b < VX.NY; b++) for (let c = 0; c < VX.NZ; c++) { const i = b * VX.NZ + c; let m = L[i]; if (m < 0) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) { const p = b + y, q = c + z; if (p >= 0 && q >= 0 && p < VX.NY && q < VX.NZ) m = Math.max(m, L[p * VX.NZ + q]); } O[i] = m; } return O; // 空格用旁邊的補起來
+}
+const HW = GR.HIPW = { arm: 0.05 };
+function* hipSearch(S, side, A, PT) {
+  const M = S.B.M, pe = M.jT.Bip01_Pelvis, yh = S.B.yh, VP = M.VP, L = latOf(M, side), D = Math.PI / 180, X = new V3(), Y = new V3(), Z = new V3(); let best = null; yield;
+  for (const a0 of [0.85, 1.0, 1.15, 1.3, 1.45]) { const ps = a0 * side, W2 = waistDist(M, ps, yh - 0.02, yh + 0.05, 0.03), k = Math.round((ps + Math.PI) / TAU * S.B.belt.N), R0 = Math.max(W2.d, S.B.belt.R[k] + 0.004) + 0.0165; yield;
+    for (const el of [16, 20, 24, 28, 33, 38, 45, 52, 60]) for (const sp of [0, 6, 12, 16, 20, 24, 30]) {
+      const ce = Math.cos(el * D), se = Math.sin(el * D); Y.set(side * Math.sin(sp * D) * ce, -se, -Math.cos(sp * D) * ce); Z.set(0, -1, 0).addScaledVector(Y, Y.y).normalize(); X.crossVectors(Y, Z); // 刃朝上
+      for (const dy of [0.012, 0.035, 0.06]) for (const ex of [0, 0.012, 0.026, 0.042]) {
+        const r = R0 + ex, px = W2.n.x * r - pe.x, py = yh + dy - pe.y, pz = W2.zc + W2.n.z * r - pe.z;
+        let c = (el > 22 ? 3 : 0.5) * ((el - 22) / 10) ** 2 + 1.3 * ((sp - 16) / 8) ** 2 + 0.25 * ((a0 - 1.1) / 0.2) ** 2 + 0.5 * ex / 0.012 + 0.15 * ((dy - 0.035) / 0.025) ** 2, bo = 0, ge = 0, am = 0; if (best && c >= best.cost) continue;
+        for (let i = 0; i < PT.length; i += 4) { const a = PT[i], b = PT[i + 1], d = PT[i + 2], w = PT[i + 3], x = px + X.x * a + Y.x * b + Z.x * d, y = py + X.y * a + Y.y * b + Z.y * d, z = pz + X.z * a + Y.z * b + Z.z * d;
+          const vb = Math.floor((y - VX.Y0) / VX.C), vc = Math.floor((z - VX.Z0) / VX.C); if (vb >= 0 && vc >= 0 && vb < VX.NY && vc < VX.NZ) { const q = L[vb * VX.NZ + vc] - side * x; if (q > 0) { const e = Math.min(q, 0.05) / 0.02 * w; bo += e; c += e; } const va = Math.floor((x - VX.X0) / VX.C); if (va >= 0 && va < VX.NX && VP[(vb * VX.NZ + vc) * VX.NX + va] & 2) { c += HW.arm * w; am += w; } }
+          const oi = oIdx(x, y, z); if (oi >= 0 && A[oi]) { const e = A[oi] * w; ge += e; c += e; }
+          if (best && c >= best.cost) break; }
+        if (!best || c < best.cost) best = { cost: c, body: bo, gear: ge, arm: am, ps: a0, el, sp, dy, ex, p: new V3(px, py, pz), q: new Q4().setFromRotationMatrix(new M4().makeBasis(X, Y, Z)) }; } } yield; }
+  return best;
+}
+/* 腰帶上的織帶環：把鞘和腰帶圈在一起（不然刀像浮在腰旁邊） */
+function bladeFrog(S, hip) {
+  const fab = new Batch(), B = S.B, pe = B.M.jT.Bip01_Pelvis, yh = B.yh - pe.y, KS = G.blades.KS, bt = B.belt, col = shade(B.col, 0.62); fab.pbr(0.85, 0, 0);
+  for (const sp of hip) { const C = new V3(), at = y => C.set(0, y, KS.sori * ((y - KS.y0) / KS.L) ** 2).applyQuaternion(sp.q).add(sp.p); let y0 = 0.03; while (y0 < 0.16 && at(y0).y > yh) y0 += 0.004; at(y0); sp.loop = y0;
+    const cx = C.x + pe.x, cz = C.z + pe.z - bt.zc, ps = Math.atan2(cx, cz), n = new V3(Math.sin(ps), 0, Math.cos(ps)), rc = Math.hypot(cx, cz), Rb = bt.R[U.clamp(Math.round((ps + Math.PI) / TAU * bt.N), 0, bt.N)], thin = new V3(1, 0, 0).applyQuaternion(sp.q), an = Math.abs(thin.dot(n));
+    const r0 = Rb - 0.003, r1 = rc + 0.0145 * an + 0.02 * Math.sqrt(1 - an * an) + 0.0015, hh = Math.max(0.0225, 0.0205 / Math.cos(sp.el * Math.PI / 180) + 0.0015), cy = C.y, rr = 0.008, P = [], NN = [];
+    const pt = (r, y) => new V3(n.x * r - pe.x, y, bt.zc + n.z * r - pe.z), nn = (a, b) => new V3(n.x * a, b, n.z * a).normalize();
+    for (const [r, y, a0] of [[r0 + rr, cy - hh + rr, 1], [r0 + rr, cy + hh - rr, 0.5], [r1 - rr, cy + hh - rr, 0], [r1 - rr, cy - hh + rr, -0.5]]) for (let k = 0; k <= 4; k++) { const a = (a0 + 0.5 - k / 8) * Math.PI, c = Math.cos(a), s = Math.sin(a); P.push(pt(r + c * rr, y + s * rr)); NN.push(nn(c, s)); }
+    P.push(P[0].clone()); NN.push(NN[0].clone()); sweepBand(fab, P, NN, 0.03, 0.0026, col, 0.012);
+    fab.setM(new M4().makeBasis(new V3(0, 1, 0).cross(n).normalize(), new V3(0, 1, 0), n).setPosition(pt(r1 + 0.0035, cy + hh * 0.45))); fab.pbr(0.35, 0.8, 0); fab.box(0, 0, 0, 0.011, 0.011, 0.003, { color: 0x8c8a80 }); fab.setM(null); fab.pbr(0.85, 0, 0); } // 壓釦
+  return weld(fab.geo());
+}
+function* bladeSpots(S) { const BL = G.blades; if (!BL || !BL.wearPts) return null; const PT = BL.wearPts(), A = yield* hipObst(S), l = yield* hipSearch(S, 1, A, PT), r = yield* hipSearch(S, -1, A, PT); yield; const lat = [latOf(S.B.M, 1)]; yield; lat.push(latOf(S.B.M, -1)); yield; return { hip: [l, r], frog: [bladeFrog(S, [l]), bladeFrog(S, [r])], lat }; }
+GR.bladeSpots = bladeSpots;
+/* 斜揹在背包最外面的那一把：兩道織帶繞過鞘、往下綁到背包（或背包外面的火箭筒） */
+GR.backBlade = S => { const b = S.back.blade; if (b && !b.strap) b.strap = GR.bladeStrap(S, null, b); return b; };
+GR.bladeStrap = function (S, drawn, sp) {
+  const fab = new Batch(), KS = G.blades.KS, A = new V3(0, 0, 1).applyQuaternion(sp.q), O = new V3(1, 0, 0).applyQuaternion(sp.q); if (O.z > 0) O.negate();
+  const at = y => { const t = (y - KS.y0) / KS.L; return { hx: U.lerp(0.0136, 0.0113, t) + 0.0012, hz: U.lerp(0.0198, 0.0163, t) + 0.0012, C: new V3(0, y, KS.sori * t * t + 0.0012 * t).applyQuaternion(sp.q).add(sp.p) }; };
+  const foot = (q, s) => { const e = q.C.clone().addScaledVector(A, s * (q.hz + 0.001)), h = GR.outerAt(S, drawn, e.x + A.x * s * 0.006, e.y + A.y * s * 0.006, sp.H0); return [e, h > 1 ? 0.4 : Math.max(0.006, h - e.z + 0.004)]; };
+  /* 綁在底下有東西靠著的地方（帶子越短越好）；下緒打結的那一段不綁 */
+  const L = []; for (let y = 0.055; y <= 0.68; y += 0.0125) { if (y > 0.1 && y < 0.285) continue; const q = at(y); L.push([y, Math.max(foot(q, -1)[1], foot(q, 1)[1])]); }
+  let ys = [0.3, 0.52], bc = 1e9; for (const a of L) for (const b of L) { if (b[0] - a[0] < 0.17) continue; const c = Math.max(a[1], b[1]) + 0.4 * (a[1] + b[1]) + 0.04 * Math.abs(a[0] - 0.3) - 0.02 * Math.min(0.3, b[0] - a[0]); if (c < bc) { bc = c; ys = [a[0], b[0]]; } } sp.tie = ys.map(y => [y, Math.max(foot(at(y), -1)[1], foot(at(y), 1)[1])]);
+  for (const y of ys) { const { C, hx, hz } = at(y), P = [], NN = [], leg = s => { const [e, d] = foot({ C, hz }, s); e.z += Math.min(d, 0.085); return e; };
+    P.push(leg(-1)); NN.push(A.clone().negate()); for (let k = 0; k <= 12; k++) { const a = Math.PI * (1 - k / 12), c = Math.cos(a), s = Math.sin(a); P.push(C.clone().addScaledVector(A, Math.sign(c) * Math.pow(Math.abs(c), 0.8) * hz).addScaledVector(O, Math.pow(s, 0.8) * hx)); NN.push(A.clone().multiplyScalar(c * hx).addScaledVector(O, s * hz).normalize()); } P.push(leg(1)); NN.push(A.clone());
+    sweepBand(fab, P, NN, 0.024, 0.0022, shade(S.B.col, 0.7), 0.012); }
+  return weld(fab.geo());
+};
+GR.fabMat = () => mats().fab;
+/* 坐下、躺下、倒地時：腰上兩把解下來，並排平放在背包旁邊（人的另一邊）。i：第幾把、hilt：柄還在不在鞘上 */
+GR.layBlade = function (r, i, hilt) {
+  const D = r.drop.userData, k = i + (hilt ? 'h' : 's'); if (D[k]) return D[k]; const pp = r.S.B.pk.pp, s = D.side || 1, h0 = hilt ? 0.041 : 0.0145, tl = hilt ? 0.0346 : 0, yw = (i ? -0.05 : 0.03) * s;
+  const Y = new V3(Math.sin(yw) * Math.cos(tl), -Math.cos(yw) * Math.cos(tl), Math.sin(tl)), Z = new V3(s, 0, 0).addScaledVector(Y, -s * Y.x).normalize(), X = new V3().crossVectors(Y, Z);
+  return (D[k] = { p: new V3(s * (pp.hw(-0.1) + 0.12 + i * 0.1), 0.24 + i * 0.05, D.z1 + 0.005 - h0), q: new Q4().setFromRotationMatrix(new M4().makeBasis(X, Y, Z)) });
+};
+/* 換地方（背包放到地上、刀解下來、再背起來）：0.35 秒滑過去，不是一瞬間跳過去 */
+const SLIDE = new Map(), ZERO = new V3(), IDEN = new Q4();
+GR.slide = function (o, par, p1, q1, snap) {
+  if (o.parent !== par) { let live = false; for (let q = o.parent; q; q = q.parent) if (q === G.scene) live = true;
+    if (live && !snap) { o.updateWorldMatrix(true, false); par.updateWorldMatrix(true, false); const m = new M4().copy(par.matrixWorld).invert().multiply(o.matrixWorld); par.add(o); m.decompose(o.position, o.quaternion, new V3()); o.scale.set(1, 1, 1); } else { par.add(o); snap = true; } }
+  if (snap || o.position.distanceTo(p1) > 2.6) { SLIDE.delete(o); o.position.copy(p1); o.quaternion.copy(q1); return; }
+  SLIDE.set(o, { p0: o.position.clone(), q0: o.quaternion.clone(), p1, q1, t: 0 });
+};
+function slideTick(dt) { for (const [o, s] of SLIDE) { s.t = Math.min(1, s.t + (dt || 0) / 0.35); const e = s.t * s.t * (3 - 2 * s.t); o.position.lerpVectors(s.p0, s.p1, e); o.quaternion.copy(s.q0).slerp(s.q1, e); if (s.t >= 1) SLIDE.delete(o); } }
+
 /* ---------- 掛在骨頭上：anchor 的座標＝站好時跟人同方向、原點在骨頭、公尺 ---------- */
 function anchor(inst, M, bone) {
   const b = inst.inner.getObjectByName(bone), j = M.J[bone]; if (!b || !j) return null;
@@ -610,34 +721,144 @@ function* baseOf(av, col) {
   const st = yield* strapsGen(M, pk.pp, col); yield; const bl = beltGeo(M, pk.pp, col); yield;
   const rig = (x, y, z) => y > pk.pp.yt + 0.02 ? 0 : (pk.pp.zf(y) + 0.02 - z) / 0.03, pel = { fallback: M.BN.Bip01_Pelvis }, sk = {};
   for (const [nm, b, o, mk] of [['sf', st.fab, { rigid: rig }, 'fab'], ['sh', st.hard, { rigid: rig }, 'hard'], ['bf', bl.fab, pel, 'fab'], ['bh', bl.hard, pel, 'hard']]) { const g = weld(b.geo()); yield; yield* skinGen(g, M, o); sk[nm] = { g, mk }; yield; }
-  return (BASE[k] = { M, pk, sk, yh: bl.yh, col, av });
+  return (BASE[k] = { M, pk, sk, yh: bl.yh, belt: { R: bl.R, zc: bl.zc, N: bl.N }, col, av });
 }
 function* setOf(av, ids, col) {
   const k = av.name + SP + col + '|' + ids.join(','); if (SETS[k]) return SETS[k];
   const B = yield* baseOf(av, col), back = yield* buildBack(B.M, B.pk, ids, col), hol = {};
   for (const id of ids) if (HSLOT[id]) { bake(id); yield; hol[id] = holster(B.M, id, HSLOT[id], B.yh); yield; }
   const ks = Object.keys(SETS); if (ks.length > 8) dropSet(ks[0]);
-  if (!B.H0) { B.H0 = bodyHeight(B.M); yield; for (const g of [B.pk.fab, B.pk.hard]) yield* rasterGeo(B.H0, g); yield; } return (SETS[k] = { B, back, hol, ids, k, sink: {} });
+  if (!B.H0) { B.H0 = bodyHeight(B.M); yield; for (const g of [B.pk.fab, B.pk.hard]) yield* rasterGeo(B.H0, g); yield; } const S = { B, back, hol, ids, k, sink: {} }; S.blade = yield* bladeSpots(S); yield; if (back.blade) { const s = sashGeo(B.M, B.pk, back.blade); yield; if (s) { const pp = B.pk.pp; yield* skinGen(s, B.M, { rigid: (x, y, z) => y > pp.yt + 0.004 ? U.clamp((pp.zf(pp.yt - 0.05) + 0.02 - z) / 0.05, 0, 1) : (pp.zf(U.clamp(y, pp.yb, pp.yt)) + 0.025 - z) / 0.04 }); S.sash = s; } yield; } armThick(B.M, 'L'); yield; armThick(B.M, 'R'); yield; return (SETS[k] = S);
 }
-function dropSet(k) { const S = SETS[k]; delete SETS[k]; if (!S || pr && pr.S === S) return; for (const it of S.back.list) for (const q of ['fab', 'hard']) if (it.dress[q]) it.dress[q].dispose(); for (const id in S.hol) for (const q of ['fab', 'hard']) if (S.hol[id][q]) S.hol[id][q].dispose(); }
+function dropSet(k) { const S = SETS[k]; delete SETS[k]; if (!S || pr && pr.S === S) return; for (const it of S.back.list) for (const q of ['fab', 'hard']) if (it.dress[q]) it.dress[q].dispose(); for (const id in S.hol) for (const q of ['fab', 'hard']) if (S.hol[id][q]) S.hol[id][q].dispose(); if (S.blade) S.blade.frog.forEach(f => f.dispose()); if (S.sash) S.sash.dispose(); }
 /* 換衣服會一直產生新的組合人物：丟掉已經不存在的 */
 function prune() { const PA = PP.avs; for (const k in GR.M) { const n = k.split(SP)[0]; if (!PA[n]) delete GR.M[k]; } for (const k in BASE) { const n = k.split(SP)[0]; if (!PA[n]) { const b = BASE[k]; b.pk.fab.dispose(); b.pk.hard.dispose(); for (const q in b.sk) b.sk[q].g.dispose(); delete BASE[k]; } } for (const k in SETS) if (!PA[k.split(SP)[0]]) dropSet(k); for (const k in NSET) if (!PA[k.split(SP)[0]]) delete NSET[k]; BAD.clear(); /* 剛剛失敗的（模型還沒好）過一陣子再試 */ }
 
 /* ---------- 主角 ---------- */
 const COLS = { jie: 0, mei: 5, xiong: 2, hao: 1, wen: 3 };
 GR.colOf = () => { const id = PL().char; return PACKC[COLS[id] || 0]; };
-GR.ids = () => WORDER.filter(w => w !== 'fist' && PL().weapons[w] && !WEAPONS[w].blade); /* 日輪刀插在左腰的刀鞘裡（blades.js） */
+GR.ids = () => WORDER.filter(w => w !== 'fist' && PL().weapons[w] && !WEAPONS[w].blade); /* 日輪刀插在自己的刀鞘裡：左腰、右腰、背後（blades.js） */
 const mesh = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = !lite(); o.receiveShadow = false; return o; };
+/* 腰上掛了刀：站、走、跑的時候手臂往外張一點，手和袖子才不會穿過刀柄、刀鞘。
+   照這個人手臂的粗細、刀的位置，每一格算要張多少（在動作捕捉之後、拿武器的手定位之前加上去） */
+const ARMJ = ['Forearm', 'Hand', 'Finger2', 'Finger22'], ARMT = [1 / 6, 0.5, 5 / 6], AK = 0.5, AN = Math.sqrt(1 + AK * AK);
+function armThick(M, side) { // 前臂、手掌、手指：往身體那一側有多厚（含袖子），站好的時候量
+  const k = 'aT' + side; if (M[k]) return M[k]; const s = side === 'L' ? 1 : -1, P = ARMJ.map(n => { const j = M.J['Bip01_' + side + '_' + n]; return j && j.p.clone().sub(M.s2p); }), out = [];
+  for (let q = 0; q < 3; q++) { const a = P[q], b = P[q + 1], r = [0.018, 0.018, 0.018]; out.push(r); if (!a || !b) continue; const d = b.clone().sub(a), L = d.length() || 1; d.multiplyScalar(1 / L);
+    for (let i = 0; i < M.NV; i++) { if (M.FC[i] !== 1) continue; const x = M.FP[i * 3] - a.x, y = M.FP[i * 3 + 1] - a.y, z = M.FP[i * 3 + 2] - a.z, t = x * d.x + y * d.y + z * d.z; if (t < 0 || t > L) continue; const ex = x - d.x * t; if (Math.hypot(ex, y - d.y * t, z - d.z * t) > 0.11) continue; const c = Math.min(2, Math.floor(t / L * 3)); if (-s * ex > r[c]) r[c] = -s * ex; } }
+  return (M[k] = out);
+}
+const AO = { M: new M4(), P: [new V3(), new V3(), new V3(), new V3()], S: new V3(), I: new M4(), U: new V3(), Q: new Q4(), R: new Q4(), W: new Q4() };
+const ARMR = [0.036, 0.034, 0.024];
+function armNeed(r, side, lt) { // 手臂現在這個姿勢，要再往外張多少才不會碰到這一邊的刀
+  const A = r.arm[side], i = side === 'L' ? 0 : 1, s = i ? -1 : 1, H = G.blades && G.blades.hip, o = H && H.objs && H.objs[i]; if (!o || o.par !== r.gH[i] || !o.g.visible || r.drop) return 0; let need = 0;
+  A.j[3].updateWorldMatrix(true, false); for (let k = 0; k < 4; k++) AO.P[k].setFromMatrixPosition(A.j[k].matrixWorld).applyMatrix4(AO.I); AO.S.setFromMatrixPosition(A.up.matrixWorld).applyMatrix4(AO.I);
+  const p = r.S.blade.hip[i].p, Y = A.Y, m2 = Y.y * Y.y + Y.z * Y.z, y0 = o.hilt.visible ? -0.255 : 0;
+  for (let q = 0; q < 3; q++) for (let c = 0; c < 3; c++) { const a = AO.P[q], b = AO.P[q + 1], t = ARMT[c], ax = a.x + (b.x - a.x) * t, ay = a.y + (b.y - a.y) * t, az = a.z + (b.z - a.z) * t, u = U.clamp(((ay - p.y) * Y.y + (az - p.z) * Y.z) / m2, y0, 0.765), d = Math.hypot(ay - p.y - Y.y * u, az - p.z - Y.z * u) / 0.066; if (d >= 1) continue; // 從側面看沒有疊到
+    const xs = s * (p.x + Y.x * u), e = xs + ((Math.abs(u) < 0.02 ? 0.034 : 0.0145) + Math.max(A.T[q][c], lt ? ARMR[q] : 0) + 0.012) * Math.sqrt(1 - d * d) - s * ax; if (e <= 0 || s * ax < xs - (az > 0.1 ? 0.055 : 0.09)) continue; /* 手在肚子前面（刀的裡面）：不推 */
+    need = Math.max(need, e / Math.max(0.12, (AK * (az - AO.S.z) - (ay - AO.S.y)) / AN)); }
+  return Math.min(0.42, need);
+}
+function armOut(r, dt, late) { // late：蹲、跳、落地這些用程式擺的姿勢，手臂是動作捕捉之後才擺的，要在擺好以後再讓一次
+  const inst = r.inst, st = late ? inst.armOut2 || (inst.armOut2 = { L: 0, R: 0 }) : inst.armOut || (inst.armOut = { L: 0, R: 0 }), k = 1 - Math.exp(-22 * (dt || 0)), o = late ? late.po || {} : null, wk = late && late.heldId && WEAPONS[late.heldId] && WEAPONS[late.heldId].blade && !(o.attack > 0) && !(G.bladefx && G.bladefx.tpW > 0.02), pr = late ? wk ? 1 : inst.wU || 0 : 0; /* wk：一手拿刀走路、跑步，手腕是最後才轉的 */
+  if (late && pr < 0.02 && st.L < 0.003 && st.R < 0.003) return;
+  for (const side of ['L', 'R']) { const A = r.arm[side], i = side === 'L' ? 0 : 1, s = i ? -1 : 1; if (r.drop) { st[side] = 0; continue; } r.gH[i].updateWorldMatrix(true, false); AO.I.copy(r.gH[i].matrixWorld).invert(); const turn = a => { r.gP.getWorldQuaternion(AO.Q); AO.U.set(0, AK / AN, 1 / AN).applyQuaternion(AO.Q); AO.R.setFromAxisAngle(AO.U, s * a); A.up.parent.getWorldQuaternion(AO.W); A.up.quaternion.premultiply(AO.W).premultiply(AO.R).premultiply(AO.W.invert()); };
+    const W0 = late && late.heldId && WEAPONS[late.heldId], free = !late || pr > 0.02 && !(o.attack > 0 && !(W0 && W0.melee && !W0.blade)) && !(o.batUp > 0.01) && !(W0 && W0.heavy) && !o.aim && !o.hands && !(o.ledge && r.boat) && !(o.swim >= 0) && !(o.climb > 0) && !o.carry, G1 = late && !i ? 0 : late && W0 && late.heldId !== 'fist' && inst.tpGun && inst.tpGun.visible ? inst.tpGun : null, HB = G1 && inst.bones.handR, need = free ? armNeed(r, side, late) : 0; if (late) (r.free || (r.free = [false, false]))[i] = free; st[side] += (need - st[side]) * (need > st[side] ? k : 1 - Math.exp(-(late && !(free && pr > 0.5) ? 7 : 0.5) * (dt || 0))); if (st[side] < 0.003) continue; if (HB) { HB.updateWorldMatrix(true, false); AO.M.copy(HB.matrixWorld).invert(); } turn(st[side]);
+    for (let n = 0; n < 2; n++) { const m = free ? armNeed(r, side, late) : 0; if (m < 0.012) break; const a = Math.min(m, (late ? 9 : 3) * (dt || 0), 0.45 - st[side]); if (a <= 0) break; st[side] += a; turn(a); }
+    if (HB) { HB.updateWorldMatrix(true, false); G1.updateWorldMatrix(true, false); const m = new M4().multiplyMatrices(HB.matrixWorld, AO.M).multiply(G1.matrixWorld); m.premultiply(new M4().copy(G1.parent.matrixWorld).invert()); m.decompose(G1.position, G1.quaternion, G1.scale); } } // 手上的東西跟著手走
+}
+/* 接在這個人的動作捕捉後面。每一格都先還原成動作捕捉的角度：動作捕捉的角度沒變時 three.js 不會重寫骨頭，
+   疊上去的轉胯、轉頭會一格一格越加越多（揮刀時骨盆突然轉一百多度，腰上的刀跟著甩到前面） */
+function armHook(r) {
+  const mx = r.inst.mixer; if (!mx || !r.S.blade) return; r.arm = {}; for (const side of ['L', 'R']) { const j = ARMJ.map(n => r.inst.inner.getObjectByName('Bip01_' + side + '_' + n)), up = r.inst.inner.getObjectByName('Bip01_' + side + '_UpperArm'); if (!up || j.some(b => !b)) { r.arm = null; return; } r.arm[side] = { up, j, T: armThick(r.M, side), Y: new V3(0, 1, 0).applyQuaternion(r.S.blade.hip[side === 'L' ? 0 : 1].q) }; }
+  const BS = new Set(); for (const k in r.inst.bones) { const b = r.inst.bones[k]; if (b && b.isBone) BS.add(b); } for (const n of ['L_Foot', 'R_Foot', 'L_UpperArm', 'R_UpperArm']) { const b = r.inst.inner.getObjectByName('Bip01_' + n); if (b) BS.add(b); } const BL2 = [...BS], Q0 = BL2.map(b => b.quaternion.clone());
+  let has = false; mx.update = function (dt) { if (has) for (let i = 0; i < BL2.length; i++) BL2[i].quaternion.copy(Q0[i]); THREE.AnimationMixer.prototype.update.call(this, dt); for (let i = 0; i < BL2.length; i++) Q0[i].copy(BL2[i].quaternion); has = true; try { armOut(r, dt); } catch (e) { if (!GR.err) { GR.err = e; console.warn('gear arm', e); } } return this; };
+}
 function attachSet(inst, S) {
   const M = S.B.M, mt = mats(), r = { inst, S, objs: [], items: {}, hol: {}, M };
-  const gT = anchor(inst, M, 'Bip01_Spine2'), gP = anchor(inst, M, 'Bip01_Pelvis'); if (!gT || !gP) return null; r.objs.push(gT, gP); r.gT = gT;
+  const gT = anchor(inst, M, 'Bip01_Spine2'), gP = anchor(inst, M, 'Bip01_Pelvis'); if (!gT || !gP) return null; r.objs.push(gT, gP); r.gT = gT; r.gP = gP;
+  if (S.blade) { r.gH = [0, 1].map(i => { const h = new THREE.Group(), f = mesh(S.blade.frog[i], mt.fab); h.name = 'gear:hip' + i; f.name = 'gear:frog'; f.castShadow = false; h.add(f); gP.add(h); return h; }); }
   r.back = new THREE.Group(); r.back.name = 'gear:back'; gT.add(r.back); r.pack = new THREE.Group(); r.pack.add(mesh(S.B.pk.fab, mt.fab), mesh(S.B.pk.hard, mt.hard)); r.back.add(r.pack);
   r.skins = {}; for (const k in S.B.sk) { const q = S.B.sk[k], m = skinnedMesh(inst, M, q.g, mt[q.mk]); if (!m) continue; m.castShadow = !lite() && q.mk === 'fab'; r.skins[k] = m; r.objs.push(m); }
+  if (S.sash) { const m = skinnedMesh(inst, M, S.sash, mt.fab); if (m) { m.name = 'gear:sash'; m.castShadow = !lite(); r.sash = m; r.objs.push(m); } }
   for (const it of S.back.list) { const g = new THREE.Group(), w = mesh(it.bk.geo, mt.gun); g.name = 'gear:' + it.id; w.matrixAutoUpdate = false; w.matrix.copy(it.R); g.add(w); if (it.dress.fab) { const d = mesh(it.dress.fab, mt.fab); d.castShadow = false; g.add(d); } if (it.dress.hard) { const d = mesh(it.dress.hard, mt.hard); d.castShadow = false; g.add(d); } r.back.add(g); r.items[it.id] = { g, gun: w, it }; }
   for (const id in S.hol) { const h = S.hol[id], g = new THREE.Group(), w = mesh(h.bk.geo, mt.gun); g.name = 'gear:' + id; w.matrixAutoUpdate = false; w.matrix.copy(h.R); g.add(w); if (h.fab) g.add(mesh(h.fab, mt.fab)); if (h.hard) g.add(mesh(h.hard, mt.hard)); gP.add(g); r.hol[id] = { g, gun: w, h, home: gP }; }
-  GR.rigs.add(r); return r;
+  GR.rigs.add(r); armHook(r); return r;
 }
-function unrig(r) { if (r.drop && r.drop.parent) r.drop.parent.remove(r.drop); for (const o of r.objs) if (o.parent) o.parent.remove(o); GR.rigs.delete(r); }
+/* 腰上兩把刀會讓：手、前臂、背後火箭筒的尾巴、背包的底角碰過來時，刀以腰帶上的織帶環為軸被推開（環有一點點鬆，也會跟著移），東西走了再慢慢擺回去。
+   推的時候不可以壓進大腿、屁股（用量身體時記下的最外側）。背後的東西從哪一邊碰到，看站好的時候刀在它的哪一邊：上半身轉得很快、整支穿過去也推得回來 */
+const HY = [-0.255, -0.17, -0.085, 0, 0.08, 0.16, 0.24, 0.32, 0.4, 0.48, 0.56, 0.64, 0.765], HR = [0.016, 0.016, 0.016, 0.024, 0.0175, 0.0175, 0.017, 0.017, 0.0165, 0.0165, 0.016, 0.016, 0.0155];
+const HANDS = [['Forearm', 'Hand', 0.044, 0.034], ['Hand', 'Finger2', 0.032, 0.034], ['Finger2', 'Finger22', 0.024, 0.018], ['Finger0', 'Finger02', 0.02, 0.016], ['Finger4', 'Finger42', 0.02, 0.015]];
+const HS = { I: new M4(), T: new M4(), J: new M4(), ct2: new V3(), P: HY.map(() => new V3()), W: new V3(), X: new V3(), q: new Q4(), n0: new V3(), c0: new V3(), t: new V3(), e: new V3(), cs: new V3(), ct: new V3(), ds: new V3(), dt: new V3(), ax: new V3(), tg: new V3(), I0: 0.012, max: 0.72 };
+function hipTail(S) { // 背後垂到腰附近的東西：每一件一條中心線（T 座標：x、y、z、半徑），直的地方併成一段
+  const pe = S.B.M.jT.Bip01_Pelvis, pp = S.B.pk.pp, out = [], C = 0.032;
+  for (const it of S.back.list) { const m = new Map(); for (let i = 0; i < it.X.length; i++) { if (it.Y[i] > pe.y + 0.36) continue; const k = Math.floor(it.Y[i] / C); let e = m.get(k); if (!e) m.set(k, e = [9, -9, 9, -9]); e[0] = Math.min(e[0], it.X[i]); e[1] = Math.max(e[1], it.X[i]); e[2] = Math.min(e[2], it.Zl[i]); e[3] = Math.max(e[3], it.Zh[i]); }
+    const ks = Array.from(m.keys()).sort((a, b) => b - a), A = ks.map(k => { const e = m.get(k), w = e[1] - e[0], d = e[3] - e[2]; return [(e[0] + e[1]) / 2, (k + 0.5) * C, (e[2] + e[3]) / 2, Math.max(0.014, Math.min(w, d) / 2), w, d]; }); if (!A.length) continue;
+    const L = []; let a = 0; L.push(A[0]); for (let b = 2; b <= A.length; b++) { let ok = b < A.length; if (ok) for (let c = a + 1; c < b; c++) { const t = (c - a) / (b - a), p = A[a], q = A[b], r = A[c]; if (Math.hypot(p[0] + (q[0] - p[0]) * t - r[0], p[2] + (q[2] - p[2]) * t - r[2]) > 0.008 || Math.abs(p[3] + (q[3] - p[3]) * t - r[3]) > 0.007) { ok = false; break; } } if (!ok) { a = b - 1; if (a) L.push(A[a]); } }
+    out.push({ id: it.id, sheath: !!it.slot.sheath, L: L.map(q => q.slice(0, 4)) }); }
+  const y = pp.yb + 0.055, hw = pp.hw(y) - 0.045, z0 = pp.zf(y) - 0.045, z1 = pp.zf(y) - pp.D(y) + 0.045; for (const s of [1, -1]) out.push({ id: null, L: [[s * hw, y, z0, 0.05], [s * hw, y, z1, 0.05]] }); // 背包底下兩個角
+  return out;
+}
+function segseg(p1, q1, p2, q2, F) { // 兩條線段最近的兩個點：F.cs、F.ct；回傳在障礙那條線的哪裡（0～1）
+  const dx = q1.x - p1.x, dy = q1.y - p1.y, dz = q1.z - p1.z, ex = q2.x - p2.x, ey = q2.y - p2.y, ez = q2.z - p2.z, rx = p1.x - p2.x, ry = p1.y - p2.y, rz = p1.z - p2.z, a = dx * dx + dy * dy + dz * dz, e = ex * ex + ey * ey + ez * ez, f = ex * rx + ey * ry + ez * rz; let s = 0, t = 0;
+  if (e < 1e-10) { s = U.clamp(-(dx * rx + dy * ry + dz * rz) / a, 0, 1); } else { const c = dx * rx + dy * ry + dz * rz, b = dx * ex + dy * ey + dz * ez, den = a * e - b * b; s = den > 1e-12 ? U.clamp((b * f - c * e) / den, 0, 1) : 0; t = (b * s + f) / e; if (t < 0) { t = 0; s = U.clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = U.clamp((b - c) / a, 0, 1); } }
+  F.cs.set(p1.x + dx * s, p1.y + dy * s, p1.z + dz * s); F.ct.set(p2.x + ex * t, p2.y + ey * t, p2.z + ez * t); F.s = s; F.tt = t; return F.cs.distanceTo(F.ct);
+}
+/* 刀（PT 裡的折線）和一條中心線最近的地方：F.b＝最近距離、F.R＝兩邊半徑相加、F.n＝推刀的方向；sg：背後的東西站好時在哪一邊（0＝照現在的方向推） */
+function hipHit(PT, j0, L, sg, F, out) {
+  let bd = 1e9, js = 0, ks = 0, s = 0, t = 0; const cs = HS.ds, ct = HS.dt;
+  for (let k = 0; k + 1 < L.length; k++) for (let j = j0; j + 1 < PT.length; j++) { const d = segseg(PT[j], PT[j + 1], L[k], L[k + 1], F); if (d < bd) { bd = d; js = j; ks = k; s = F.s; t = F.tt; cs.copy(F.cs); ct.copy(F.ct); } }
+  F.R = HR[js] + (HR[js + 1] - HR[js]) * s + L[ks].r + (L[ks + 1].r - L[ks].r) * t; F.c0.copy(cs); F.ct2.copy(ct); F.n0.subVectors(cs, ct); const end = ks === 0 && t < 0.02 || ks === L.length - 2 && t > 0.98 || js === j0 && s < 0.02 || js === PT.length - 2 && s > 0.98;
+  if (sg && !end) { F.t.subVectors(PT[js + 1], PT[js]); F.e.subVectors(L[ks + 1], L[ks]); F.t.cross(F.e); const l = F.t.length(); if (l > 1e-5) { F.t.multiplyScalar(sg / l); const sd = F.n0.dot(F.t); F.n0.copy(F.t); return F.R - sd; } }
+  if (bd > 1e-4) F.n0.multiplyScalar(1 / bd); else F.n0.copy(out); return F.R - bd;
+}
+/* 用程式擺的姿勢（蹲、跳、落地、揮砍）大腿會抬很高、上身會彎：大腿和腰側各量一條中心線，也會把刀推開 */
+function limbLines(M) {
+  if (M.limb) return M.limb; const out = { leg: [], side: [] }, s2 = M.s2p, pe = M.jT.Bip01_Pelvis;
+  for (const s of [1, -1]) { const S = s > 0 ? 'L' : 'R', A = M.J['Bip01_' + S + '_Thigh'], B = M.J['Bip01_' + S + '_Calf'];
+    if (A && B) { const a = A.p.clone().sub(s2), d = B.p.clone().sub(A.p), L = d.length() || 1, R = [[], [], []]; d.multiplyScalar(1 / L); for (let i = 0; i < M.NV; i++) { if (M.FC[i] !== 2) continue; const x = M.FP[i * 3] - a.x, y = M.FP[i * 3 + 1] - a.y, z = M.FP[i * 3 + 2] - a.z, t = (x * d.x + y * d.y + z * d.z) / L; if (t < 0.05 || t > 1) continue; const ex = x - d.x * t * L, ey = y - d.y * t * L, ez = z - d.z * t * L, q = Math.hypot(ex, ey, ez); if (s * ex > q * 0.5 && q < 0.16) R[Math.min(2, Math.floor(t * 3))].push(q); }
+      const m = R.map(q => q.length ? q.sort((u, v) => u - v)[Math.floor(q.length * 0.8)] : 0.06); out.leg.push({ S, r: [m[0], (m[0] + m[1]) / 2, m[2]] }); } else out.leg.push(null);
+    const P = []; for (const y of [pe.y + 0.13, pe.y + 0.24, pe.y + 0.36]) { let hw = 0, z0 = 9, z1 = -9; for (let i = 0; i < M.NV; i++) { if (M.FC[i] !== 0 || Math.abs(M.FP[i * 3 + 1] - y) > 0.02) continue; hw = Math.max(hw, s * M.FP[i * 3]); z0 = Math.min(z0, M.FP[i * 3 + 2]); z1 = Math.max(z1, M.FP[i * 3 + 2]); } if (hw < 0.05) continue; const r = Math.min(0.075, hw * 0.55, (z1 - z0) * 0.42); P.push([s * (hw - r), y, (z0 + z1) / 2, r]); } out.side.push(P.length > 1 ? P : null); }
+  return (M.limb = out);
+}
+/* 刀柄往後收，最多收到多少才不會壓進這個人的肚子、腰（每個人胖瘦不一樣，量一次就好） */
+const TKX = [0.62, 0.3]; /* 揮刀時鞘尾往上抬：空鞘和砍下去的刀才不會疊成一條線 */
+function tuckMax(h, s, L) {
+  if (h.tm !== undefined) return h.tm; if (!L) return (h.tm = 0.4); const v = new V3(), e = new THREE.Euler(), q = new Q4(), lat = p => { const b = Math.floor((p.y - VX.Y0) / VX.C), c = Math.floor((p.z - VX.Z0) / VX.C); return b < 0 || c < 0 || b >= VX.NY || c >= VX.NZ ? -9 : L[b * VX.NZ + c] - s * p.x; }; let best = 0;
+  for (let k = 0.1; k < 0.65; k += 0.1) { q.setFromEuler(e.set(0.16 * k, 0.3 * s * k, 0)); let ok = true; for (let a = 0; a < 11 && ok; a++) { const j = Math.min(3, a / 10 * 3), i = Math.min(2, Math.floor(j)); v.lerpVectors(h.R[i], h.R[i + 1], j - i); const p0 = lat(v); v.sub(h.C).applyQuaternion(q).add(h.C); v.x += 0.012 * s * k; v.z -= 0.13 * k; if (lat(v) + 0.018 > Math.max(0.002, p0 + 0.018)) ok = false; } if (!ok) break; best = k; }
+  return (h.tm = best);
+}
+function hipSolve(r, dt, ph) { // ph 1：只算身體和背後的東西（手臂再照這個位置讓開）；0：連手一起算
+  if (!r.gH) return; const BL = G.blades, H = BL && BL.hip, S = r.S, sb = S.blade, pe = r.M.jT.Bip01_Pelvis, V4 = q => { const v = new V3(q[0], q[1], q[2]); v.r = q[3]; return v; }; if (!H || !H.objs) return;
+  if (!S.tail) S.tail = hipTail(S);
+  if (!r.hs) { const KS = BL.KS, T0 = r.M.TP && r.M.TP[0], sgn = (R, L) => { let bd = 1e9, sg = 0; for (let k = 0; k + 1 < L.length; k++) for (let j = 0; j + 1 < R.length; j++) { const d = segseg(R[j], R[j + 1], L[k], L[k + 1], HS); if (d < bd) { bd = d; const c = HS.t.subVectors(R[j + 1], R[j]).cross(HS.e.subVectors(L[k + 1], L[k])); sg = c.dot(HS.cs.sub(HS.ct)) < 0 ? -1 : 1; } } return sg; };
+    r.tail = S.tail.map(t => ({ t, A: t.L.map(V4), P: t.L.map(V4), sg: [1, 1] })); r.hs = sb.hip.map((sp, i) => { const at = y => { const t = y > 0 ? (y - KS.y0) / KS.L : 0; return new V3(0, y, KS.sori * t * t).applyQuaternion(sp.q).add(sp.p); }, o = { R: HY.map(at), C: at(sp.loop === undefined ? 0.09 : sp.loop), w: new V3(), x: new V3(), out: new V3(), dx: 0 }; o.out.set(o.C.x, 0, o.C.z - (S.B.belt.zc - pe.z)).normalize(); o.bx = new THREE.Box3().setFromPoints(o.R).expandByScalar(0.16);
+      for (const q of r.tail) q.sg[i] = sgn(o.R, q.A.map(v => { const w = v.clone(); return T0 ? w.applyQuaternion(T0.q).add(T0.p) : w.sub(pe); })); return o; });
+    r.hands = []; for (const s of ['L', 'R']) for (const [a, b, ra, rb] of HANDS) { const A = r.inst.inner.getObjectByName('Bip01_' + s + '_' + a), B = r.inst.inner.getObjectByName('Bip01_' + s + '_' + b); if (A && B) r.hands.push({ i: s === 'L' ? 0 : 1, A, B, P: [V4([0, 0, 0, ra]), V4([0, 0, 0, rb])], N: [V4([0, 0, 0, ra * 0.8]), V4([0, 0, 0, rb * 0.8])], O: [new V3(9, 9, 9), new V3(9, 9, 9)], fast: false }); } const lb = limbLines(r.M); r.legs = lb.leg.map(l => l && { A: r.inst.inner.getObjectByName('Bip01_' + l.S + '_Thigh'), B: r.inst.inner.getObjectByName('Bip01_' + l.S + '_Calf'), F: r.inst.inner.getObjectByName('Bip01_' + l.S + '_Foot'), P: l.r.concat(l.r[2] * 0.82).map(q => V4([0, 0, 0, q])) }); for (const l of r.legs) if (l && !l.F) l.P.length = 3; r.b3 = { P: [3, 6, 9, 12].map(k => { const v = V4([0, 0, 0, HR[k] + 0.004]); v.k = HY[k]; return v; }), on: false }; r.side = lb.side.map(P => P && { A: P.map(V4), P: P.map(V4) }); r.uarm = ['L', 'R'].map(s => r.inst.inner.getObjectByName('Bip01_' + s + '_UpperArm')); }
+  if (!r.drop) { r.gP.updateWorldMatrix(true, false); HS.I.copy(r.gP.matrixWorld).invert(); for (const u of r.uarm) if (u) u.updateWorldMatrix(true, true); for (const h of r.hands) { h.P[0].setFromMatrixPosition(h.A.matrixWorld).applyMatrix4(HS.I); h.P[1].setFromMatrixPosition(h.B.matrixWorld).applyMatrix4(HS.I);
+      if (!ph && r.lateN !== r.lateP) h.O[0].copy(h.P[0]), h.O[1].copy(h.P[1]); if (!ph) { h.fast = false; for (const k of [0, 1]) { const v = h.N[k], w = h.O[k], d = v.subVectors(h.P[k], w).length(); w.copy(h.P[k]); const m = d > 0.012 && d < 0.2 ? BL.dw && (BL.dw.ra || BL.dw.lz > 0) ? 5 : 3 : 0; if (m) h.fast = true; v.multiplyScalar(m).add(h.P[k]); } } }
+    r.gT.updateWorldMatrix(true, false); HS.T.multiplyMatrices(HS.I, r.gT.matrixWorld); { const o = H.objs[2]; r.b3.on = !!(o && o.g.visible && o.g.parent); if (r.b3.on) { o.g.updateWorldMatrix(true, false); const KS = BL.KS; for (const v of r.b3.P) { const t = (v.k - KS.y0) / KS.L; v.set(0, v.k, v.k > 0 ? KS.sori * t * t : 0).applyMatrix4(o.g.matrixWorld).applyMatrix4(HS.I); } } } /* 揹在背後的第三把 */
+    const wL = r.inst.wL || 0, wU = r.inst.wU || 0; r.legOn = wL > 0.25; r.sideOn = wU > 0.25 || r.hs[0].w.length() > 0.12 || r.hs[1].w.length() > 0.12; if (r.legOn) for (const l of r.legs) if (l) { l.A.updateWorldMatrix(true, true); l.P[0].setFromMatrixPosition(l.A.matrixWorld).applyMatrix4(HS.I); l.P[2].setFromMatrixPosition(l.B.matrixWorld).applyMatrix4(HS.I); l.P[1].lerpVectors(l.P[0], l.P[2], 0.5); if (l.F) l.P[3].setFromMatrixPosition(l.F.matrixWorld).applyMatrix4(HS.I); } if (r.sideOn) for (const l of r.side) if (l) l.P.forEach((v, k) => v.copy(l.A[k]).applyMatrix4(HS.T)); for (const q of r.tail) { const it = q.t.id && r.items[q.t.id]; q.on = !q.t.id || !!it && (it.gun.visible || q.t.sheath); if (q.on) for (let k = 0; k < q.A.length; k++) { q.P[k].copy(q.A[k]); if (it) q.P[k].z += it.g.position.z; q.P[k].applyMatrix4(HS.T); } } }
+  if (!ph) r.lateP = r.lateN; if (ph) { const P = PL(), sp = P.veh || P.swim || P.act ? 0 : U.clamp(((P.speed || 0) - 0.6) / 1.6, 0, 1); r.rw = (r.rw || 0) + (sp - (r.rw || 0)) * (1 - Math.exp(-(dt || 0) * 6)); }
+  const N = HY.length, PT = HS.P, W = HS.W, X = HS.X, q = HS.q, ret = Math.exp(-7 * (dt || 0)), n = HS.nb || (HS.nb = new V3()), c = HS.cb || (HS.cb = new V3());
+  for (const i of [0, 1]) { const o = H.objs[i], h = r.hs[i], g = r.gH[i], s = i ? -1 : 1, L = sb.lat && sb.lat[i], sv = ph ? h.b || (h.b = { w: new V3(), x: new V3() }) : h; W.copy(sv.w).multiplyScalar(ret); X.copy(sv.x).multiplyScalar(ret); if (W.lengthSq() < 1e-6) W.set(0, 0, 0); if (X.lengthSq() < 1e-8) X.set(0, 0, 0);
+    /* 揮刀時腰上的刀往後收（bladefx.js 的 tuck）：當成起點，再照這個位置讓開火箭筒、背包、手 */
+    const tk = G.bladefx && G.bladefx.tuck && G.bladefx.tuck.k > 0.004 && !r.drop ? G.bladefx.tuck.k * tuckMax(h, s, L) : 0; let RR = h.R, CC = h.C, bx = h.bx; const rn = r.drop || ph === 2 ? 0 : (r.rw || 0) * 0.3; /* 走路、跑步：鞘尾抬高，不會插到往後踢的小腿和鞋子 */ const tkx = !r.drop && G.bladefx && G.bladefx.tuck ? G.bladefx.tuck.k * TKX[i] : 0, tkr = tk || rn > 0.002 || tkx > 0.004; if (tkr) { const t = h.tk || (h.tk = { R: h.R.map(() => new V3()), C: new V3(), q: new Q4(), e: new THREE.Euler(), o: new V3(), bx: new THREE.Box3() }); t.q.setFromEuler(t.e.set(tkx + rn, 0.3 * s * tk + 0.3 * s * rn, 0)); t.C.set(h.C.x + 0.012 * s * tk, h.C.y, h.C.z - 0.13 * tk); t.R.forEach((v, j) => v.subVectors(h.R[j], h.C).applyQuaternion(t.q).add(t.C)); t.o.copy(h.C).negate().applyQuaternion(t.q).add(t.C); t.bx.setFromPoints(t.R).expandByScalar(0.16); RR = t.R; CC = t.C; bx = t.bx; }
+    if (o && o.par === g && !r.drop) { const j0 = o.hilt.visible ? 0 : 3, take = p => { if (p > dp) { dp = p; n.copy(HS.n0); c.copy(HS.c0); } }, far = P => { const b = bx; let a = 0, d = 0, e = 0, f = 0, k = 0, l = 0; for (const v of P) { if (v.x < b.min.x) a++; if (v.x > b.max.x) d++; if (v.y < b.min.y) e++; if (v.y > b.max.y) f++; if (v.z < b.min.z) k++; if (v.z > b.max.z) l++; } const m = P.length; return a === m || d === m || e === m || f === m || k === m || l === m; }, drawing = !!(BL.dw && (BL.dw.ph && !BL.dw.ra || BL.dw.bt < 1 && !BL.dw.ra)), rs = !!(BL.dw && (BL.dw.ra || !BL.dw.ph && BL.dw.lz > 0)), HL = ph || drawing ? [] : r.hands.filter(k => !far(k.P)), TL = r.tail.filter(k => k.on && !far(k.P)), BL3 = []; if (r.legOn && r.legs[i] && !far(r.legs[i].P)) BL3.push(r.legs[i].P); if (r.sideOn && r.side[i] && !far(r.side[i].P)) BL3.push(r.side[i].P); let dp = 0;
+      for (let it = 0; it < 10; it++) { const an = W.length(); if (an > 1e-6) q.setFromAxisAngle(HS.e.copy(W).multiplyScalar(1 / an), an); else q.identity(); for (let j = j0; j < N; j++) PT[j].subVectors(RR[j], CC).applyQuaternion(q).add(CC).add(X);
+        dp = 0.001; for (const k of BL3) take(hipHit(PT, j0, k, 0, HS, h.out) + 0.003); for (const k of HL) { const p = hipHit(PT, j0, k.P, 0, HS, h.out) + 0.006; if (!rs && r.free && r.free[k.i] && k.i === i && HS.n0.dot(h.out) < -0.45) continue; /* 手在刀的外面、手臂可以讓：讓手臂往外，刀不動 */ take(p); } if (!ph && !drawing && it < 7) for (const k of r.hands) if (k.fast && !far(k.N)) { if (!rs && r.free && r.free[k.i] && k.i === i) continue; take(hipHit(PT, j0, k.N, 0, HS, h.out)); } /* 手甩得很快：提早兩格開始讓 */ if (it < 6) for (const k of TL) { const p = hipHit(PT, j0, k.P, k.sg[i], HS, h.out) + 0.006; if (p < 0.16) take(p); } if (it < 6 && r.b3.on && r.sideOn && !far(r.b3.P)) take(hipHit(PT, j0, r.b3.P, 0, HS, h.out) + 0.006); /* 讓不開的時候身體和手優先，背後的東西自己再讓 */
+        if (dp > 0.001) { const k = n.dot(h.out); if (k < 0) { n.addScaledVector(h.out, -k); HS.ax.subVectors(PT[N - 1], PT[3]).normalize(); n.addScaledVector(HS.ax, -n.dot(HS.ax)); const l = n.length(); if (l > 0.3) { n.multiplyScalar(1 / l); HS.tg.crossVectors(HS.ax, h.out); if (l < 0.75 && c.y > CC.y && n.y > 0) n.negate(); /* 柄被夾在手和肚子中間：往下讓，不要往上頂到肋骨 */ h.sd = Math.sign(n.dot(HS.tg)) || 1; } else n.crossVectors(HS.ax, h.out).normalize().multiplyScalar(h.sd || (h.sd = 1)); } } // 不往身體裡面推：改成往上、往下、往前後讓
+        if (L) for (let j = 3; j < N; j++) { const a = PT[j], b0 = RR[j], lat = v => { const vb = Math.floor((v.y - VX.Y0) / VX.C), vc = Math.floor((v.z - VX.Z0) / VX.C); return vb < 0 || vc < 0 || vb >= VX.NY || vc >= VX.NZ ? -9 : L[vb * VX.NZ + vc] - s * v.x; }, p = lat(a) + HR[j] - Math.max(0, lat(b0) + HR[j]); if (p > dp && p < 0.12) { dp = p; c.copy(a); n.set(s, 0, 0); } }
+        if (dp <= 0.001) break; HS.t.subVectors(c, CC).cross(n); const f = dp / (1 + HS.t.lengthSq() / HS.I0); W.addScaledVector(HS.t, f / HS.I0); X.addScaledVector(n, f); if (W.length() > HS.max) W.setLength(HS.max); const xm = r.sideOn && !r.hold ? 0.1 : r.hold ? 0.07 : 0.03; if (X.length() > xm) X.setLength(xm); } }
+    /* 一格最多轉、滑這麼多：被手撞到也是很快地擺開，不是一格就跳過去 */
+    HS.t.copy(W).sub(sv.w); let sl = HS.t.length(), sm = 15 * (dt || 0); if (sl > sm && sm > 0) W.copy(sv.w).addScaledVector(HS.t, sm / sl); HS.t.copy(X).sub(sv.x); sl = HS.t.length(); sm = 1.8 * (dt || 0); if (sl > sm && sm > 0) X.copy(sv.x).addScaledVector(HS.t, sm / sl);
+    sv.w.copy(W); sv.x.copy(X); const an = W.length(); if (an > 1e-5) g.quaternion.setFromAxisAngle(HS.e.copy(W).multiplyScalar(1 / an), an); else g.quaternion.identity(); if (tkr) { g.position.subVectors(h.tk.o, CC).applyQuaternion(g.quaternion).add(CC).add(X); q.copy(g.quaternion); } else g.position.copy(h.C).applyQuaternion(g.quaternion).negate().add(h.C).add(X);
+    if (!ph) for (const k of r.tail) { const it = k.t.id && r.items[k.t.id]; if (!it || k.t.sheath) continue; if (!i) k.want = 0; if (!k.on || !(o && o.par === g) || r.drop) continue; for (let j = 0; j < N; j++) PT[j].subVectors(RR[j], CC).applyQuaternion(g.quaternion).add(CC).add(X); const p = hipHit(PT, o.hilt.visible ? 0 : 3, k.P, k.sg[i], HS, h.out) + 0.004; if (p > 0.004 && p < 0.16) { HS.t.copy(HS.ct2).applyMatrix4(HS.J.copy(HS.T).invert()); const dx = -HS.e.copy(HS.n0).transformDirection(HS.J).x, lv = Math.max(0.2, k.A[0].y + 0.25 - HS.t.y); if (Math.abs(dx) > 0.2) k.want += p / dx / lv; } }
+    if (tkr) g.quaternion.multiply(h.tk.q); }
+  if (!ph) for (const k of r.tail) { const it = k.t.id && r.items[k.t.id]; if (!it || k.t.sheath) continue; k.a = (k.a || 0) + (U.clamp(k.want || 0, -0.2, 0.2) - (k.a || 0)) * (1 - Math.exp(-(k.want ? 25 : 6) * (dt || 0))); if (Math.abs(k.a) < 1e-4) k.a = 0; const c = Math.cos(k.a), q = Math.sin(k.a), px = k.A[0].x, py = k.A[0].y + 0.25; it.g.rotation.z = k.a; it.g.position.x = px - (px * c - py * q); it.g.position.y = py - (px * q + py * c); }
+}
+GR.hipTail = hipTail;
+function unrig(r) { if (r.arm && r.inst.mixer) { delete r.inst.mixer.update; r.arm = null; } if (r.drop && r.drop.parent) r.drop.parent.remove(r.drop); for (const o of r.objs) if (o.parent) o.parent.remove(o); GR.rigs.delete(r); }
 GR.dispose = function () { for (const r of Array.from(GR.rigs)) unrig(r); for (const h of Array.from(NR.keys())) npcUnrig(h); if (PP.update.__base) PP.update = PP.update.__base; };
 /* 手上那把抽走以後，疊在它外面的武器往背包貼回去（不會懸在半空中） */
 function sinkOf(S, drawn) {
@@ -646,6 +867,13 @@ function sinkOf(S, drawn) {
   return o;
 }
 GR.sinkOf = sinkOf;
+/* 背包和背包外面的武器「最外面那一層」在哪裡（T 座標的 z；沒有東西的地方回傳 9）：斜揹在最外面的刀（blades.js）用。drawn：現在拿在手上的那一把 */
+GR.outerAt = function (S, drawn, x, y, H0) {
+  if (H0) { const q = hIdx(x, y); return q < 0 ? 9 : H0[q]; }
+  const O = S.outer || (S.outer = {}), k = drawn || ''; let H = O[k];
+  if (!H) { const it0 = S.back.list.find(q => q.id === k), sk = sinkOf(S, it0 ? k : ''); H = S.B.H0.slice(); for (const it of S.back.list) { if (it === it0 && !it.slot.sheath) continue; const dz = sk[it.id] || 0; for (let i = 0; i < it.X.length; i++) { const q = hIdx(it.X[i], it.Y[i]); if (q >= 0 && it.Zl[i] + dz < H[q]) H[q] = it.Zl[i] + dz; } } O[k] = H; }
+  const q = hIdx(x, y); return q < 0 ? 9 : H[q];
+};
 /* 收起來的武器（刀鞘留著）：手上那把從身上消失 */
 function showItems(r, drawn, dt) {
   const sk = sinkOf(r.S, drawn), k = r.shown ? Math.min(1, (dt || 0) * 9) : 1; r.shown = 1;
@@ -657,14 +885,14 @@ const downState = o => !!(o.lie || o.sitf || o.seat || o.dead);
 function dropSpot(P) {
   const W = G.world, f = P.yaw, opts = [[0.85, 0], [-0.85, 0], [0.7, -0.6], [-0.7, -0.6], [0, -0.95]]; let best = null;
   for (const [sx, sz] of opts) { const x = P.x + Math.cos(f) * sx + Math.sin(f) * sz, z = P.z - Math.sin(f) * sx + Math.cos(f) * sz, q = { x, z, y: P.y }; let d = 0; try { if (W.collide) { W.collide(q, 0.3); d = Math.hypot(q.x - x, q.z - z); } } catch (e) { d = 0; } if (!best || d < best.d - 0.02) best = { x: q.x, z: q.z, d }; if (d < 0.02) break; }
-  let y = P.y; try { const gy = W.groundY(best.x, best.z); if (Math.abs(gy - P.y) < 1.3) y = gy; } catch (e) { /* 用人站的高度 */ }
+  let y = P.y; try { let gy = W.groundY(best.x, best.z, P.y); if (gy < 0.05 && !P.room) gy = W.onRoad && W.onRoad(best.x, best.z) ? 0.088 : 0.072; if (Math.abs(gy - P.y) < 1.3) y = gy; } catch (e) { /* 用人站的高度 */ }
   return { x: best.x, y, z: best.z, yaw: f };
 }
 function setDrop(r, on) {
   if (!!r.drop === on) return;
-  if (on) { const s = dropSpot(PL()), g = r.drop = new THREE.Group(), M = r.M, pp = r.S.B.pk.pp; let z1 = -9; for (let y = pp.yb; y <= pp.yt; y += 0.02) z1 = Math.max(z1, pp.zf(y)); g.name = 'gear:drop'; g.rotation.order = 'YXZ'; g.rotation.set(Math.PI / 2, s.yaw, 0); g.position.set(s.x, s.y + z1 + 0.005, s.z); G.scene.add(g); g.add(r.back);
+  if (on) { const s = dropSpot(PL()), g = r.drop = new THREE.Group(), M = r.M, pp = r.S.B.pk.pp; let z1 = -9; for (let y = pp.yb; y <= pp.yt; y += 0.02) z1 = Math.max(z1, pp.zf(y)); g.name = 'gear:drop'; g.rotation.order = 'YXZ'; g.rotation.set(Math.PI / 2, s.yaw, 0); g.position.set(s.x, s.y + z1 + 0.005, s.z); G.scene.add(g); { const p = PL(); g.userData = { z1, side: (s.x - p.x) * Math.cos(s.yaw) - (s.z - p.z) * Math.sin(s.yaw) < -0.1 ? -1 : 1 }; } GR.slide(r.back, g, ZERO, IDEN);
     let q = 0; for (const id in r.hol) { const h = r.hol[id]; if (!(HSLOT[id].drop > 0)) continue; /* 掛在後腰的槍套也解下來，平放在背包旁邊（不然會壓在身體底下、插進地上） */ const bt = new V3(0, 1, 0).cross(h.h.n).normalize(), m = new M4().makeBasis(new V3(-1, 0, 0), new V3(0, 1, 0), new V3(0, 0, -1)).multiply(new M4().makeBasis(bt, new V3(0, 1, 0), h.h.n).transpose()); m.multiply(new M4().makeTranslation(-h.h.c.x, -h.h.c.y, -h.h.c.z)); m.premultiply(new M4().makeTranslation((q++ ? -1 : 1) * (pp.hw(-0.1) + 0.13), -0.2, z1 + 0.003)); m.decompose(h.g.position, h.g.quaternion, h.g.scale); g.add(h.g); } }
-  else { for (const id in r.hol) { const h = r.hol[id]; if (h.g.parent !== h.home) { h.home.add(h.g); h.g.position.set(0, 0, 0); h.g.quaternion.identity(); h.g.scale.set(1, 1, 1); } } r.gT.add(r.back); G.scene.remove(r.drop); r.drop = null; }
+  else { for (const id in r.hol) { const h = r.hol[id]; if (h.g.parent !== h.home) { h.home.add(h.g); h.g.position.set(0, 0, 0); h.g.quaternion.identity(); h.g.scale.set(1, 1, 1); } } GR.slide(r.back, r.gT, ZERO, IDEN); const d = r.drop; r.drop = null; if (r === pr && G.blades && G.blades.hipTick) try { G.blades.hipTick(); } catch (e) { G.blades.err = G.blades.err || e; } /* 地上的刀先拿回腰上，再收掉 */ G.scene.remove(d); }
   if (r.skins.sf) r.skins.sf.visible = r.skins.sh.visible = !on;
 }
 /* 檢查穿模（自我測試）：現在這個姿勢，身體有幾個頂點跑進背包、武器裡面 */
@@ -685,15 +913,35 @@ function tickPlayer(dt) {
   if (pr && pr.inst !== inst) { unrig(pr); pr = null; }
   if (!inst || !show) { if (pr) { unrig(pr); pr = null; } return; }
   const col = GR.colOf(), key = inst.av.name + SP + col + '|' + ids.join(',');
-  if (!pr || pr.S.k !== key) { const S = SETS[key]; if (S) { if (pr) unrig(pr); pr = attachSet(inst, S); } else if (!BAD.has(key)) { for (let i = JOBS.length - 1; i >= 0; i--) if (JOBS[i].pl && JOBS[i].key !== key) JOBS.splice(i, 1); /* 武器又變了：舊的排法不用做了 */ job(key, setOf(inst.av, ids, col)).pl = true; } }
+  if (!pr || pr.S.k !== key) { const S = SETS[key]; if (S) { if (pr) unrig(pr); pr = attachSet(inst, S); if (G.blades && G.blades.hipTick) try { G.blades.hipTick(); } catch (e) { G.blades.err = G.blades.err || e; } /* 刀鞘馬上掛到新的骨架上，不會閃一下 */ } else if (!BAD.has(key)) { for (let i = JOBS.length - 1; i >= 0; i--) if (JOBS[i].pl && JOBS[i].key !== key) JOBS.splice(i, 1); /* 武器又變了：舊的排法不用做了 */ job(key, setOf(inst.av, ids, col)).pl = true; } }
   if (!pr) return;
-  showItems(pr, h.heldId || null, dt);
-  const o = h.po || {}; setDrop(pr, downState(o) && !P.veh);
+  { const dw = G.blades && G.blades.dw, hi = h.heldId || null; showItems(pr, dw && dw.ph === 'in' && hi && !WEAPONS[hi].blade ? null : hi, dt); } /* 刀還在收：下一把槍先留在背上 */
+  const o = h.po || {}; pr.hold = !!o.ledge; pr.boat = !!(P.ledge && P.ledge.boat); if (pr.arm && ((inst.wU || 0) > 0.02 || h.heldId && WEAPONS[h.heldId] && WEAPONS[h.heldId].blade || inst.armOut2 && (inst.armOut2.L || inst.armOut2.R))) { hipSolve(pr, dt, 1); armOut(pr, dt, h); } else pr.free = null; /* 兩手抓著欄杆、梯子：手讓不開，刀沿著腰帶多滑一點 */ const DW = G.blades && G.blades.dw, isL = () => !!(DW && (DW.ra || !DW.ph && DW.lz > 0)); let late = isL(); /* 走路停下來舉刀、開始走放刀：手是 drawTick 最後才擺的，腰上的刀要照那個手再讓 */ if (!late) { pr.lateN = false; if (pr.hs) for (const q of pr.hs) { (q.w0 || (q.w0 = new V3())).copy(q.w); (q.x0 || (q.x0 = new V3())).copy(q.x); } hipSolve(pr, dt); if (pr.gH) for (const g of pr.gH) { (g.p0 || (g.p0 = new V3())).copy(g.position); (g.q0 || (g.q0 = new Q4())).copy(g.quaternion); } } setDrop(pr, downState(o) && !P.veh); if (G.blades && G.blades.drawTick) try { G.blades.drawTick(dt || 0, pr); } catch (e) { if (!G.blades.err) { G.blades.err = e; console.warn('blades draw', e); } } /* 拔刀、收刀（blades.js） */ if (!late && isL()) { late = true; if (pr.hs) for (const q of pr.hs) if (q.w0) { q.w.copy(q.w0); q.x.copy(q.x0); } } /* 這一格才開始舉（放）：上面是照還沒接上的手算的，退回來照真的手再算 */ pr.lateN = late; if (late) hipSolve(pr, dt); else if (pr.gH) for (const g of pr.gH) { g.position.copy(g.p0); g.quaternion.copy(g.q0); } /* 往後收已經算在 hipSolve 裡，不要再加一次 */ if (G.blades && G.blades.sayaFix) try { G.blades.sayaFix(pr); } catch (e) { G.blades.err = G.blades.err || e; } /* 拔刀、收刀時鞘自己也在轉 */
+  if (pr.sash) { const q = G.blades && G.blades.hip, o = q && q.objs[2]; pr.sash.visible = !!(o && o.g.visible && o.par === pr.back) && !pr.drop; }
   if (pr.drop) pr.drop.visible = !(P.skip && !/street|passout/.test(P.skip.kind)) && !(G.fpv && G.fpv.hideVM);
 }
 
 /* ---------- 路人（警察、幫派、拿刀棍的）：沒拿在手上的武器掛在腰間或斜背在背上 ---------- */
-function slingGeo(M, pad, sg) { // 斜背帶：左肩 → 右腰（sg=-1 反過來）拉緊繞一圈（切面的凸包，就像真的帶子繃緊的樣子），蒙皮
+/* 揹鳴霆的斜揹帶：從鞘的上端越過背包、右肩，斜過胸前到左腰，再從背包底下繞回鞘尾。皮帶兩邊車線、胸前一個銅扣 */
+function sashGeo(M, pk, b) {
+  const pp = pk.pp, KS = G.blades.KS, at = y => new V3(0, y, y > 0 ? KS.sori * Math.pow((y - KS.y0) / KS.L, 2) : 0).applyQuaternion(b.q).add(b.p), P0 = slingGeo(M, 0.016, -1, true), n = P0.path.length - 1, Q = []; for (let i = 0; i < n; i++) Q.push({ p: P0.path[i], n: P0.nrm[i] });
+  const zc = q => q.p.z > Math.min(-0.03, pp.zf(U.clamp(q.p.y, pp.yb, pp.yt)) + 0.035); let k0 = -1; for (let i = 0; i < n; i++) if (zc(Q[i]) && !zc(Q[(i + n - 1) % n])) k0 = i; if (k0 < 0) return null; let run = []; for (let i = 0; i < n && zc(Q[(k0 + i) % n]); i++) run.push(Q[(k0 + i) % n]); if (run.length < 8) return null; if (run[0].p.y < run[run.length - 1].p.y) run.reverse();
+  /* 加厚的背包肩帶從下面過：皮帶要壓在它外面 */
+  for (const q of run) { const over = Math.max(0, 1 - Math.abs(Math.abs(q.p.x) - 0.105) / 0.05); if (q.p.z > 0 && q.p.y > M.shY - 0.24 || q.p.y > M.shY - 0.03) q.p = q.p.clone().addScaledVector(q.n, 0.013 * Math.min(1, over * 1.6)); else q.p = q.p.clone(); }
+  { const yF = pp.yb - 0.036; for (const q of run) if (q.p.y < yF + 0.03) { const d = yF + 0.03 - q.p.y; q.p.y = yF + 0.03 - 0.03 * (1 - Math.exp(-d / 0.03)); } let lo = 0; for (let i = 0; i < run.length; i++) if (run[i].p.y < run[lo].p.y) lo = i; let e = lo; while (e + 1 < run.length && run[e + 1].p.y < run[lo].p.y + 0.012) e++; run = run.slice(0, Math.max(e + 1, 8)); } /* 腰帶下緣就停住，後面不要再往上折回去 */
+  const T = at(0.045), B = at(0.655), a0 = run[0], a1 = run[run.length - 1], yTop = pp.yt + 0.012, head = [{ p: T.clone().add(new V3(0.004, 0.018, -0.004)), n: new V3(0, 0.35, -0.94) }, { p: new V3(U.lerp(T.x, a0.p.x, 0.25), Math.max(yTop - 0.002, T.y + 0.02), pp.zf(pp.yt - 0.05) - pp.D(pp.yt - 0.05) * 0.8), n: new V3(0, 0.95, -0.3) }, { p: new V3(U.lerp(T.x, a0.p.x, 0.6), yTop + 0.004, pp.zf(pp.yt - 0.05) - 0.045), n: new V3(0, 1, 0) }];
+  const tail = [{ p: new V3(Math.max(a1.p.x, pp.hw(pp.yb) + 0.012), Math.min(a1.p.y, pp.yb - 0.004), pp.zf(pp.yb) - 0.02), n: new V3(0.9, -0.4, -0.1) }, { p: new V3(U.lerp(a1.p.x, B.x, 0.45), pp.yb - 0.016, pp.zf(pp.yb) - pp.D(pp.yb) * 0.6), n: new V3(0.3, -0.95, 0) }, { p: B.clone().add(new V3(0.006, 0, 0.004)), n: new V3(0.4, -0.6, -0.6) }];
+  const all = head.concat(run, tail), cv = new THREE.CatmullRomCurve3(all.map(q => q.p), false, 'centripetal'), N = lite() ? 60 : 110, path = [], nrm = [], cum = [0]; for (let i = 1; i < all.length; i++) cum.push(cum[i - 1] + Math.pow(all[i].p.distanceTo(all[i - 1].p), 0.5));
+  for (let i = 0; i <= N; i++) { const t = i / N * (all.length - 1), k = Math.min(all.length - 2, Math.floor(t)), p = cv.getPoint(t / (all.length - 1)); path.push(p); nrm.push(all[k].n.clone().lerp(all[k + 1].n, t - k).normalize()); }
+  { const up = [], D = new V3(), S = new V3(); for (let i = 0; i <= N; i++) { up.push(0); const p = path[i]; if (p.z < pp.zf(U.clamp(p.y, pp.yb, pp.yt)) - 0.01) continue; D.copy(path[Math.min(N, i + 1)]).sub(path[Math.max(0, i - 1)]).normalize(); S.crossVectors(D, nrm[i]).normalize(); let h = 0; for (let v = 0; v < M.NV; v++) { const x = M.FP[v * 3] - p.x, y = M.FP[v * 3 + 1] - p.y, z = M.FP[v * 3 + 2] - p.z; if (x * x + y * y + z * z > 0.0016 || M.FC[v] === 1 && p.y < M.shY - 0.12) continue; if (Math.abs(x * D.x + y * D.y + z * D.z) > 0.024 || Math.abs(x * S.x + y * S.y + z * S.z) > 0.026) continue; h = Math.max(h, x * nrm[i].x + y * nrm[i].y + z * nrm[i].z + 0.004); } up[i] = Math.min(0.026, h); }
+    let a = up.map((h, i) => Math.max(h, up[Math.max(0, i - 1)], up[Math.min(N, i + 1)], up[Math.max(0, i - 2)], up[Math.min(N, i + 2)])); for (let k = 0; k < 3; k++) a = a.map((h, i) => (a[Math.max(0, i - 1)] + 2 * h + a[Math.min(N, i + 1)]) / 4); for (let i = 0; i <= N; i++) path[i].addScaledVector(nrm[i], a[i]); }
+  const f = new Batch(), C = 0x5a3c22; f.pbr(0.62, 0, 0); sweepBand(f, path, nrm, 0.034, 0.0036, C, 0.02, { sq: 5 });
+  for (const e of [0.0128, -0.0128]) { const a = [], es = 1; for (let i = 0; i <= N; i += es) { const T2 = path[Math.min(N, i + 1)].clone().sub(path[Math.max(0, i - 1)]).normalize(), S2 = new V3().crossVectors(T2, nrm[i]).normalize(); a.push(path[i].clone().addScaledVector(S2, e).addScaledVector(nrm[i], 0.0038)); } for (let i = 0; i + 1 < a.length; i += 2) f.tube(a[i].toArray(), a[i + 1].toArray(), 0.0009, 0.0009, 3, { color: 0xc9a56a, round: false }); } /* 車線 */
+  { let k = 0, bd = 9; for (let i = 0; i <= N; i++) { const d = Math.abs(path[i].y - (M.shY - 0.21)) + (path[i].z < 0 ? 9 : 0); if (d < bd) { bd = d; k = i; } } const T2 = path[Math.min(N, k + 1)].clone().sub(path[Math.max(0, k - 1)]).normalize(), S2 = new V3().crossVectors(T2, nrm[k]).normalize(), m = new M4().makeBasis(S2, nrm[k], T2).setPosition(path[k].clone().addScaledVector(nrm[k], 0.0062)); f.setM(m); f.pbr(0.32, 0.85, 0); const u = 0.021, w = 0.015; for (const [a, c] of [[[-u, 0, -w], [u, 0, -w]], [[u, 0, -w], [u, 0, w]], [[u, 0, w], [-u, 0, w]], [[-u, 0, w], [-u, 0, -w]], [[0, 0.0012, -w], [0, 0.0012, w]]]) f.tube(a, c, 0.0021, 0.0021, 7, { color: 0xb08a48, round: true }); f.pbr(0.6, 0, 0); f.setM(null); }
+  for (const y of [0.045, 0.655]) { const t = (y - KS.y0) / KS.L, hx = U.lerp(0.0136, 0.0113, t) + 0.002, hz = U.lerp(0.0198, 0.0163, t) + 0.002, c = at(y), X = new V3(1, 0, 0).applyQuaternion(b.q), Z = new V3(0, 0, 1).applyQuaternion(b.q), P = [], NN = []; for (let i = 0; i <= 18; i++) { const a = i / 18 * TAU, ca = Math.cos(a), sa = Math.sin(a); P.push(c.clone().addScaledVector(X, ca * hx).addScaledVector(Z, sa * hz)); NN.push(new V3().addScaledVector(X, ca * hz).addScaledVector(Z, sa * hx).normalize()); } sweepBand(f, P, NN, 0.03, 0.003, C, 0.02); } /* 套在鞘上的兩個皮環 */
+  return weld(f.geo());
+}
+function slingGeo(M, pad, sg, raw) { // 斜背帶：左肩 → 右腰（sg=-1 反過來）拉緊繞一圈（切面的凸包，就像真的帶子繃緊的樣子），蒙皮
   const ph = 0.5 * (sg || 1), d = new V3(Math.sin(ph), Math.cos(ph), 0), e = new V3(Math.cos(ph), -Math.sin(ph), 0), off = new V3(0.11 * (sg || 1), M.shY + 0.05, 0).dot(e), P2 = [];
   for (let i = 0; i < M.NV; i++) { const c = M.FC[i], x = M.FP[i * 3], y = M.FP[i * 3 + 1], z = M.FP[i * 3 + 2]; if (c === 1 || c === 3 && y > M.neckY - 0.02 || y < M.pelY - 0.02 || Math.abs(x * e.x + y * e.y - off) > 0.016) continue; const v = pad && y < M.shY - 0.02 && Math.abs(z) > 0.05 ? Math.sign(z) * pad * Math.min(1, (Math.abs(z) - 0.05) / 0.05) : 0; P2.push([x * d.x + y * d.y, z + v]); }
   P2.sort((p, q) => p[0] - q[0] || p[1] - q[1]); const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]), lo = [], up = [];
@@ -702,7 +950,7 @@ function slingGeo(M, pad, sg) { // 斜背帶：左肩 → 右腰（sg=-1 反過�
   const N = 64, pts = []; let k = 0; for (let i = 0; i < N; i++) { const t = i / N * tot; while (cum[k + 1] < t) k++; const f = (t - cum[k]) / Math.max(1e-6, cum[k + 1] - cum[k]), p = hull[k], q = hull[(k + 1) % h]; pts.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]); }
   for (let it = 0; it < 2; it++) { const c = pts.map(p => p.slice()); for (let i = 0; i < N; i++) for (const j of [0, 1]) pts[i][j] = (c[(i + N - 1) % N][j] + 2 * c[i][j] + c[(i + 1) % N][j]) / 4; }
   const path = [], nrm = []; for (let i = 0; i <= N; i++) { const p = pts[i % N], p0 = pts[(i + N - 1) % N], p1 = pts[(i + 1) % N], nx = p1[1] - p0[1], nz = -(p1[0] - p0[0]), l = Math.hypot(nx, nz) || 1, na = nx / l, nb = nz / l, n = new V3(d.x * na, d.y * na, nb); path.push(new V3(e.x * off + d.x * p[0], e.y * off + d.y * p[0], p[1]).addScaledVector(n, 0.013)); nrm.push(n); }
-  const b = new Batch(); sweepBand(b, path, nrm, 0.034, 0.003, 0x1c1e20, 0.012); return weld(b.geo());
+  if (raw) return { path, nrm }; const b = new Batch(); sweepBand(b, path, nrm, 0.034, 0.003, 0x1c1e20, 0.012); return weld(b.geo());
 }
 const NSET = {};
 const isMelee = id => WEAPONS[id] && WEAPONS[id].melee;
@@ -756,7 +1004,7 @@ PP.update.__base = baseUpdate;
 GR.tick = tick;
 function tick(dt) {
   if (!PP.ready) return;
-  tickPlayer(dt); if (++npcT % (lite() ? 5 : 3) === 0) tickNPC(dt); /* 路人不用每格檢查 */
+  tickPlayer(dt); slideTick(dt); if (++npcT % (lite() ? 5 : 3) === 0) tickNPC(dt); /* 路人不用每格檢查 */
   if (JOBS.length) runJobs(lite() ? 4 : 6);
   if ((pruneT += dt) > 20) { pruneT = 0; prune(); }
 }

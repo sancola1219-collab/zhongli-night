@@ -85,7 +85,7 @@ LT.scope = function (fn, a, b, cam) {
 LT.safe = () => !!IN && !sw;
 /* 街上的系統更新時，玩家的位置當成在門裡面：警察會來到門口，車子不會撞到屋子裡的人 */
 function world(fn, self, args) { const p = P(), x = p.x, z = p.z, d = IN.d, qx = d.x - d.nx * 0.7, qz = d.z - d.nz * 0.7; p.x = qx; p.z = qz; outW = true; const s = sc; sc = 0; try { return fn.apply(self, args); } finally { outW = false; sc = s; if (IN && p.x === qx && p.z === qz) { p.x = x; p.z = z; } } }
-{ const u0 = E.update; E.update = function () { return IN ? world(u0, this, arguments) : u0.apply(this, arguments); };
+{ const u0 = E.update; E.update = function (dt) { if (!IN) return u0.apply(this, arguments); const X = G.bladefx; if (X && X.preIn) { LT.scope(X.preIn, dt); if (!IN) return u0.apply(this, arguments); } /* 日輪刀的招式照屋子裡的位置和牆算，不是從大門口出去 */ return world(u0, this, arguments); };
   const f0 = E.fireRay; E.fireRay = function (ox, oy, oz) { if (IN && !sw && in3(ox, oy, oz) && !outW) { const a = arguments, t = this; return LT.scope(() => f0.apply(t, a)); } return f0.apply(this, arguments); };
   const b0 = E.bubbles; E.bubbles = function () { return IN ? LT.scope(() => b0.call(E)) : b0.apply(this, arguments); };
   const x0 = FX.update; FX.update = function (dt) { if (!IN) return x0.apply(this, arguments); const s = sc, t = this, a = arguments; sc = 1; try { return x0.apply(t, a); } finally { sc = s; } };

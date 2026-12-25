@@ -13,6 +13,9 @@ function skel(J, list) { const bones = [], par = [], bi = {}; for (const [b, p] 
 const LR = (list) => { const o = []; for (const [b, p] of list) { o.push([b, p]); } for (const [b, p] of list) if (/L\d*$/.test(b)) o.push([flip(b), p && /L\d*$/.test(p) ? flip(p) : p]); return o; };
 
 const DEF = {};
+/* 巨型怪物一種一個檔案：tools/undead/giants/<種類>.js，內容是 module.exports = K => () => ({ J, bones, par, bi, S, … })，K 是下面的工具箱 */
+const KIT = { L, M, T, C, Z, MO, rng, noise, fbm, ridge, worley, clamp, sat, lerp, smooth, tube, strip, Out, tile, sub, dot, cross, norm, len, mix, add, mixc, mulc, rawFlesh, boneCol, blood, WO, blob, lids, veins, mir, flip, sc3, skel, LR };
+const defOf = id => { if (!DEF[id]) { const f = L.path.join(__dirname, 'giants', id + '.js'); if (!L.fs.existsSync(f)) throw new Error('沒有這種怪物：' + id); DEF[id] = require(f)(KIT); } return DEF[id]; };
 /* 共用：一顆狗頭（cranium 頭骨、muzzle 長嘴、眉骨、顴骨、下顎、眼窩、嘴縫、鼻孔） */
 function dogHead(S, b, jb, Hp, Tp, s, side) {
   const f = norm(sub(Tp, Hp)), l = len(sub(Tp, Hp)), up0 = [0, 1, 0], sd = norm(cross(up0, f)), up = norm(cross(f, sd)), P = (a, u, x) => add(add(add(Hp, f, a * l), up, u * s), sd, x * s);
@@ -21,7 +24,7 @@ function dogHead(S, b, jb, Hp, Tp, s, side) {
   for (let i = 0; i < 4; i++) S.ell(b, P(0.12 + i * 0.12, 0.15 - i * 0.02, 0), [0.022 * s, 0.03 * s, 0.05 * s], 0.025, 1, f); // 頭頂的骨冠
   const Jj = add(Hp, up, -0.06 * s), Tj = add(add(Tp, up, -0.12 * s), f, -0.06 * l);
   S.cap(jb, add(Jj, f, 0.08 * l), Tj, 0.075 * s, 0.052 * s, 0.05).ell(jb, add(add(Jj, f, 0.08 * l), up, -0.02 * s), [0.12 * s, 0.07 * s, 0.1 * s], 0.05, 0, up, sd);
-  S.carve(b, add(add(mix(Hp, Tp, 0.62), up, -0.08 * s), f, 0), [0.11 * s, 0.016 * s, l * 0.42], 0.016, 2, f.map((x, i) => i === 1 ? x : x), sd);
+  S.carve(b, add(add(mix(Hp, Tp, 0.62), up, -0.08 * s), f, 0), [0.11 * s, 0.016 * s, l * 0.42], 0.016, 2, up, sd); // 嘴縫：薄的那一面要朝上（寫成朝前會把整個鼻子切掉）
   return { f, up, sd, l, P };
 }
 /* ========== 地獄三頭犬 ========== */
@@ -355,6 +358,7 @@ function hide(o, p, n, ax, mt, look) {
 }
 /* 骨頭、肉、角、布條、金屬、眼睛等小貼圖 */
 function rects(tx, D) {
+  const RC = tx.R; if (D.noRects) { if (D.rects) D.rects(tx); return; } const rect0 = tx.rect; tx.rect = function (k) { if (RC[k]) return rect0.apply(tx, arguments); }; /* 這種怪物沒用到的格子就不畫 */
   tx.rect('bone', 0.0011, (u, v, o) => { boneCol(o, u * 0.16, v * 0.1, 0.7); const g = noise(v * 46, u * 5, 1); mulc(o, 0.9 + g * 0.16); o.h += g * 0.0012; mixc(o, 86, 30, 22, smooth(0.35, 0.0, u + fbm(u * 9, v * 9, 3, 3) * 0.25) * 0.8); if (D.look.crack) mixc(o, 40, 32, 28, smooth(0.2, 0.7, fbm(u * 6, v * 6, 2, 3)) * 0.6); });
   tx.rect('flesh', 0.0012, (u, v, o) => { rawFlesh(o, u * 0.26, v * 0.14, 0.9, 0.8); const g = noise(v * 60, u * 7, 4); o.h += g * 0.0014; mulc(o, 0.95 + g * 0.14); });
   tx.rect('horn', 0.0007, (u, v, o) => { const f = fbm(u * 5, v * 22, 2, 4); o.r = lerp(150, 44, u) + f * 34; o.g = lerp(128, 36, u) + f * 30; o.b = lerp(88, 30, u) + f * 24; mixc(o, 80, 20, 14, smooth(0.25, 0.0, u + f * 0.2) * 0.8); o.h = f * 0.0012; o.gl = 0.62; });
@@ -366,17 +370,18 @@ function rects(tx, D) {
   if (D.rects) D.rects(tx);
 }
 /* 貼圖：多記一層「自己發亮」（o.e，0～1），另存一張小灰階圖（_e.webp），遊戲裡當自發光遮罩（放在法線圖的透明度會被瀏覽器的預乘吃掉顏色，所以分開放） */
-function newTex(RC) { const tx = new T.Tex(W, H, RC); tx.mx = new Float32Array(W * H); tx.my = new Float32Array(W * H); tx.E = new Float32Array(W * H); const put0 = tx.put.bind(tx); tx.put = (i, o, d) => { put0(i, o, d); tx.E[i] = o.e || 0; o.e = 0; }; const fin = tx.finish.bind(tx); tx.finish = () => { const r = fin(), { W2, H2 } = r; const g = r.glow = new Uint8ClampedArray(W2 * H2 * 4); let any = 0; for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) { let e = 0; for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) e += tx.E[(y * 2 + j) * W + x * 2 + i] / 4; const o = (y * W2 + x) * 4; g[o] = g[o + 1] = g[o + 2] = clamp(e, 0, 1) * 255; g[o + 3] = 255; if (e > 0.02) any++; } r.anyGlow = any; return r; }; return tx; }
-function build(id) {
-  const t0 = Date.now(), D = DEF[id](), { S, J, bones, bi, look } = D, log = (...a) => console.log('  ', ((Date.now() - t0) / 1000).toFixed(1) + '秒', ...a), RC = D.RECT || RECT; M.setAtlas({ W, H, RECT: RC });
-  const O = new Out(); let tex;
+function newTex(RC, W, H) { const tx = new T.Tex(W, H, RC); tx.mx = new Float32Array(W * H); tx.my = new Float32Array(W * H); tx.E = new Float32Array(W * H); const put0 = tx.put.bind(tx); tx.put = (i, o, d) => { put0(i, o, d); tx.E[i] = o.e || 0; o.e = 0; }; const fin = tx.finish.bind(tx); tx.finish = () => { const r = fin(), { W2, H2 } = r; const g = r.glow = new Uint8ClampedArray(W2 * H2 * 4); let any = 0; for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) { let e = 0; for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) e += tx.E[(y * 2 + j) * W + x * 2 + i] / 4; const o = (y * W2 + x) * 4; g[o] = g[o + 1] = g[o + 2] = clamp(e, 0, 1) * 255; g[o + 3] = 255; if (e > 0.02) any++; } r.anyGlow = any; return r; }; return tx; }
+function build(id, opt) {
+  opt = opt || {}; const t0 = Date.now(), D = defOf(id)(), W = D.tex && D.tex.bake || 2048, H = W; if (opt.fast) { D.h *= opt.fast === true ? 1.7 : opt.fast; D.tris = Math.round((D.tris || 8000) * 0.75); D.aoRays = 20; }
+  const { S, J, bones, bi, look } = D, log = (...a) => console.log('  ', ((Date.now() - t0) / 1000).toFixed(1) + '秒', ...a), RC = D.RECT || RECT; M.setAtlas({ W, H, RECT: RC });
+  const O = new Out(); O.g.prop = []; let tex;
   if (S) {
     let m = C.polygonize(S, D.box[0], D.box[1], D.h); log('原始網格', m.I.length / 3); m = C.decimate(m, D.tris, D.imp); log('減面', m.I.length / 3);
     const N = C.vnormals(m), nv = m.P.length / 3, pt = i => [m.P[i * 3], m.P[i * 3 + 1], m.P[i * 3 + 2]], WT = []; for (let i = 0; i < nv; i++) WT.push(S.weights(pt(i), D.sg || 0.03));
     const kids = {}, axis = {}; bones.forEach((b, i) => { const p = D.par[i]; if (p >= 0 && !kids[bones[p]]) kids[bones[p]] = b; }); bones.forEach((b, i) => { const e = D.tip[b] || (kids[b] && J[kids[b]]); axis[i] = /clav|spine|pelvis/.test(b) || !e ? [0, 1, 0] : sub(e, J[b]); if (len(axis[i]) < 1e-4) axis[i] = [0, 1, 0]; });
     const grp = i => { const g = D.grp ? D.grp(bones[i]) : bones[i]; return bi[g] === undefined ? i : bi[g]; }, boneOf = t => { const c = {}; for (let k = 0; k < 3; k++) for (const [b, w] of WT[m.I[t * 3 + k]]) { const g = grp(b); c[g] = (c[g] || 0) + w; } let b = 0, bw = -1; for (const k in c) if (c[k] > bw) { bw = c[k]; b = +k; } return b; };
-    const Uw = C.unwrap(m, boneOf, axis, RC.skin[2], RC.skin[3], 3); log('攤平', Uw.charts, '片，每公尺', Uw.scale | 0, '像素');
-    S.fast = new Map(); const tx = newTex(RC);
+    const Uw = C.unwrap(m, boneOf, axis, RC.skin[2], RC.skin[3], 3, D.dens); log('攤平', Uw.charts, '片，每公尺', Uw.scale | 0, '像素'); if (!D.meta.det && D.tex) D.meta.det = [W / Uw.scale / 0.6, 0.5, 0.3].concat(D.meta.detV ? [D.meta.detV] : []); /* 近看的細紋：每 0.6 公尺重複一次 */
+    S.fast = new Map(); const tx = newTex(RC, W, H);
     const X = { verts: Uw.V.map(q => ({ p: pt(q.i), n: [N[q.i * 3], N[q.i * 3 + 1], N[q.i * 3 + 2]], uv: [q.x / RC.skin[2], 1 - q.y / RC.skin[3]], i: q.i })) }; let TB = null, lt = null;
     const boneOf2 = t => { const c = {}; for (const k of t) for (const [b, w] of WT[X.verts[k].i]) c[b] = (c[b] || 0) + w; let b = 0, bw = -1; for (const k in c) if (c[k] > bw) { bw = c[k]; b = +k; } return b; };
     tx.tris('skin', X, Uw.T, (p, n, u, v, o, t) => {
@@ -385,11 +390,13 @@ function build(id) {
     });
     rects(tx, D); tex = tx.finish(); log('貼圖');
     const map = X.verts.map(q => O.v(q.p, q.n, [q.uv[0] * RC.skin[2] / W, 1 - (1 - q.uv[1]) * RC.skin[3] / H], [1, 1, 1], WT[q.i], 0)); for (const t of Uw.T) O.t('core', map[t[0]], map[t[1]], map[t[2]]);
-  } else { const tx = newTex(RC); D.mesh(O, tx); rects(tx, D); tex = tx.finish(); log('網格＋貼圖'); }
-  if (D.extra) D.extra(O);
+  } else { const tx = newTex(RC, W, H); D.mesh(O, tx); rects(tx, D); tex = tx.finish(); log('網格＋貼圖'); }
+  if (D.extra) D.extra(O, D);
   { const P = Float32Array.from(O.p), Nn = Float32Array.from(O.n), idx = []; for (let t = 0; t < O.g.core.length; t += 3) if (O.kind[O.g.core[t]] !== 3 && O.kind[O.g.core[t]] !== 9) idx.push(O.g.core[t], O.g.core[t + 1], O.g.core[t + 2]); const ao = vertexAO(P, Nn, new BVH(P, Uint32Array.from(idx)), D.aoRays || 64, D.aoMax || 0.5, 3); for (let i = 0; i < O.kind.length; i++) { if (O.kind[i] === 9) continue; const a = clamp(0.2 + ao[i] * 0.95, 0.2, 1); for (let k = 0; k < 3; k++) O.c[i * 3 + k] *= a; } }
-  log('完成：頂點', O.kind.length, '三角', O.g.core.length / 3); M.setAtlas(null); return { id, O, tex, D };
+  log('完成：頂點', O.kind.length, '三角', O.g.core.length / 3); M.setAtlas(null); return { id, O, tex, D, W, H };
 }
-async function save(z) { const { O, D, id, tex } = z, dir = L.path.join(L.ROOT, 'assets/undead'), r5 = a => a.map(x => +x.toFixed(5)), jj = {}; for (const k in D.J) jj[k] = r5(D.J[k]); const meta = JSON.parse(JSON.stringify(D.meta, (k, v) => typeof v === 'number' ? +v.toFixed(5) : v)); const b = Z.pack(O, L.path.join(dir, id + '.bin'), { id, J: jj, bones: D.bones, par: D.par, meta }), c = await L.webp(L.path.join(dir, id + '.webp'), W, H, tex.col, { alpha: true, q: 76 }), n = await L.webp(L.path.join(dir, id + '_n.webp'), tex.W2, tex.H2, tex.nrm, { q: 72 }), e = await L.webp(L.path.join(dir, id + '_e.webp'), tex.W2, tex.H2, tex.glow, { q: 80, w: tex.W2 / 2, h: tex.H2 / 2 }); console.log(id, '網格', b >> 10, 'K 顏色', c >> 10, 'K 法線', n >> 10, 'K 發光', e >> 10, 'K（', tex.anyGlow, '像素）'); }
-module.exports = { build, save, DEF, hide, ST };
-if (require.main === module) (async () => { for (const id of process.argv.slice(2).length ? process.argv.slice(2) : ['hound', 'steed', 'titan', 'stair']) await save(build(id)); })();
+async function save(z, dir0) { const { O, D, id, tex, W, H } = z, dir = dir0 || L.path.join(L.ROOT, 'assets/undead'), TS = Object.assign({ col: W, nrm: tex.W2, em: tex.W2 / 2, qc: 76, qn: 72, qe: 80 }, D.tex || {}), rs = n => n === W ? {} : { w: n, h: n }, rs2 = n => n === tex.W2 ? {} : { w: n, h: n }, r5 = a => a.map(x => +x.toFixed(5)), jj = {}; for (const k in D.J) jj[k] = r5(D.J[k]); const meta = JSON.parse(JSON.stringify(D.meta, (k, v) => typeof v === 'number' ? +v.toFixed(5) : v)); const b = Z.pack(O, L.path.join(dir, id + '.bin'), { id, J: jj, bones: D.bones, par: D.par, meta }), c = await L.webp(L.path.join(dir, id + '.webp'), W, H, tex.col, Object.assign({ alpha: true, q: TS.qc, solid: TS.solid }, rs(TS.col))), n = await L.webp(L.path.join(dir, id + '_n.webp'), tex.W2, tex.H2, tex.nrm, Object.assign({ q: TS.qn }, rs2(TS.nrm))), e = await L.webp(L.path.join(dir, id + '_e.webp'), tex.W2, tex.H2, tex.glow, Object.assign({ q: TS.qe }, rs2(TS.em))); console.log(id, '網格', b >> 10, 'K 顏色', c >> 10, 'K 法線', n >> 10, 'K 發光', e >> 10, 'K 合計', (b + c + n + e) >> 10, 'K（', tex.anyGlow, '像素）'); return b + c + n + e; }
+Object.assign(KIT, { bxs, hide, rects, RECT, ST, DEF, defOf, build });
+module.exports = { build, save, DEF, defOf, KIT, hide, ST };
+/* --fast：格子粗、面數少，先看樣子用（一定要加 --out 別的資料夾，不要蓋掉正式的）　--out 資料夾 */
+if (require.main === module) (async () => { const A = process.argv.slice(2), k = A.indexOf('--out'), out = k >= 0 ? L.path.resolve(A.splice(k, 2)[1]) : null, f = A.indexOf('--fast'), fast = f >= 0 && !!A.splice(f, 1); if (fast && !out) throw new Error('--fast 要加 --out 資料夾'); if (out) L.fs.mkdirSync(out, { recursive: true }); for (const id of A.length ? A : ['hound', 'steed', 'titan', 'stair']) await save(build(id, { fast }), out); })();

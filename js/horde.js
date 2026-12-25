@@ -31,12 +31,12 @@ HD.parse = function (buf) {
 };
 /* 完整的那幾隻（和大型怪物）走遠一點：換成三角形少的那份，貼圖、骨架、材質都不變 */
 HD.geoM = function (def) {
-  if (def.geoM !== undefined) return def.geoM; const q = HD.lod && HD.lod[def.id]; if (!q || !q.m) return null;
+  if (def.geoM !== undefined) return def.geoM; const q = def.A && def.A.low ? { m: def.A.low } /* 載入時磨圓的大型怪物：遠的用沒磨圓的那份 */ : HD.lod && HD.lod[def.id]; if (!q || !q.m) return null;
   const g = new THREE.BufferGeometry(); for (const k in def.geo.attributes) g.setAttribute(k, def.geo.attributes[k]); g.setIndex(new THREE.BufferAttribute(q.m, 1)); g.boundingSphere = def.geo.boundingSphere; g.boundingBox = def.geo.boundingBox; return def.geoM = g;
 };
 const NEARD = { titan: 46, stair: 15, hound: 24, steed: 26, brute: 26, stilt: 26 };
 HD.detail = function (n, u, d) { // undead.js 每格問一次
-  const ms = u.inst.mesh, def = u.def; if (u.rig.noLegs || ms.geometry === def.geoC) return; const lim = (NEARD[u.id] || 15) * (phone() ? 0.42 : low() ? 0.65 : 1), far = d > (u.lodF ? lim * 0.92 : lim); if (far === !!u.lodF) return;
+  const ms = u.inst.mesh, def = u.def; if (u.rig.noLegs || ms.geometry === def.geoC) return; const lim = (NEARD[u.id] || (def.A && def.A.low ? 30 : 15)) * (phone() ? 0.42 : low() ? 0.65 : 1), far = d > (u.lodF ? lim * 0.92 : lim); if (far === !!u.lodF) return;
   if (far) { const g = HD.geoM(def); if (!g) return; u.lodF = true; ms.geometry = g; } else { u.lodF = false; ms.geometry = def.geo; }
 };
 

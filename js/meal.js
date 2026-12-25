@@ -116,7 +116,7 @@ ML.update = function (dt) {
   // 在桌上
   if (c.table && p.sit) { pr.visible = true; pr.position.set(c.table.x, c.table.y, c.table.z); pr.rotation.set(0, p.yaw, 0); handProp(c.sticks, 'R', 0.06, true); return; }
   // 拿在左手（真人模型的手骨頭）
-  pr.visible = !p.veh && !(G.fpv && G.fpv.active()); if (pr.visible) handProp(pr, 'L', DRINK[c.kind] ? 0.045 : 0.05, false);
+  pr.visible = !p.veh && ML.inHand() && !(G.fpv && G.fpv.active()); if (pr.visible) handProp(pr, 'L', DRINK[c.kind] ? 0.045 : 0.05, false);
 };
 /* 把東西放在手掌裡：用手骨頭和指根算出掌心位置與方向（食物直立，跟食指到小指的方向反著） */
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _m = new THREE.Matrix4();
@@ -130,7 +130,9 @@ function handProp(obj, S, off, stick) {
   obj.rotation.set(0, P().yaw, 0); // 杯子、碗、盤子：保持水平端著（不會灑出來）
 }
 /* 按 G：邊走邊吃（或喝） */
-ML.eatWalk = function () { const p = P(), c = ML.carry; if (!c || p.sit || p.eatWalk || p.veh) return; p.eatWalk = { t: 0, dur: DRINK[c.kind] ? 4.5 : 6 }; UI.sub((DRINK[c.kind] ? '邊走邊喝' : '邊走邊吃') + c.name + '……', 2); };
+/* 手上真的拿著食物嗎：拿日輪刀（或正在拔刀、收刀）的時候要用兩隻手，食物先收起來，刀收好再拿出來 */
+ML.inHand = () => { const p = P(), w = WEAPONS[p.cur], d = G.blades && G.blades.dw; return !!ML.carry && !p.sit && !(w && w.blade) && !(d && (d.ph || d.held)); };
+ML.eatWalk = function () { const p = P(), c = ML.carry; if (!c || p.sit || p.eatWalk || p.veh) return; if (WEAPONS[p.cur] && WEAPONS[p.cur].blade) G.setWeapon('fist'); /* 先把刀收起來再吃 */ p.eatWalk = { t: 0, dur: DRINK[c.kind] ? 4.5 : 6 }; UI.sub((DRINK[c.kind] ? '邊走邊喝' : '邊走邊吃') + c.name + '……', 2); };
 /* 給姿勢用：0～1 的「手拿到嘴邊」程度 */
 ML.bite = function () { const p = P(); const t = p.sit ? p.sit.t : p.eatWalk ? p.eatWalk.t : 0; return 0.5 - 0.5 * Math.cos(t * Math.PI * 2 / 1.6); };
 })();
