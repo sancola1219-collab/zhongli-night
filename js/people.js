@@ -180,8 +180,28 @@ PP.update = function (dt) {
   for (let i = 0; i < wants.length && i < PP.MAX; i++) { const w = wants[i]; if (w.h.stand && G.looks) { const nm = G.looks.npcPick(w.h, null); if (nm) { if (w.h.sk) detach(w.h); w.h.av = nm; w.h.stand = false; } } if (!w.h.sk) { const nm = PP.pick(w.h, w.hint); if (!nm) continue; attach(w.h, nm); } keep.add(w.h); w.h.sk.d2 = w.d2; }
   for (const h of Array.from(PP.active.keys())) if (!keep.has(h)) detach(h);
   wants.length = 0;
-  PP.active.forEach((inst, h) => sync(h, inst, dt));
+  PP.active.forEach((inst, h) => { roadLift(inst, h, dt); sync(h, inst, dt); });
+  try { footShade(); } catch (e) { PP.shErr = e; }
 };
+/* 路面畫得比走路用的高度（W.groundY）高 5 公分：不把人墊高的話，鞋底和褲管會陷進柏油裡 */
+function roadLift(inst, h, dt) {
+  const W = G.world, g = h.g, a = g && g.position; let t = 0; if (W && a && g.parent === G.scene && W.groundY) { if (inst.rlx === undefined || Math.abs(a.x - inst.rlx) + Math.abs(a.z - inst.rlz) > 0.25 || Math.abs(a.y - inst.rly) > 0.1) { inst.rlx = a.x; inst.rlz = a.z; inst.rly = a.y; const y = W.groundY(a.x, a.z, a.y + 0.3); inst.rlt = y < 0.05 && y > -0.05 && Math.abs(a.y - y) < 0.3 ? 0.052 : 0; } t = inst.rlt; } inst.rl = inst.rl === undefined ? t : inst.rl + (t - inst.rl) * Math.min(1, (dt || 0.016) * 14);
+}
+/* 腳底下的暗影：兩隻腳各一塊；太陽影子關著的時候（手機、省電）濃一點，再加身體底下一塊淡的，腳抬高就變淡。一次畫完，不多花時間 */
+let FS = null, SUNL = null; const FM = new THREE.Matrix4(), FV = new THREE.Vector3(), FC = new THREE.Color(), FW = new THREE.Vector3();
+function footShade() {
+  const W = G.world; if (!G.scene || !W) return; if (!SUNL) G.scene.traverse(o => { if (!SUNL && o.isDirectionalLight && o.shadow && o.shadow.mapSize.x >= 1024) SUNL = o; }); const off = !!(SUNL && SUNL.castShadow);
+  if (!FS) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.45, 'rgba(0,0,0,.62)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const pg = new THREE.PlaneGeometry(1, 1); pg.rotateX(-Math.PI / 2);
+    FS = new THREE.InstancedMesh(pg, new THREE.ShaderMaterial({ uniforms: { t: { value: new THREE.CanvasTexture(c) } }, vertexShader: 'varying vec2 vU; varying float vA; void main(){ vU = uv; vA = instanceColor.r; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform sampler2D t; varying vec2 vU; varying float vA; void main(){ gl_FragColor = vec4(0.0, 0.0, 0.01, texture2D(t, vU).a * vA); }', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false }), 120); FS.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(360), 3); FS.name = 'footShade'; FS.frustumCulled = false; FS.renderOrder = 1; G.scene.add(FS); }
+  let n = 0; const put = (x, y, z, w, l, yaw, a) => { if (n >= 120 || a < 0.02) return; const c = Math.cos(yaw), s = Math.sin(yaw); FM.set(w * c, 0, l * s, x, 0, 1, 0, y, -w * s, 0, l * c, z, 0, 0, 0, 1); FS.setMatrixAt(n, FM); FS.setColorAt(n, FC.setRGB(a, a, a)); n++; };
+  /* 太陽的影子從腳邊差不多半公尺才開始（影子貼圖的誤差），中間用一條長長的暗影接起來，人才不會像浮著 */
+  let sx = 0, sz = 0, sl = 0; if (off) { const a = SUNL.position, b = SUNL.target.position, h = Math.hypot(a.x - b.x, a.z - b.z) || 1; sx = (b.x - a.x) / h; sz = (b.z - a.z) / h; sl = Math.min(1.1, 0.5 * h / Math.max(20, a.y - b.y)); } const syw = Math.atan2(sx, sz);
+  const lit = 0.55 + 0.45 * Math.min(1, G.dayF === undefined ? 1 : G.dayF);
+  PP.active.forEach((inst, h) => { if (n > 114 || inst.d2 > 900 || !h.g.visible || inst.root && !inst.root.visible || h.g.parent !== G.scene || h === (G.player && G.player.h) && G.fpv && G.fpv.active()) return; const a = h.g.position, gy = W.groundY(a.x, a.z, a.y + 0.5), sy = gy + (gy < 0.05 && gy > -0.05 ? 0.055 : 0) + 0.01, up = a.y - gy; if (up > 5 || up < -0.4) return; const air = Math.max(0, 1 - up / 5), o = h.po || {}; if (o.sit || o.swim >= 0) return;
+    if (!inst.ftJ) inst.ftJ = ['L', 'R'].map(s => inst.inner.getObjectByName('Bip01_' + s + '_Foot')); let mx = 0, mz = 0, k = 0; for (const b of inst.ftJ) { if (!b) continue; b.getWorldPosition(FV); FW.set(0, 1, 0).transformDirection(b.matrixWorld); mx += FV.x; mz += FV.z; k++; const hi = Math.max(0, FV.y - sy - 0.1), t = Math.max(0, 1 - hi / 0.4), yw = h.g.rotation.y; put(FV.x + Math.sin(yw) * 0.06, sy, FV.z + Math.cos(yw) * 0.06, 0.33 + hi * 0.4, 0.6 + hi * 0.4, yw, (off ? 0.8 : 1) * t * lit * air); if (sl) put(FV.x + sx * (sl * 0.5 + 0.02), sy - 0.001, FV.z + sz * (sl * 0.5 + 0.02), 0.26, sl + 0.4, syw, 0.75 * t * lit * air); }
+    if (k && !off) put((mx / k + a.x) / 2, sy - 0.002, (mz / k + a.z) / 2, 1.2, 1.2, 0, 0.85 * lit * air); });
+  FS.count = n; FS.visible = n > 0; if (n) { FS.instanceMatrix.needsUpdate = true; FS.instanceColor.needsUpdate = true; }
+}
 
 /* 拜拜用的香：三炷香、點著的紅點，香頭上有幾縷往上飄的煙 */
 let smokeTex = null;
@@ -223,20 +243,21 @@ function lids(inst, want, dt) {
   inst.lidK = want ? Math.min(1, inst.lidK + (dt || 0.016) * 8) : Math.max(0, inst.lidK - (dt || 0.016) * 5); for (const [b, p0, x, y] of inst.lidB) b.position.set(p0.x + x * inst.lidK, p0.y + y * inst.lidK, p0.z);
 }
 /* 兩腳踩實：o.plant 是地板的高度，o.feet＝[[x,z],[x,z]] 指定左、右腳踩哪裡（沒給就在原地往下踩）。
+   o.feetUp／feetPit／feetToe＝每隻腳抬高多少、腳跟抬起的角度、腳尖往左轉多少（揮刀跨步用，bladefx.js）。
    兩節 IK：太高搆不到地板時整個人往下沉一點，膝蓋往前彎，腳掌放平；放開時慢慢回到原本的動作 */
 const PA = new THREE.Vector3(), PB = new THREE.Vector3(), PC = new THREE.Vector3(), PD = new THREE.Vector3(), PF = new THREE.Vector3();
 function swingTo(b, child, to) { // 轉骨頭，讓它的下一節指向 to（世界座標）
   b.getWorldPosition(PC); child.getWorldPosition(PD); PD.sub(PC).normalize(); PC.subVectors(to, PC).normalize(); QX.setFromUnitVectors(PD, PC); b.getWorldQuaternion(QY); QX.multiply(QY); b.parent.getWorldQuaternion(QY); b.quaternion.copy(QY.invert().multiply(QX)); b.updateMatrixWorld(true);
 }
 function plant(inst, o, dt) {
-  const on = o.plant !== undefined; inst.wP = U.clamp((inst.wP || 0) + (on ? 1 : -1) * (dt || 0.016) * 6, 0, 1); inst.plD = 0; if (on) { inst.plY = o.plant; inst.plF = o.feet || null; } const w = inst.wP * inst.wP * (3 - 2 * inst.wP); if (w < 0.01) return;
+  const on = o.plant !== undefined; inst.wP = U.clamp((inst.wP || 0) + (on ? 1 : -1) * (dt || 0.016) * 6, 0, 1); inst.plD = 0; if (on) { inst.plY = o.plant + (inst.rl || 0); inst.plF = o.feet || null; inst.plX = o.feetUp ? o : null; } const X = inst.plX, w = inst.wP * inst.wP * (3 - 2 * inst.wP); if (w < 0.01) return;
   if (!inst.ftJ) inst.ftJ = ['L', 'R'].map(s => inst.inner.getObjectByName('Bip01_' + s + '_Foot')); const B = inst.bones, J = inst.ftJ, ah = inst.av.ankH || 0.085, T = inst.plT || (inst.plT = [new THREE.Vector3(), new THREE.Vector3()]); if (!J[0] || !J[1] || !B.legL) return;
   inst.root.updateWorldMatrix(true, false); inst.inner.updateMatrix(); inst.inner.updateMatrixWorld(true); inst.root.getWorldQuaternion(QZ); PF.set(0, 0, 1).applyQuaternion(QZ); let yaw = Math.atan2(PF.x, PF.z); if (o.feetYaw !== undefined) inst.plA = o.feetYaw; else if (on) inst.plA = undefined; if (inst.plA !== undefined) yaw = inst.plA; PF.set(Math.sin(yaw), 0, Math.cos(yaw));
-  let drop = 0; const L = []; for (const i of [0, 1]) { const up = i ? B.legR : B.legL, lo = i ? B.shinR : B.shinL, ft = J[i], t = T[i]; up.getWorldPosition(PA); lo.getWorldPosition(PB); ft.getWorldPosition(t); const a = PA.distanceTo(PB), b = PB.distanceTo(t), F = inst.plF && inst.plF[i]; if (F) { t.x = F[0]; t.z = F[1]; } t.y = inst.plY + ah; const h2 = (PA.x - t.x) ** 2 + (PA.z - t.z) ** 2, m = (a + b) * 0.992, need = t.y + Math.sqrt(Math.max(0.02, m * m - h2)) - PA.y; if (need < drop) drop = need; L.push([up, lo, ft, a, b]); }
+  let drop = 0; const L = []; for (const i of [0, 1]) { const up = i ? B.legR : B.legL, lo = i ? B.shinR : B.shinL, ft = J[i], t = T[i]; up.getWorldPosition(PA); lo.getWorldPosition(PB); ft.getWorldPosition(t); const a = PA.distanceTo(PB), b = PB.distanceTo(t), F = inst.plF && inst.plF[i]; if (F) { t.x = F[0]; t.z = F[1]; } t.y = inst.plY + ah + (X ? X.feetUp[i] + Math.sin(X.feetPit[i]) * 0.125 : 0); const h2 = (PA.x - t.x) ** 2 + (PA.z - t.z) ** 2, m = (a + b) * 0.992, need = t.y + Math.sqrt(Math.max(0.02, m * m - h2)) - PA.y; if (need < drop) drop = need; L.push([up, lo, ft, a, b]); }
   if (drop < 0) { inst.plD = -Math.max(-0.6, drop) * w; inst.inner.position.y -= inst.plD; inst.inner.updateMatrix(); inst.inner.updateMatrixWorld(true); }
-  for (const i of [0, 1]) { const [up, lo, ft, a, b] = L[i], t = T[i], q0 = up.quaternion.clone(), q1 = lo.quaternion.clone(), q2 = ft.quaternion.clone(); up.getWorldPosition(PA); const ux = t.x - PA.x, uy = t.y - PA.y, uz = t.z - PA.z, d0 = Math.hypot(ux, uy, uz) || 1, d = Math.min((a + b) * 0.998, Math.max(Math.abs(a - b) + 0.02, d0)), ca = U.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), sa = Math.sqrt(1 - ca * ca), dx = ux / d0, dy = uy / d0, dz = uz / d0, ox = Math.cos(yaw) * (i ? -0.2 : 0.2), oz = -Math.sin(yaw) * (i ? -0.2 : 0.2); /* 膝蓋往前、稍微往外 */
+  for (const i of [0, 1]) { const [up, lo, ft, a, b] = L[i], t = T[i], q0 = up.quaternion.clone(), q1 = lo.quaternion.clone(), q2 = ft.quaternion.clone(); up.getWorldPosition(PA); const ux = t.x - PA.x, uy = t.y - PA.y, uz = t.z - PA.z, d0 = Math.hypot(ux, uy, uz) || 1, d = Math.min((a + b) * 0.998, Math.max(Math.abs(a - b) + 0.02, d0)), ca = U.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), sa = Math.sqrt(1 - ca * ca), dx = ux / d0, dy = uy / d0, dz = uz / d0, ty = X ? X.feetToe[i] : (i ? -0.2 : 0.2), ox = X ? Math.sin(yaw + ty * 0.7) - PF.x : Math.cos(yaw) * ty, oz = X ? Math.cos(yaw + ty * 0.7) - PF.z : -Math.sin(yaw) * ty; /* 膝蓋往前、稍微往外 */
     let px = PF.x + ox, py = 0, pz = PF.z + oz; const k = px * dx + pz * dz; px -= dx * k; py -= dy * k; pz -= dz * k; const pl = Math.hypot(px, py, pz) || 1; PB.set(PA.x + dx * a * ca + px / pl * a * sa, PA.y + dy * a * ca + py / pl * a * sa, PA.z + dz * a * ca + pz / pl * a * sa); swingTo(up, lo, PB); PB.set(PA.x + dx * d, PA.y + dy * d, PA.z + dz * d); swingTo(lo, ft, PB);
-    QX.setFromAxisAngle(V1.set(0, 1, 0), yaw + (i ? -0.2 : 0.2)).multiply(i ? inst.av.ref.footR : inst.av.ref.footL); ft.parent.getWorldQuaternion(QY); ft.quaternion.copy(QY.invert().multiply(QX)); if (w < 0.99) { const a1 = up.quaternion.clone(), a2 = lo.quaternion.clone(), a3 = ft.quaternion.clone(); up.quaternion.copy(q0.slerp(a1, w)); lo.quaternion.copy(q1.slerp(a2, w)); ft.quaternion.copy(q2.slerp(a3, w)); } up.updateMatrixWorld(true); }
+    QX.setFromAxisAngle(V1.set(0, 1, 0), yaw + ty); if (X) QX.multiply(Q1.setFromAxisAngle(V1.set(1, 0, 0), X.feetPit[i])); QX.multiply(i ? inst.av.ref.footR : inst.av.ref.footL); ft.parent.getWorldQuaternion(QY); ft.quaternion.copy(QY.invert().multiply(QX)); if (w < 0.99) { const a1 = up.quaternion.clone(), a2 = lo.quaternion.clone(), a3 = ft.quaternion.clone(); up.quaternion.copy(q0.slerp(a1, w)); lo.quaternion.copy(q1.slerp(a2, w)); ft.quaternion.copy(q2.slerp(a3, w)); } up.updateMatrixWorld(true); }
 }
 function sync(h, inst, dt) {
   const o = h.po || {}, p = h.pv, av = inst.av, hs = Math.floor(h.seed) % 3;
@@ -257,13 +278,13 @@ function sync(h, inst, dt) {
   play(inst, key, 0.28);
   const a = inst.acts[inst.cur]; if (a) a.timeScale = key === 'run2' ? U.clamp(spd / 5.84, 0.8, 1.5) : key === 'run' ? U.clamp(spd / 2.9, 0.8, 1.7) : key === 'walkF' ? U.clamp(spd / 1.21, 0.7, 1.7) : key === 'walk2' ? U.clamp(spd / 0.69, 0.7, 2.2) : key === 'walk' ? U.clamp(spd / 1.01, 0.7, 1.9) : 1;
   inst.mixer.update(dt);
-  inst.mesh.castShadow = inst.d2 < 500;
-  if (!p) return;
+  inst.mesh.castShadow = inst.d2 < 500; const rl = inst.rl || 0;
+  if (!p) { inst.inner.position.y = rl; return; }
   // 疊加：打鬥、瞄準、舉手投降、受擊、倒地、坐著（騎機車）用程式算的關節角度
   const atk = o.attack > 0, full = (o.dead || o.sit || o.lie || o.sitf || o.dance >= 0 || o.swim >= 0 || o.ledge || o.vault >= 0) ? 1 : 0, hit = (o.hit || 0) * 0.85, jmp = (o.jump !== null && o.jump !== undefined) || o.land > 0 || o.prep > 0 || o.climb > 0 || o.pray > 0 || o.seat || o.crouch || o.rum || o.stair ? 1 : 0; // 跳躍、落地：全身用程式算的姿勢
   const grd = o.guard > 0 && !o.aim && !o.hands, tU = Math.max(full, atk || grd || o.aim || o.hands ? 1 : 0, hit, jmp && !o.aim && !atk ? 0.85 : 0, o.carry && !atk && !o.aim ? 1 : 0), tL = Math.max(full, (atk || grd) && (amp === 0 || o.kind === 'kick') ? 1 : 0, hit * 0.5, jmp && !atk ? 1 : 0), tR = ((o.umbrella || o.call) && !atk) ? 1 : 0;
   const k = full ? 1 : jmp ? 0.55 : 0.4; inst.wU += (tU - inst.wU) * k; inst.wL += (tL - inst.wL) * k; inst.wR += (tR - inst.wR) * 0.3;
-  inst.inner.position.y = (p ? p[3] : 0) * inst.wL; // 蹲下、落地緩衝：整個人往下（腳才不會懸空）
+  inst.inner.position.y = (p ? p[3] : 0) * inst.wL + rl; // 蹲下、落地緩衝：整個人往下（腳才不會懸空）
   const R = av.ref, wU = inst.wU, wL = inst.wL, wR = Math.max(wU, inst.wR), px = h.pvx;
   if (px && wL > 0.01) turnChar(inst, inst.bones.pelvis, VY, px[0] * wL); // 出拳：胯部跟著轉（站著時；走路時腳照動作捕捉，不轉）
   if (wU > 0.01 || wR > 0.01) {

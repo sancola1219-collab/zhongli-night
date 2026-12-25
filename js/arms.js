@@ -129,7 +129,8 @@ function addCss() {
     '#wpick .bx{background:rgba(18,18,22,.95);border:1px solid #555;border-radius:12px;padding:10px 12px;max-width:94vw;max-height:88vh;overflow:auto}' +
     '#wpick h3{margin:2px 0 8px;font-size:16px}#wpick .row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;align-items:center}#wpick .row span{width:54px;font-size:12px;color:#ffd24d}' +
     '#wpick button{font:inherit;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid #666;background:#2a2b30;color:#fff;min-width:84px}#wpick button.on{border-color:#ffd24d;background:#4a3d10}' +
-    '#wpick button small{display:block;font-size:10px;opacity:.7}' +
+    '#wpick button small{display:block;font-size:10px;opacity:.7}#wpick button{position:relative}#wpick button img{display:block;width:78px;height:26px;object-fit:contain;margin:-3px auto 2px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.8))}#wpick button u{display:block;height:25px}' +
+    '#wpick button em{position:absolute;right:4px;top:4px;font-style:normal;font-size:10px;line-height:13px;width:13px;text-align:center;font-weight:900;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.45)}' +
     '#scope{position:fixed;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 36vmin,rgba(0,0,0,.85) 36.4vmin,#000 37vmin)}' +
     '#scope i{position:absolute;background:rgba(0,0,0,.9)}#scope .h{left:calc(50% - 37vmin);right:calc(50% - 37vmin);top:50%;height:1.5px;margin-top:-.75px}#scope .v{top:calc(50% - 37vmin);bottom:calc(50% - 37vmin);left:50%;width:1.5px;margin-left:-.75px}' +
     '#scope .hb{left:calc(50% - 37vmin);width:22vmin;top:50%;height:5px;margin-top:-2.5px}#scope .hb.r{left:auto;right:calc(50% - 37vmin)}#scope .vb{left:50%;width:5px;margin-left:-2.5px;top:calc(50% + 15vmin);height:22vmin}' +
@@ -158,10 +159,11 @@ A.pick = function () { // 手機：點「武器」打開選單，直接點要拿
     pickEl.addEventListener('pointerdown', tap);
   }
   if (arguments[0] === false) { pickEl.style.display = 'none'; G.busy = !!(UI.D || UI.M || UI.T); return; }
+  let miss = 0; const EQ = G.equip, pic = w => { if (w === 'fist' || !EQ || !EQ.thumb) return ''; const t = EQ.thumb(w); if (!t) miss++; return (t && t !== 'x' ? '<img src="' + t + '">' : '<u></u>') + (EQ.elTag ? EQ.elTag(w) : ''); }; // 小圖跟裝備列同一張；還沒畫好的先空著，畫好再補
   const p = P(); let h = '<div class="bx"><h3>換武器</h3>';
-  for (let c = 1; c <= 8; c++) { const own = WORDER.filter(w => WEAPONS[w].cat === c && p.weapons[w]); if (!own.length) continue; h += '<div class="row"><span>' + WCAT[c] + '</span>' + own.map(w => '<button data-w="' + w + '" class="' + (w === p.cur ? 'on' : '') + '">' + WEAPONS[w].name + (WEAPONS[w].melee ? '' : '<small>' + (G.infAmmo ? '∞' : (p.ammo[w] | 0) + ' 發') + '</small>') + '</button>').join('') + '</div>'; }
+  for (let c = 1; c <= 8; c++) { const own = WORDER.filter(w => WEAPONS[w].cat === c && p.weapons[w]); if (!own.length) continue; h += '<div class="row"><span>' + WCAT[c] + '</span>' + own.map(w => '<button data-w="' + w + '" class="' + (w === p.cur ? 'on' : '') + '">' + pic(w) + WEAPONS[w].name + (WEAPONS[w].melee ? '' : '<small>' + (G.infAmmo ? '∞' : (p.ammo[w] | 0) + ' 發') + '</small>') + '</button>').join('') + '</div>'; }
   h += '<div class="row"><span></span><button data-r="1">換彈匣</button><button>關閉</button></div></div>';
-  pickEl.innerHTML = h; pickEl.style.display = 'flex'; G.busy = true;
+  pickEl.innerHTML = h; pickEl.style.display = 'flex'; G.busy = true; clearTimeout(A._pk); if (miss && (A._pn = (arguments[1] || 0) + 1) < 12) A._pk = setTimeout(() => { if (pickEl.style.display === 'flex') A.pick(true, A._pn); }, 200);
 };
 A.scoped = function () { const p = P(), wd = WEAPONS[p.cur]; return !!(wd.scope && Input.mb[2] && !p.veh && !p.dead && !G.busy && !A.rl && !p.skip && !p.sit); };
 A.adsFov = function () { const p = P(), wd = WEAPONS[p.cur]; return wd.scope && Input.mb[2] && !A.rl ? wd.scope : 0; };
@@ -241,7 +243,7 @@ A.blast = function (x, y, z, R, D, owner, o) {
   o = o || {}; fxBoom(x, y, z, R, o);
   const p = P(), byP = owner === 'player'; let hitN = 0, hitV = 0;
   for (const n of G.npcs.slice()) {
-    if (n.hp <= 0 || n.removed) continue;
+    if (n.hp <= 0 || n.removed || o.skip && o.skip(n)) continue; /* skip：日輪刀打怪物時不炸旁邊的人和車 */
     const dx = n.x - x, dz = n.z - z, big = n.und && n.und.big ? n.und : null, dy = big ? U.clamp(y, n.y, n.y + big.def.H * 0.9) - y /* 很高的怪物：離身體最近的高度算 */ : (n.y + 1) - y, d = big ? Math.hypot(Math.max(0, Math.hypot(dx, dz) - big.rad), dy * 0.8) : Math.hypot(dx, dy * 0.8, dz); if (d > R) continue;
     if (d > R * 0.35 && W.segHit(x, z, n.x, n.z)) continue; // 牆後面擋住了
     const k = 1 - d / R, dd = Math.hypot(dx, dz) + 0.15;
@@ -249,7 +251,7 @@ A.blast = function (x, y, z, R, D, owner, o) {
     E.hurtNPC(n, D * (0.22 + 0.78 * k), byP ? 'player' : null, 'car'); hitN++;
   }
   for (const v of G.vehicles.slice()) {
-    if (v.dead || v.removed || v === o.ignore) continue;
+    if (v.dead || v.removed || v === o.ignore || o.skip && o.skip(v)) continue;
     const d0 = Math.max(0, U.dist(v.x, v.z, x, z) - v.spec.r * 0.9), dy = Math.max(0, y - (v.y + 2.2)), d = Math.hypot(d0, dy); if (d > R + 1) continue;
     const k = 1 - d / (R + 1), arm = v.spec.armor || 1; // 戰車有裝甲
     E.damageVeh(v, D * 1.15 * (0.28 + 0.72 * k) / arm, byP); hitV++;

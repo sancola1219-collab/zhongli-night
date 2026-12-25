@@ -12,7 +12,7 @@
     font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Heiti TC", sans-serif; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   .ui { position: fixed; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
-  #hud { top: 14px; right: 18px; text-align: right; width: 270px; }
+  #hud { top: 8px; right: 8px; text-align: right; min-width: 200px; max-width: 270px; padding: 6px 10px 5px; background: rgba(10,13,18,.46); border-radius: 9px; } /* 半透明深色底：白天淺色的牆、晚上亮的招牌前面都看得清楚 */
   #clock { font-size: 15px; opacity: .9; letter-spacing: 1px; } #clock span { display: inline-block; white-space: nowrap; } #clock span + span { margin-left: .8em; }
   #money { font-size: 30px; font-weight: 900; color: #7dff9b; line-height: 1.15; }
   #bank { font-size: 12px; opacity: .7; margin-bottom: 4px; }
@@ -164,7 +164,7 @@
   body.touch #objective { top: 142px; left: max(10px, env(safe-area-inset-left)); max-width: 40vw; font-size: 13px; }
   body.touch #timer { top: 172px; left: max(10px, env(safe-area-inset-left)); font-size: 20px; }
   body.touch #hud > .bar { max-width: 100%; box-sizing: border-box; } /* 血條不會凸出畫面右邊 */
-  body.touch #hud { top: 48px; right: max(8px, env(safe-area-inset-right)); width: 170px; transform: scale(.78); transform-origin: top right; }
+  body.touch #hud { top: 48px; right: max(6px, env(safe-area-inset-right)); width: 170px; min-width: 0; padding: 5px 8px 4px; transform: scale(.78); transform-origin: top right; }
   @media (max-height: 520px) { body.touch #hud { top: 4px; transform: scale(.6); } body.touch #gps { top: 46px; } html body.touch #b1 { font-size: 20px; } } /* 橫拿：大標題小一點，才放得進裝備欄上面 */
   body.touch #gps { top: 48px; padding: 3px 10px 3px 6px; gap: 6px; } body.touch #gpsI { font-size: 26px; width: 30px; } body.touch #gpsM { font-size: 15px; } body.touch #gpsS { font-size: 11px; }
   body.touch #clock { font-size: 19px; line-height: 1.2; letter-spacing: 0; } /* 日期、時間放不下一行：折成兩行 */
@@ -347,24 +347,33 @@
 <script src="js/undeadsnd.js"></script>
 <script src="js/undead.js"></script>
 <script src="js/beastmdl.js"></script>
-<script src="js/beasts.js"></script>
 <script src="js/giantmdl.js"></script>
+<script src="js/beasts.js"></script>
 <script src="js/giants.js"></script>
 <script src="js/giants/chain.js"></script>
 <script src="js/giants/legs.js"></script>
 <script src="js/giants/wings.js"></script>
 <script src="js/giants/sky.js"></script>
 <script src="js/giants/pole.js"></script>
+<script src="js/giants/neon.js"></script>
 <script src="js/giants/furnace.js"></script>
+<script src="js/giants/shutter.js"></script>
 <script src="js/giants/rhino.js"></script>
+<script src="js/giants/lion.js"></script>
 <script src="js/giants/stag.js"></script>
 <script src="js/giants/centi.js"></script>
+<script src="js/giants/python.js"></script>
 <script src="js/giants/spider.js"></script>
+<script src="js/giants/buscrab.js"></script>
 <script src="js/giants/skywing.js"></script>
 <script src="js/giants/lung.js"></script>
 <script src="js/giants/flyer.js"></script>
 <script src="js/giants/vulture.js"></script>
 <script src="js/giants/moth.js"></script>
+<script src="js/giants/ape.js"></script>
+<script src="js/giants/slide.js"></script>
+<script src="js/giants/digger.js"></script>
+<script src="js/giants/toad.js"></script>
 <script src="js/bladefx.js"></script>
 <script src="js/horde.js"></script>
 <script src="js/prey.js"></script>

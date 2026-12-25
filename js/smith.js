@@ -1,5 +1,5 @@
 'use strict';
-/* 鑄刀師父（smith.js）：仁海宮旁邊的「岳家鍛刀」，師父岳鐵山。六把日輪刀一關一把，過一關才開下一關；刀只能從這裡拿，商店、黑市都買不到。
+/* 鑄刀師父（smith.js）：仁海宮旁邊的「岳家鍛刀」，師父岳鐵山。主角一出場就帶著水、炎、雷三把日輪刀；師父把炎、雷兩把重新淬火（威力多三成），再打風、岩、霞三把給你。過一關才開下一關；商店、黑市都買不到。
    - 任務沿用 missions.js 的任務引擎（goto／pickup／kill／custom 步驟），和闖關任務（quests.js）一樣在接任務的人頭上有光環（marks.js）。
    - 師父是細緻的真人模型（cast.js 的 SPEC／WEAR）：灰白頭髮、深藍色作務衣上有白色刺子繡、皮革圍裙（燒焦的痕跡、鉚釘、「岳」字烙印）、脖子上掛著手巾、背後「岳家鍛刀」的家紋。
    - 鍛刀攤：木頭地板、四根柱子、鐵皮屋頂、爐子裡燒紅的炭、風箱、鐵砧、水槽、磨刀石、牆上掛著刀、招牌和門簾；走近會看到師父敲鐵的火花。
@@ -166,8 +166,9 @@ const search = (center, R, k, label, txt) => ({ t: 'custom', text: c => txt + '�
 const back = txt => ({ t: 'goto', at: smithPos, r: 3.6, text: txt || '回仁海宮旁的【岳家鍛刀】找岳師父' });
 /* 師父打刀：鐵砧上一陣火花、叮叮噹噹，刀就給你 */
 function forge(c, id) {
-  const d = BL.byId[id]; say(SM.npc, '好……看我的。（叮——噹——叮——）', 3.2); hammer(10);
+  const d = BL.byId[id], up = !!BL.TEMPER[id] && BL.has(id); say(SM.npc, up ? '刀給我。（滋——叮——噹——叮——）' : '好……看我的。（叮——噹——叮——）', 3.2); hammer(10);
   BL.give(id); SM.stats.given = (SM.stats.given || 0) + 1; c.blade = id; BL.last = id; const p = P(); if (!p.veh && !p.dead) { if (G.arms && G.arms.equip) G.arms.equip(id); else G.setWeapon(id); } /* 直接拿在手上 */
+  if (up) { setTimeout(() => { UI.banner('「' + d.name + '」重新淬火', d.el + '之刀　威力多三成，' + (d.el === '炎' ? '火燒得更旺' : '電打得更響'), '#' + d.glow.toString(16).padStart(6, '0'), 5); }, 1200); return; }
   setTimeout(() => { UI.banner('得到日輪刀「' + d.name + '」', d.el + '之刀　' + d.forms.join('・'), '#' + d.glow.toString(16).padStart(6, '0'), 5); UI.sub(G.touch && G.touch.on ? '點「武器」可以換成日輪刀；連點攻擊鈕，第三下開始放出招式。' : '按 1（近戰武器）可以換成日輪刀；連按攻擊鍵，第三下開始放出招式。', 6); }, 1200);
 }
 function hammer(n) { const V = G.vfx, a = SM.anvil; if (!a) return; for (let k = 0; k < (n || 1); k++) setTimeout(() => { if (V && V.puff) for (let i = 0; i < 14; i++) V.puff('spark', { x: a.x + U.rand(-0.1, 0.1), y: W.groundY(a.x, a.z) + 0.95, z: a.z + U.rand(-0.1, 0.1), vx: U.rand(-3, 3), vy: U.rand(1.5, 5), vz: U.rand(-3, 3), life: U.rand(0.25, 0.6), s0: 0.06, s1: 0.02, a0: 1, a1: 0, c0: 0xfff2b0, c1: 0xff7a1a, grav: 9, stretch: 0.8 }); SM.stats.sparks++; const v = Sfx.vol ? Sfx.vol(a.x, a.z) : 1; Sfx.tone(1800 + Math.random() * 300, 0.25, 0.08 * v, 'triangle', 1500); Sfx.noise(0.05, 0.2 * v, 4000, 'highpass'); }, k * 260); }
@@ -177,15 +178,15 @@ SM.hammer = hammer;
 const BLADE = ['nb_water', 'nb_flame', 'nb_thunder', 'nb_wind', 'nb_rock', 'nb_mist'];
 const LV = [
   { id: 'sm1', blade: null, name: '鑄刀一：溪底的砂鐵', reward: 1200, mat: '打刀的砂鐵',
-    intro: ['等等——你身上那把刀，是「瀾青」？那是我年輕時打的水之刀，怎麼會在你手上……', '我是岳鐵山，祖上三代都在打刀。那把刀叫「日輪刀」：揮一刀就有刀氣飛出去，跟飛彈一樣猛；連著揮，刀會自己帶你出招。', '刀既然認了你，另外五把也該交給你。先幫我一個忙——老街溪底有一種砂鐵，打刀少不了它，替我撈一袋回來。', '撈回來我就開爐。之後你每辦完一件事，就拿一把新刀走。'],
+    intro: ['等等——你身上那三把刀，是「瀾青」「赫焰」「鳴霆」？那是我年輕時打的，怎麼會在你手上……', '我是岳鐵山，祖上三代都在打刀。這種刀叫「日輪刀」：揮一刀就有刀氣飛出去，跟飛彈一樣猛；連著揮，刀會自己帶你出招；抬頭揮，連天上飛的都砍得到。', '刀既然認了你，剩下的三把也該交給你。先幫我一個忙——老街溪底有一種砂鐵，打刀少不了它，替我撈一袋回來。', '撈回來我就開爐。我先把你的炎之刀、雷之刀重新淬火，再打三把新的給你。'],
     steps: [
       { t: 'goto', at: () => W.spot('river'), r: 18, text: () => '前往【' + nm('river') + '】' },
       search(() => W.spot('river'), 22, 'ore', '一袋砂鐵', '在紫色圈圈裡找一袋砂鐵'),
       back('把砂鐵帶回【岳家鍛刀】'),
-      { t: 'do', fn(c) { say(SM.npc, '好砂鐵！爐子可以開了。下一把，是炎之刀。', 3.5); hammer(4); } },
+      { t: 'do', fn(c) { say(SM.npc, '好砂鐵！爐子可以開了。先弄你那把炎之刀。', 3.5); hammer(4); } },
     ] },
   { id: 'sm2', blade: 'nb_flame', name: '鑄刀二：護送炭火', reward: 1500, req: ['sm1'],
-    intro: ['打刀要好炭。我徒弟小鍛去五金行搬一袋備長炭。', '最近有一夥叫「鏽刀會」的人，專搶我們打鐵的材料。你去陪他走回來。', '炎之刀「赫焰」，刀身裡藏著火——護好小鍛，刀就是你的。'],
+    intro: ['打刀要好炭。我徒弟小鍛去五金行搬一袋備長炭。', '最近有一夥叫「鏽刀會」的人，專搶我們打鐵的材料。你去陪他走回來。', '你那把炎之刀「赫焰」，火已經弱了——護好小鍛，我用這袋炭重新淬火，威力多三成。'],
     steps: [
       { t: 'goto', at: () => W.spot('hardware'), r: 14, text: () => '前往【五金行】找徒弟小鍛', enter(c) { c.kid = person(c, freeNear(W.spot('hardware'), 2, 6), { name: '徒弟小鍛', hp: 160, look: look({ female: false, top: 'tee', shirt: 0xe8e4d8, bottom: 'pants', pants: 0x1d2946, hairStyle: 'buzz', hair: 0x141414, hat: null, bag: 'back', glasses: null }) }); } },
       meet('kid', '師父叫你來的？太好了……這袋炭有夠重。', '找到徒弟小鍛（頭上有藍綠色光環），跟他說話'),
@@ -196,7 +197,7 @@ const LV = [
       { t: 'do', fn(c) { say(c.kid, '師父，炭來了！', 3); forge(c, 'nb_flame'); } },
     ] },
   { id: 'sm3', blade: 'nb_thunder', name: '鑄刀三：雷擊木', reward: 2200, req: ['sm2'],
-    intro: ['雷之刀「鳴霆」的刀柄，要用被雷打過的木頭。', '中央大學裡有一棵老樹，前幾天被雷劈了。去撿一段雷擊木回來。', '雷擊木離開樹幹，靈氣散得很快——撿到就趕快回來，開車也行，越快越好！'],
+    intro: ['雷之刀「鳴霆」的刀柄舊了，電傳不上去。要換一支用被雷打過的木頭做的。', '中央大學裡有一棵老樹，前幾天被雷劈了。去撿一段雷擊木回來。', '雷擊木離開樹幹，靈氣散得很快——撿到就趕快回來，開車也行，越快越好！換好刀柄再淬一次火，威力多三成。'],
     steps: [
       { t: 'goto', at: () => W.spot('ncu'), r: 30, text: () => '前往【' + nm('ncu') + '】找被雷劈過的老樹' },
       { t: 'pickup', text: '撿起地上發光的雷擊木', enter(c) { const q = freeNear(W.spot('ncu'), 6, 18); dropItem(c, q, 'wood', '雷擊木'); UI.sub('樹下有一段還在冒火花的木頭。', 2.5); } },
@@ -248,14 +249,14 @@ const has0 = MS.hasJob;
 MS.hasJob = g => g.id === 'smith' ? (!MS.active && LV.some(d => !MS.done[d.id] && avail(d))) : has0(g);
 function board(g) {
   if (UI.banT > 0 && UI.el && UI.el.banner) { UI.banT = 0; UI.el.banner.style.opacity = 0; } /* 打開看板時先收掉畫面上的大標題（不然會疊在看板上） */
-  const nx = LV.find(d => !MS.done[d.id] && avail(d)), st = BL.byId[BL.START], lines = ['✔ 一開始就帶著的' + st.el + '之刀「' + st.name + '」'].concat(LV.map(d => { const b = BL.byId[d.blade]; return (MS.done[d.id] ? '✔ ' : avail(d) ? '▶ ' : '🔒 ') + d.name + '（' + (b ? b.el + '之刀「' + b.name + '」' : d.mat) + '）'; })).join('<br>'), items = [];
-  if (nx) items.push({ label: '接下 ' + nx.name + '（$' + nx.reward + (nx.blade ? '＋日輪刀' : '') + '）', close: true, fn: () => intro(g, nx) });
+  const nx = LV.find(d => !MS.done[d.id] && avail(d)), lines = ['✔ 一開始就帶著的：' + BL.STARTS.map(id => BL.byId[id].el + '之刀「' + BL.byId[id].name + '」').join('、')].concat(LV.map(d => { const b = BL.byId[d.blade]; return (MS.done[d.id] ? '✔ ' : avail(d) ? '▶ ' : '🔒 ') + d.name + '（' + (b ? b.el + '之刀「' + b.name + '」' + (BL.TEMPER[d.blade] ? '重新淬火' : '') : d.mat) + '）'; })).join('<br>'), items = [];
+  if (nx) items.push({ label: '接下 ' + nx.name + '（$' + nx.reward + (nx.blade ? BL.TEMPER[nx.blade] ? '＋重新淬火' : '＋日輪刀' : '') + '）', close: true, fn: () => intro(g, nx) });
   const lost = LV.filter(d => d.blade && MS.done[d.id] && !BL.has(d.blade)); if (lost.length) items.push({ label: '把以前的刀拿回來（' + lost.map(d => BL.byId[d.blade].name).join('、') + '）', close: true, fn: () => { for (const d of lost) BL.give(d.blade, true); UI.sub('岳師父：刀收好，別再弄丟了。', 3); } });
   items.push({ label: '看看刀架上的六把刀', close: true, fn: () => setTimeout(() => gallery(g), 0) });
   UI.menu({ title: '岳家鍛刀（' + BL.count() + ' / 6 把）', note: lines, items });
 }
 function gallery(g) { UI.dialog({ name: g.name, lines: BL.list.map(d => '「' + d.name + '」' + d.el + '之刀：' + d.desc + '　招式：' + d.forms.join('、')) }); }
-function intro(g, d) { UI.dialog({ name: g.name, lines: d.intro.concat(['（' + d.name + '　報酬 $' + d.reward + (d.blade ? '＋日輪刀「' + BL.byId[d.blade].name + '」' : '') + '）']), choices: [{ text: '接下任務', fn: () => { MS.start(d); if (d.start) d.start(MS.ctx); } }, { text: '下次再說' }] }); }
+function intro(g, d) { UI.dialog({ name: g.name, lines: d.intro.concat(['（' + d.name + '　報酬 $' + d.reward + (d.blade ? BL.TEMPER[d.blade] ? '＋「' + BL.byId[d.blade].name + '」重新淬火' : '＋日輪刀「' + BL.byId[d.blade].name + '」' : '') + '）']), choices: [{ text: '接下任務', fn: () => { MS.start(d); if (d.start) d.start(MS.ctx); } }, { text: '下次再說' }] }); }
 const talk0 = MS.talk;
 MS.talk = function (g) {
   if (g.id !== 'smith') return talk0.apply(this, arguments);

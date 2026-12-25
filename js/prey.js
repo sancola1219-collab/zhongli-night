@@ -50,15 +50,22 @@ PR.ray = function (o, dx, dy, dz, R, minT, ign, lk) {
 };
 /* 近戰：前面（或貼在身邊）最近的怪物。回傳 {n, yaw} */
 const radOf = PR.rad = n => n.und && (n.und.big || n.und.beast) ? Math.max(0, (n.und.rad || 0.4) - 0.35) : 0;
-/* y＝自己的高度：天上的怪物照真正的距離算。low＝不挑天上的 */
-PR.near = function (x, z, R, yaw, half, y, low) {
+/* y＝自己的高度：天上的怪物照真正的距離算（不會因為牠剛好在頭頂上就去打牠） */
+PR.near = function (x, z, R, yaw, half, y) {
   if (!PR.on) return null; let best = null, bs = 1e9;
-  for (const n of list()) { if (!ok(n)) continue; const dx = n.x - x, dz = n.z - z, up = y === undefined ? 0 : Math.max(0, n.y - y - 1.6), d = hyp(hyp(dx, dz) - radOf(n), up); if (d > R || (low && up > 1)) continue; const a = yaw === undefined ? 0 : Math.abs(U.angDiff(yaw, Math.atan2(dx, dz))); if (half && a > half + (up > 3 ? 0.8 : 0) && d > 1.6) continue; const s = d + a * 1.2; if (s < bs && !W.segHit(x, z, n.x, n.z)) { bs = s; best = n; } }
+  for (const n of list()) { if (!ok(n)) continue; const dx = n.x - x, dz = n.z - z, up = y === undefined ? 0 : Math.max(0, n.y - y - 1.6), d = hyp(hyp(dx, dz) - radOf(n), up); if (d > R) continue; const a = yaw === undefined ? 0 : Math.abs(U.angDiff(yaw, Math.atan2(dx, dz))); if (half && a > half + (up > 3 ? 0.8 : 0) && d > 1.6) continue; const s = d + a * 1.2; if (s < bs && !W.segHit(x, z, n.x, n.z)) { bs = s; best = n; } }
   return best;
 };
 PR.melee = function (range) { const p = P(), n = PR.near(p.x, p.z, range + 1.3, G.cam.yaw, 1.75, p.y); if (!n) return null; PR.t = n; PR.hot = G.t + 0.8; PR.stats.melee++; const yaw = Math.atan2(n.x - p.x, n.z - p.z); if (G.fpv && G.fpv.active()) PR.turn = { n, t: 0.28 }; return { n, yaw }; };
-/* 日輪刀：貼身的先砍；沒有的話，劍氣朝前方 24 公尺內最近的怪物 */
-PR.blade = function (yaw) { const p = P(), n = PR.on ? PR.near(p.x, p.z, 4.5, yaw, 1.75, p.y) || PR.near(p.x, p.z, 24, yaw, 0.55, p.y, true) : null; if (n) PR.bladeT = G.t + 2.4; /* 最後一隻倒下後的 2.4 秒內，多按的幾刀也不會掃到旁邊的人 */ if (!n) return yaw; PR.t = n; PR.hot = G.t + 0.8; PR.stats.melee++; if (G.fpv && G.fpv.active()) PR.turn = { n, t: 0.28 }; return Math.atan2(n.x - p.x, n.z - p.z); };
+/* 天上的怪物：離「正在看的方向」最近的那一隻（yaw、往上看多少弧度） */
+const flying = PR.flying = n => n.y - P().y > 2.4;
+PR.sky = function (yaw, up, R) {
+  if (!PR.on) return null; const p = P(); let best = null, bs = 1.15;
+  for (const n of list()) { if (!ok(n) || !flying(n)) continue; const dx = n.x - p.x, dz = n.z - p.z, dy = n.y + 0.8 - p.y - 1.4, h = hyp(dx, dz), d = hyp(h, dy); if (d > (R || 44)) continue; const el = Math.atan2(dy, h), k = Math.sin(el) * Math.sin(up) + Math.cos(el) * Math.cos(up) * Math.cos(U.angDiff(yaw, Math.atan2(dx, dz))), a = Math.acos(U.clamp(k, -1, 1)); if (a > 0.95) continue; const s = a + d / 60; if (s < bs && !(W.rayHit(p.x, p.y + 1.4, p.z, dx / d, dy / d, dz / d, d, true) < d - 1.5)) { bs = s; best = n; } }
+  return best;
+};
+/* 日輪刀：抬頭看天上的時候先挑天上的；不然貼身的先砍；再沒有的話，劍氣朝前方 26 公尺內最近的怪物（天上的也算） */
+PR.blade = function (yaw) { const p = P(), up = -G.cam.pitch, fp = G.fpv && G.fpv.active(), n = PR.bladeN = PR.on ? (up > 0.2 ? PR.sky(yaw, fp ? up : Math.min(1.3, up * 1.6)) : null) || PR.near(p.x, p.z, 4.5, yaw, 1.75, p.y) || PR.near(p.x, p.z, 26, yaw, 0.55, p.y) : null; if (n) PR.bladeT = G.t + 2.4; /* 最後一隻倒下後的 2.4 秒內，多按的幾刀也不會掃到旁邊的人 */ if (!n) return yaw; PR.t = n; PR.hot = G.t + 0.8; PR.stats.melee++; if (fp) PR.turn = { n, t: 0.28 }; else if (flying(n)) PR.turn = { n, t: 0.6, sky: true }; return Math.atan2(n.x - p.x, n.z - p.z); };
 /* 正在打怪物的時候，旁邊無關的人和車不會被球棒、劍氣、招式掃到（不然打怪物會打到路人和員警，變成通緝犯）；在抓你的警察、正在跟你打的人照樣打得到 */
 PR.foe = o => { const cop = o.type === 'cop' || (o.spec && (o.type === 'police' || !!o.copAI)); if (cop) return P().wanted > 0; return !o.spec && (o.state === 'fight' || !!o.aggr); };
 PR.spare = o => PR.bladeT > G.t && !!o && !o.und && !PR.foe(o);
@@ -99,7 +106,7 @@ PR.update = function (dt) {
   steer(dt); const p = P(), cam = G.cam, c = G.camera; if (PR.t && !ok(PR.t)) { PR.t = null; sk = 0; }
   if (!PR.on || !G.started || !c || p.dead || G.busy || p.skip || !any()) { PR.t = null; PR.turn = null; mark(null); return; }
   const wd = WEAPONS[p.cur], v = p.veh, gun = !v && wd && !wd.melee, tank = v && v.spec.turret, big = v && (v.spec.heli || v.spec.boat || tank);
-  if (PR.turn) { const r = PR.turn; r.t -= dt; if (r.t <= 0 || !ok(r.n)) PR.turn = null; else cam.yaw = U.angLerp(cam.yaw, Math.atan2(r.n.x - p.x, r.n.z - p.z), Math.min(1, dt * 11)); } // 第一人稱揮拳、揮刀：視線轉過去
+  if (PR.turn) { const r = PR.turn; r.t -= dt; if (r.t <= 0 || !ok(r.n)) PR.turn = null; else { const dx = r.n.x - p.x, dz = r.n.z - p.z, el = Math.atan2(r.n.y + (r.up || 0.8) - p.y - 1.6, hyp(dx, dz)), mine = Math.abs(Input.mdx) + Math.abs(Input.mdy) > 9; if (r.sky) { if (!mine) cam.pitch = U.lerp(cam.pitch, U.clamp(-el * 0.72, G.PITCH_UP || -0.3, r.air ? 0.12 : cam.pitch), Math.min(1, dt * (r.air ? 5 : 3))); } /* 砍天上的怪物：鏡頭慢慢抬起來，看得到牠（自己在轉滑鼠時不搶） */ else { cam.yaw = U.angLerp(cam.yaw, Math.atan2(dx, dz), Math.min(1, dt * 11)); if ((flying(r.n) || r.air) && !mine) cam.pitch = U.lerp(cam.pitch, U.clamp(-el, -1.3, 1.25), Math.min(1, dt * (r.air ? 17 : 9))); /* 衝到牠面前以後要跟著低頭，不然只看到天空 */ } } } // 第一人稱揮拳、揮刀：視線轉過去
   if (!gun && !big) { if (!(PR.hot > G.t)) PR.t = null; mark(null); return; }
   if ((sk -= dt) <= 0) { sk = 0.1; c.getWorldDirection(_d); _o.copy(c.position); const h = E.fireRay(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, gun ? wd.range : 260, (cam.cur || 1) * 0.9, v || null), q = h.npc && ok(h.npc) ? { n: h.npc } : PR.pick(_o, _d, gun ? Math.min(wd.range, 120) : 220, v ? _b.set(v.x, v.y + 2, v.z) : null); PR.t = q ? q.n : null; }
   if (gun && PR.t && !PR.tip) { PR.tip = true; if (UI.sub) UI.sub('怪物靠近了：開槍會自動先瞄準怪物（紅框）。', 3); }
