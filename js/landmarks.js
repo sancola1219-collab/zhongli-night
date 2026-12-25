@@ -125,7 +125,7 @@ function stone(c, id) {
 }
 
 /* ---------- 3. 龍潭大池的橋 ---------- */
-const bridges = []; R.forEach(r => { if (!r.b || r.c < 10 || r.n < 0) return; const nm = W.name(r.n), L = r.len[r.len.length - 1]; if (/吊橋/.test(nm) && L > 60) bridges.push({ r, L, k: 'sus' }); else if (/滿月橋/.test(nm)) bridges.push({ r, L, k: 'moon' }); });
+const bridges = []; R.forEach(r => { if (!r.b || r.c < 10 || r.n < 0 || r.kit) return; const nm = W.name(r.n), L = r.len[r.len.length - 1]; if (/吊橋/.test(nm) && L > 60) bridges.push({ r, L, k: 'sus' }); else if (/滿月橋/.test(nm)) bridges.push({ r, L, k: 'moon' }); });
 const at = (r, s) => { const p = r.p; let i = 0; while (i < r.len.length - 2 && r.len[i + 1] < s) i++; const l = r.len[i + 1] - r.len[i] || 1, t = (s - r.len[i]) / l, dx = (p[2 * i + 2] - p[2 * i]) / l, dz = (p[2 * i + 3] - p[2 * i + 1]) / l; return { x: p[2 * i] + dx * l * t, z: p[2 * i + 1] + dz * l * t, dx, dz }; };
 for (const b of bridges) { b.bb = [1e9, 1e9, -1e9, -1e9]; for (let i = 0; i < b.r.p.length; i += 2) { b.bb[0] = Math.min(b.bb[0], b.r.p[i]); b.bb[1] = Math.min(b.bb[1], b.r.p[i + 1]); b.bb[2] = Math.max(b.bb[2], b.r.p[i]); b.bb[3] = Math.max(b.bb[3], b.r.p[i + 1]); } }
 LM.bridges = bridges;

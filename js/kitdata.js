@@ -21,6 +21,14 @@ const PLACE = {
     street: [-24, -14, 95, 9], start: [9.5, -2.55, Math.PI / 2], // 新遊戲從這裡出發，面向永福宮
     people: { oDe: [90.4, -6.6, -Math.PI / 2, '永福宮前'], oChen: [-17.5, 9.4, 0, '老街街口'], oZhu: [25, -0.7, Math.PI, '老街中間'], oBike: [22.6, -1.3, Math.PI / 2, '老街中間'], oTaxi: [-24, 12.3, Math.PI / 2, '老街街口'], oTemple: [86.5, -1.2, -Math.PI / 2, '永福宮'] }, // 接任務的人和任務地點：位置、朝哪邊、名字
   },
+  ltpond: {
+    name: '龍潭大池', pos: [-1742, 0.065, 10152], ry: 0.50298, id0: 9001000, atlas: '../oldstreet/atlas.webp', // 跟老街共用一張圖
+    roads: [{ nm: '光雕吊橋', a: [-10.4, -0.7], b: [169.8, 0.2], w: 2.4, kit: 1 }, { nm: '九曲橋', a: [267.5, -164.2], b: [244.5, -30.9], w: 2.7, kit: 1 }], // 橋面、欄杆、橋墩都是模型自己的
+    street: [-22, -16, 172, 16],
+    lawn: { p: [[265.9, 25.7], [244.5, -30.9], [239.8, -41], [236.6, -47.9], [213.7, -39.3], [203.8, -41.1], [194.3, -38], [188.8, -28.7], [163.6, -16.3], [155.8, -22.4], [142.7, -19.8], [138.5, -11.8], [139.3, -1], [140.4, 8.3], [153.5, 10], [161.6, 8.5], [176.4, 43.3], [194.1, 61.3]], // 島上的草地：遊戲的立體草長在這裡（shore.js 的 ISLE）
+      no: [[[236, -28.3], [205.3, -15.7], [182.6, -5.6], [186.8, 15.6], [194.6, 15.4], [204.8, 45], [249, 29], [240.4, 6], [244.1, -6.8]], [[166.8, 11.2], [175.8, 7.6], [194.5, 50.9], [184.8, 55.1]]],
+      ln: [[2.6, [[138, 0], [173, 0], [178.6, -1.6], [184.2, -3.6]]], [1.9, [[244.3, -31.4], [241.6, -24.4], [238.4, -17.6]]], [2.7, [[240.2, -9.2], [245.6, 3.4], [251.8, 16.1], [258.2, 21.6], [266.2, 25.9]]]] },
+  },
 };
 const KITP = window.KITP = { list: [], place: PLACE };
 const pip = (p, x, z) => { let c = false; for (let i = 0, n = p.length, j = n - 2; i < n; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c; };
@@ -30,7 +38,7 @@ function reroute(K, o) {
   K.roads = []; for (const e of o.roads || []) {
     const r = near.find(q => q.n >= 0 && M.names[q.n] === e.nm && same(at(q), e.a) && (!e.b || same(at(q, 1), e.b))); if (!r) { console.warn('找不到要改的路 ' + e.nm); continue; } K.roads.push(r); if (e.w) r.w = e.w; if (e.kit) r.kit = 1;
     if (e.p) { const p = []; e.p.forEach(c => p.push(...(c ? K.world(c[0], c[1]) : [r.p[0], r.p[1]]))); const j = []; for (let k = 0; k < r.j.length; k += 2) j.push(k ? e.j[1] : e.j[0], r.j[k + 1]); r.p = p; r.j = j; }
-    else { const q = Array.from(r.p), add = []; for (const c of e.ins) add.push(...K.world(c[0], c[1])); q.splice(2, (e.drop - 1) * 2, ...add); const d = e.ins.length - (e.drop - 1); r.p = q; r.j = r.j.map((v, k) => k % 2 || v === 0 ? v : v + d); }
+    else if (e.ins) { const q = Array.from(r.p), add = []; for (const c of e.ins) add.push(...K.world(c[0], c[1])); q.splice(2, (e.drop - 1) * 2, ...add); const d = e.ins.length - (e.drop - 1); r.p = q; r.j = r.j.map((v, k) => k % 2 || v === 0 ? v : v + d); }
   }
   for (const q of jt) if (q) for (const r of M.roads) for (let k = 0; k < r.j.length; k += 2) if (r.j[k + 1] === q[0]) { r.p = Array.from(r.p); r.p[2 * r.j[k]] = q[1][0]; r.p[2 * r.j[k] + 1] = q[1][1]; }
 }
@@ -49,6 +57,9 @@ KITP.plan = function (name, d) { // assets/<名字>/plan.js 呼叫
   if (o.spots && M.spots) for (const q of M.spots) { const t = o.spots[q[0]]; if (!t) continue; const a = K.world(t[0], t[1]), b = K.world(t[2], t[3]); q[1] = a[0]; q[2] = a[1]; q[3] = b[0]; q[4] = b[1]; }
 };
 KITP.get = (x, z) => { for (const K of KITP.list) if (K.at(x, z)) return K; return null; };
+/* 地標裡會長草的地方（PLACE 的 lawn：外框、挖掉的地、步道） */
+const pipL = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; }, dLine = (P, x, z) => { let m = 1e9; for (let i = 0; i + 1 < P.length; i++) { const a = P[i], b = P[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))); m = Math.min(m, Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)); } return m; };
+KITP.lawn = (x, z) => { for (const K of KITP.list) { const L = K.o.lawn; if (!L || !K.at(x, z)) continue; const q = K.local(x, z), a = q[0], b = q[1]; return pipL(L.p, a, b) && dLine(L.p, a, b) > 0.6 && !L.no.some(p => pipL(p, a, b)) && !L.ln.some(l => dLine(l[1], a, b) < l[0]); } return false; };
 KITP.at = (x, z) => { for (const K of KITP.list) if (K.at(x, z)) return true; return false; };
 /* 分區拆開的時候：壓到地標的舊房子不要（region.js 呼叫） */
 RG.drop = b => { for (const K of KITP.list) { const B = K.bb, q = b.bb; if (q[2] < B[0] || q[0] > B[2] || q[3] < B[1] || q[1] > B[3]) continue; const p = b.p, n = p.length;

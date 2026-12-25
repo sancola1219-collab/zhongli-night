@@ -47,18 +47,19 @@ const onRoadL = (segs, x, z) => { for (const s of segs) if (near(x, z, s[0], s[1
 let seedS = 1; const rnd = () => { seedS = (seedS * 1664525 + 1013904223) >>> 0; return seedS / 4294967296; };
 function genBlock(bi, bj) {
   const x0 = bi * BS, z0 = bj * BS, k = KEYB(bi, bj), lot = lots.get(k), LP = lot ? [] : landPolys(x0, z0), polys = LP.filter(l => l.t !== 13), paved = LP.filter(l => l.t === 13); /* 公園裡的停車場是柏油，蓋在草地上面：不長草 */
-  if (!lot && !polys.length) return null;
+  const kb = !!(window.KITP && KITP.lawn) && [[0, 0], [BS, 0], [BS, BS], [0, BS], [BS / 2, BS / 2]].some(d => W.kitAt(x0 + d[0], z0 + d[1])); /* 碰到細緻地標的區塊：一點一點問地標 */
+  if (!lot && !polys.length && !kb) return null;
   const cx = x0 + BS / 2, cz = z0 + BS / 2, M = new Uint8Array(256), ht = new Float32Array(256); let any = 0;
   const segs = roadsNear(cx, cz, BS * 0.75), clearAll = !segs.length && !W.hitsSolid(cx, cz, BS * 0.72);
   const inside = (x, z) => { for (const l of paved) if (pip(l.p, x, z)) return null; for (const l of polys) if (pip(l.p, x, z)) return l; return null; };
   // 整塊都在草地多邊形裡、附近沒有路和障礙物 → 不用一點一點檢查
-  const full = lot && lot !== 'wild' ? true : clearAll && (lot === 'wild' || [[0, 0], [BS, 0], [BS, BS], [0, BS], [BS / 2, BS / 2]].every(d => inside(x0 + d[0], z0 + d[1])));
+  const full = kb ? false : lot && lot !== 'wild' ? true : clearAll && (lot === 'wild' || [[0, 0], [BS, 0], [BS, BS], [0, BS], [BS / 2, BS / 2]].every(d => inside(x0 + d[0], z0 + d[1])));
   const L0 = lot ? null : inside(cx, cz) || polys[0];
   for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) {
     const x = x0 + (a + 0.5) * 0.5, z = z0 + (b + 0.5) * 0.5; let l = L0;
     if (!full) {
-      if (!lot) { l = inside(x, z); if (!l) continue; }
-      if ((segs.length && onRoadL(segs, x, z)) || W.groundY(x, z) > 0.07 || W.kitAt(x, z) || (!clearAll && W.hitsSolid(x, z, 0.12))) continue;
+      const kl = W.kitAt(x, z); if (!lot && !kl) { l = inside(x, z); if (!l) continue; }
+      if (kl ? !(kb && KITP.lawn(x, z)) : (segs.length && onRoadL(segs, x, z)) || W.groundY(x, z) > 0.07) continue; if ((!clearAll && W.hitsSolid(x, z, 0.12))) continue;
     }
     M[a * 16 + b] = 1; any++;
     const h = lot ? HT[lot] : HT[l ? l.t : 5]; ht[a * 16 + b] = h[0] + (h[1] - h[0]) * (0.5 + 0.5 * Math.sin(x * 0.37 + z * 0.23) * Math.sin(z * 0.31 - x * 0.17)); // 一塊一塊高低不同

@@ -434,7 +434,7 @@ function* buildTileGen(tx, tz, hold) {
     const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.2)), wall = [], rail = []; let w0 = -1, r0 = -1;
     for (let i = 0; i <= n; i++) {
       let wOK = false, rOK = false;
-      if (i < n) { const t = (i + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.3, z = az + (bz - az) * t + nz * 0.3; wOK = !W.wetOther(x, z, u); rOK = wOK && !W.inCorr(x, z, 0.3) && !W.stairGap(x, z) && !W.ladderGap(x, z); }
+      if (i < n) { const t = (i + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.3, z = az + (bz - az) * t + nz * 0.3; wOK = !W.wetOther(x, z, u); rOK = wOK && !W.inCorr(x, z, 0.3) && !W.stairGap(x, z) && !W.ladderGap(x, z) && !(u.kind === 'pond' && W.kitAt(x + nx * 0.9, z + nz * 0.9)) /* 細緻地標的岸邊用它自己的欄杆 */; }
       if (wOK && w0 < 0) w0 = i; else if (!wOK && w0 >= 0) { wall.push(w0 / n, i / n); w0 = -1; }
       if (rOK && r0 < 0) r0 = i; else if (!rOK && r0 >= 0) { rail.push(r0 / n, i / n); r0 = -1; }
     }
@@ -581,6 +581,7 @@ function* buildTileGen(tx, tz, hold) {
   }
   /* 橋：橋面就是原本的路面（車道畫在不會被挖掉的那一層），這裡補上橋版、護欄、橋頭柱、橋墩 */
   function bridge(c) {
+    if (c.r && c.r.kit) return; // 細緻地標的橋：整座都是模型（kitplace.js）
     const hc = c.hc, ry = Math.atan2(c.dx, c.dz), P = (s, o) => [c.ax + c.dx * s - c.dz * o, c.az + c.dz * s + c.dx * o];
     const s0 = Math.max(0, c.s0 - 0.6), s1 = Math.min(c.L, c.s1 + 0.6), A = P(s0, 0), B = P(s1, 0), foot = c.k === 'foot', rail = c.k === 'rail';
     bandDown(gnd, A[0], A[1], B[0], B[1], -hc - 0.34, hc + 0.34, -0.85, S.concrete, 0x8d8a82, 3);                 // 橋面下緣

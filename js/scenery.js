@@ -114,7 +114,7 @@
         for (let q = 0; q < k; q++) {
           const t = (q + 0.5) / k, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
           // 只蓋這個區塊範圍內的；路、建築、水、店面前面都留空；每 40 公尺留一個門
-          const ok = inT(x, z) && !plaza(x, z, 2) && !nearAnyRoad(x, z, 1.2) && !W.hitsSolid(x, z, 0.45) && !roomAt(x, z) && !(W.waterBlock && W.waterBlock(x, z, 0.5)) && (Math.round(q * 2.4 + i * 7) % 40 > 3);
+          const ok = inT(x, z) && !W.kitAt(x, z) && !plaza(x, z, 2) && !nearAnyRoad(x, z, 1.2) && !W.hitsSolid(x, z, 0.45) && !roomAt(x, z) && !(W.waterBlock && W.waterBlock(x, z, 0.5)) && (Math.round(q * 2.4 + i * 7) % 40 > 3);
           if (ok) { if (run < 0) run = q; } else flush(q);
         }
         flush(k);
