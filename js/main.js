@@ -17,7 +17,7 @@ const P = G.player = {
 };
 const cam = G.cam = { yaw: Math.PI, pitch: 0.24, dist: 5, cur: 5, idle: 0 };
 /* 鏡頭遠近（玩家自己調）：滑鼠滾輪、手機雙指捏合。走路時 0.85～8 公尺（預設 5），在室內、車上照比例；拉到最近再往前滾就進第一人稱，第一人稱往後滾回來。記在 localStorage */
-const CAM_MIN = 0.85, CAM_MAX = 8;
+const CAM_MIN = 0.85, CAM_MAX = 8, PITCH_UP = G.PITCH_UP = -1.15; /* 走路時最多抬頭看多高 */
 cam.want = U.clamp(+((() => { try { return localStorage.getItem('zn_camDist'); } catch (e) { return null; } })() || 5) || 5, CAM_MIN, CAM_MAX); cam.push = 0; cam.pushAt = -9; cam.pushDir = 0; cam.saveT = 0;
 G.camZoom = function (f) { /* f > 1 拉遠、< 1 拉近 */
   if (!(f > 0) || Math.abs(f - 1) < 1e-4 || G.busy || P.dead) return;
@@ -751,7 +751,7 @@ function updateCamera(dt) {
   const fp = (G.fpv && G.fpv.active()) || (G.arms && G.arms.scoped()), aimFp = fp && Input.mb[2] && !WEAPONS[P.cur].melee; // 狙擊鏡：第三人稱瞄準時也換成鏡內視角
   const sens = aimFp ? 0.6 * ((G.arms && G.arms.adsFov()) || 42) / 42 : 1; // 放大越多，轉得越慢
   cam.yaw += (-Input.mdx * 0.0026 + ax * 2.2 * dt) * sens;
-  cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * sens, fp ? -1.3 : P.veh && P.veh.spec.boat ? -0.85 : -0.3, fp ? 1.3 : 1.25);
+  cam.pitch = U.clamp(cam.pitch + (Input.mdy * 0.0022 + ay * 1.2 * dt) * sens, fp ? -1.3 : P.veh && P.veh.spec.boat ? -0.85 : P.veh || (G.loot && G.loot.inside && G.loot.inside()) ? -0.3 : PITCH_UP, fp ? 1.3 : 1.25);
   if (G.train && G.train.cam(camera, dt, fp)) return; // 搭火車：鏡頭跟著火車（train.js）
   if (G.boat && G.boat.cam(camera, dt)) return; // 開快艇：水面比地面低，鏡頭有自己的算法（boat.js）
   if (G.cockpit && G.cockpit.cam(camera, dt)) return; // 第一人稱開車、騎機車：鏡頭在駕駛的眼睛（cockpit.js）
@@ -780,14 +780,16 @@ function updateCamera(dt) {
     if (sh) { const rx = -Math.cos(cam.yaw), rz = Math.sin(cam.yaw), s2 = Math.max(0, Math.min(sh, W.rayHit(tx, ty, tz, rx, 0, rz, sh + 0.3, true) - 0.3)); tx += rx * s2; tz += rz * s2; } /* 右手邊貼著牆：肩膀的偏移縮小，鏡頭不會穿到牆的另一邊 */
     if (inH && G.loot.cam) { const T = G.loot.T0 || (G.loot.T0 = {}); T.x = tx; T.y = ty; T.z = tz; T.d = td; G.loot.cam(dt, cam, T); tx = T.x; ty = T.y; tz = T.z; td = T.d; } /* 搜東西：鏡頭轉到側面、靠近抽屜（loot.js） */
   }
+  const lkUp = v || inH ? 0 : Math.min(1, Math.max(0, -0.3 - cam.pitch)); td *= 1 - 0.42 * Math.min(1, lkUp / 0.7); /* 抬頭看天上：鏡頭留在人的後下方、靠近一點，視線再往上抬 */
   cam.dist = U.lerp(cam.dist, td, Math.min(1, 6 * dt));
-  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const cp = Math.cos(cam.pitch + lkUp), sp = Math.sin(cam.pitch + lkUp);
   const dx = -Math.sin(cam.yaw) * cp, dy = sp, dz = -Math.cos(cam.yaw) * cp;
   let d = cam.dist; const t = Math.min(W.rayHit(tx, ty, tz, dx, dy, dz, d + 0.4, d > 2.2), v || inH ? 1e9 : camVehHit(tx, ty, tz, dx, dy, dz, d + 0.4) + 0.05); /* 拉近時連細柱子、售票機也算；走路時旁邊的車也會擋鏡頭（不會鑽進車身裡） */
   d = inH ? Math.max(0.25, Math.min(d, t - 0.12)) : Math.max(0.7, Math.min(d, t - 0.3)); cam.cur = d; /* 屋子裡牆很近：鏡頭可以貼到牆邊 */
   let cx = tx + dx * d, cy = inH ? ty + dy * d : Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
   if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }
-  camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz);
+  if (!inH && !P.swim) { let g = 0; for (const [ox, oz] of [[0, 0], [dx * -0.6, dz * -0.6]]) g = Math.max(g, W.groundY(cx + ox, cz + oz, Math.max(P.y, cy) + 0.3)); cy = Math.max(cy, g + 0.42); } /* 鏡頭（連震動）都要在地面上面：不然畫面下緣會看到地底下的天空 */
+  camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz); if (lkUp > 0.001) camera.rotateX(lkUp);
   if (P.swim && !v && G.swim) G.swim.cam(camera, tx, ty, tz, dx, dy, dz, cam.dist); // 游泳：鏡頭留在河道裡、不鑽進岸裡（swim.js）
   if (G.arms && G.arms.kickP > 1e-4) camera.rotateX(G.arms.kickP); // 第三人稱的後座力：準心往上跳，再慢慢回來
 }

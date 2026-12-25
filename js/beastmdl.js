@@ -7,7 +7,9 @@
    - 倒下：所有關節變成一串互相牽著的點（布娃娃），落地後躺定就不再算。 */
 (function () {
 const UM = G.undeadMdl; if (!UM) return;
-const BM = G.beastMdl = { defs: {}, base: 'assets/undead/', ver: 1, KINDS: ['hound', 'steed', 'titan', 'stair'], CTL: {} };
+const BM = G.beastMdl = { defs: {}, base: 'assets/undead/', ver: 1, KINDS: ['hound', 'steed', 'titan', 'stair'], CTL: {}, REG: {} };
+/* 登記一種新的怪物（js/giants/<種類>.js）：ctl 動作、sh 腳底的暗影 [[骨頭, 半徑, 濃度, 站好時的點], …]、light 晚上照亮地面 [[骨頭, 顏色, 半徑, 強度], …] */
+BM.reg = function (id, o) { BM.REG[id] = o; if (!BM.KINDS.includes(id)) BM.KINDS.push(id); if (o.ctl) BM.CTL[o.kind || id] = o.ctl; return o; };
 const sin = Math.sin, cos = Math.cos, abs = Math.abs, min = Math.min, max = Math.max, PI = Math.PI, hyp = Math.hypot, sqrt = Math.sqrt, atan2 = Math.atan2;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t, sat = x => x < 0 ? 0 : x > 1 ? 1 : x, smooth = (a, b, x) => { x = sat((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 const angd = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; }, frac = x => x - Math.floor(x), rnd = (a, b) => a + Math.random() * (b - a);
@@ -35,10 +37,47 @@ BM.m = { mul, eul, axang, ident, fromTo, frame };
 
 /* ---------- 模型檔 ---------- */
 const TY = { i16: Int16Array, i8: Int8Array, u16: Uint16Array, u8: Uint8Array, u32: Uint32Array, f32: Float32Array };
+/* 檔案裡只存一份、擺很多次的零件（head.rep，沒有就跳過）：一隻手、一節身體各存一份，每擺一次只多記「擺哪裡、跟哪根骨頭」。寫檔的在 tools/undead/rep.js */
+/*rep*/BM.unrep = function (head, A) {
+  if (A.p3) { const n = A.p3.length / 3, P = A.pos = new Int16Array(n * 4), N = A.nor = new Int8Array(n * 4), I = A.si = new Uint8Array(n * 4), S = A.sw = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { const w = A.wi[i] * 8; for (let k = 0; k < 4; k++) { if (k < 3) { P[i * 4 + k] = A.p3[i * 3 + k]; N[i * 4 + k] = A.n3[i * 3 + k]; } I[i * 4 + k] = A.wp[w + k]; S[i * 4 + k] = A.wp[w + 4 + k]; } } delete A.p3; delete A.n3; delete A.wi; delete A.wp; } /* meta.tight：不存沒用到的格子、一樣的骨頭比例只存一次 */
+  const H = head.rep, S = H.src, CP = H.cp, rm = A.rm, lo = head.lo, hi = head.hi, n0 = H.n, b0 = head.legs + head.core; let nv = n0, ni = 0; for (const c of CP) { nv += S[c[0]][1]; ni += S[c[0]][3]; }
+  const grow = (a, k) => { const o = new a.constructor(nv * k); o.set(a.subarray(0, n0 * k)); return o; }, P = grow(A.pos, 4), Q = grow(A.nor, 4), T = grow(A.uv, 2), C = grow(A.col, 4), B = grow(A.si, 4), W = grow(A.sw, 4), I = new Uint16Array(H.i + ni); I.set(A.idx.subarray(0, b0)); I.set(A.idx.subarray(b0, H.i), b0 + ni); let v = n0, w = b0; const M = new Float64Array(12), bw = new Float64Array(256), us = [];
+  for (const [si, m0, sl, fl, r, g, b] of CP) { const [s0, sn, i0, il] = S[si], tint = [r, g, b];
+    for (let i = 0; i < sn; i++) { const a = s0 + i, q = v + i; M.fill(0); us.length = 0; for (let k = 0; k < 4; k++) { const x = A.sw[a * 4 + k] / 255; if (!x) continue; const L = sl[A.si[a * 4 + k]], o = (m0 + L[0]) * 12; for (let j = 0; j < 12; j++) M[j] += rm[o + j] * x; for (let j = 1; j < L.length; j += 2) { if (!bw[L[j]]) us.push(L[j]); bw[L[j]] += L[j + 1] * x; } }
+      const c = [0, 1, 2].map(k => (A.pos[a * 4 + k] + 32767) / 65534 * (H.hi[k] - H.lo[k]) + H.lo[k]), e = [A.nor[a * 4], A.nor[a * 4 + 1], A.nor[a * 4 + 2]], n = [0, 0, 0]; for (let k = 0; k < 3; k++) { const z = k * 4, y = M[z] * c[0] + M[z + 1] * c[1] + M[z + 2] * c[2] + M[z + 3]; P[q * 4 + k] = Math.max(-32767, Math.min(32767, Math.round((y - lo[k]) / (hi[k] - lo[k]) * 65534 - 32767))); n[k] = M[z] * e[0] + M[z + 1] * e[1] + M[z + 2] * e[2]; C[q * 4 + k] = Math.min(255, A.col[a * 4 + k] * tint[k]); } const l = Math.hypot(n[0], n[1], n[2]) || 1; for (let k = 0; k < 3; k++) Q[q * 4 + k] = Math.round(n[k] / l * 127); C[q * 4 + 3] = A.col[a * 4 + 3]; T[q * 2] = A.uv[a * 2]; T[q * 2 + 1] = A.uv[a * 2 + 1];
+      us.sort((x, y) => bw[y] - bw[x]); let t = 0, z = 0; for (let k = 0; k < us.length && k < 4; k++) t += bw[us[k]]; for (let k = 0; k < us.length && k < 4; k++) { B[q * 4 + k] = us[k]; z += W[q * 4 + k] = Math.round(bw[us[k]] / t * 255); } W[q * 4] += 255 - z; for (const k of us) bw[k] = 0; }
+    for (let t = 0; t < il; t += 3) { I[w++] = v + A.idx[i0 + t]; I[w++] = v + A.idx[i0 + t + (fl ? 2 : 1)]; I[w++] = v + A.idx[i0 + t + (fl ? 1 : 2)]; } v += sn; }
+  Object.assign(A, { pos: P, nor: Q, uv: T, col: C, si: B, sw: W, idx: I }); delete A.rm; head.core += ni; delete head.rep;
+  if (head.meta && head.meta.sm) BM.round(head, A, typeof G !== 'undefined' && G.touch && G.touch.on ? 1 : head.meta.sm);
+};
+/* 輪廓變圓（meta.sm＝細分幾次，沒寫就完全不動）：載入時把彎的地方的長邊從中間切開、照兩端的法線往外推成弧，檔案不會變大。
+   頂點顏色第四格剛好是 1 的地方（方的鐵片）不切。用同一個位置、同一個法線算，所以貼圖接縫不會裂開。 */
+BM.round = function (head, A, lv) {
+  const lo = head.lo, hi = head.hi, kx = lo.map((x, i) => (hi[i] - x) / 65534), bw = new Float64Array(256);
+  for (let ps = 0; ps < lv; ps++) {
+    const n0 = A.pos.length / 4, P0 = A.pos, N0 = A.nor, C0 = A.col, mp = new Map(), E = [], S = []; let nv = n0;
+    const mid = (a, b) => {
+      if (a > b) { const t = a; a = b; b = t; } const key = a * 65536 + b, m = mp.get(key); if (m !== undefined) return m; let r = -1; if (C0[a * 4 + 3] !== 1 && C0[b * 4 + 3] !== 1) {
+        const i = a * 4, j = b * 4, dx = (P0[j] - P0[i]) * kx[0], dy = (P0[j + 1] - P0[i + 1]) * kx[1], dz = (P0[j + 2] - P0[i + 2]) * kx[2], L = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (L > 0.03) { let ax = N0[i], ay = N0[i + 1], az = N0[i + 2], bx = N0[j], by = N0[j + 1], bz = N0[j + 2]; const la = Math.sqrt(ax * ax + ay * ay + az * az) || 1, lb = Math.sqrt(bx * bx + by * by + bz * bz) || 1; ax /= la; ay /= la; az /= la; bx /= lb; by /= lb; bz /= lb; const cs = ax * bx + ay * by + az * bz;
+          if (cs < 0.985 && cs > -0.25) { const f = x => Math.asin(Math.max(-1, Math.min(1, x))), s = L / 2 * Math.tan((f(-(dx * ax + dy * ay + dz * az) / L) + f((dx * bx + dy * by + dz * bz) / L)) / 4); if (Math.abs(s) > (ps ? head.meta.smt || 0.011 /* meta.smt（可不寫）：第二次細分的門檻（公尺），越小越圓、面越多 */ : 0.004)) {
+            let mx = ax + bx, my = ay + by, mz = az + bz; const q = (mx * dx + my * dy + mz * dz) / (L * L); let ox = mx - dx * q, oy = my - dy * q, oz = mz - dz * q; const lo2 = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1, lm = Math.sqrt(mx * mx + my * my + mz * mz) || 1; r = nv++; E.push(a, b); S.push(s * ox / lo2, s * oy / lo2, s * oz / lo2, mx / lm, my / lm, mz / lm); } } } }
+      mp.set(key, r); return r;
+    };
+    const cut = (from, len) => { const o = [], I = A.idx; for (let t = from; t < from + len; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2]; if (nv > 65000) { o.push(a, b, c); continue; } const p = mid(a, b), q = mid(b, c), r = mid(c, a), k = (p >= 0 ? 1 : 0) + (q >= 0 ? 2 : 0) + (r >= 0 ? 4 : 0); if (!k) o.push(a, b, c); else if (k === 7) o.push(a, p, r, p, b, q, r, q, c, p, q, r); else if (k === 1) o.push(a, p, c, p, b, c); else if (k === 2) o.push(a, b, q, a, q, c); else if (k === 4) o.push(a, b, r, r, b, c); else if (k === 3) o.push(p, b, q, a, p, q, a, q, c); else if (k === 6) o.push(r, q, c, a, b, q, a, q, r); else o.push(a, p, r, p, b, c, p, c, r); } return o; };
+    const l0 = head.legs, c0 = head.core, s0 = head.stump || 0, p0 = head.prop || 0, I1 = cut(l0, c0), I2 = p0 ? cut(l0 + c0 + s0, p0) : [], idx = new Uint16Array(l0 + I1.length + s0 + I2.length); if (nv === n0) return;
+    idx.set(A.idx.subarray(0, l0)); idx.set(I1, l0); idx.set(A.idx.subarray(l0 + c0, l0 + c0 + s0), l0 + I1.length); idx.set(I2, l0 + I1.length + s0); head.core = I1.length; if (p0) head.prop = I2.length;
+    const grow = (a, k) => { const o = new a.constructor(nv * k); o.set(a.subarray(0, n0 * k)); return o; }, P = grow(A.pos, 4), N = grow(A.nor, 4), T = grow(A.uv, 2), C = grow(A.col, 4), B = grow(A.si, 4), W = grow(A.sw, 4);
+    for (let e = 0; e * 2 < E.length; e++) { const a = E[e * 2], b = E[e * 2 + 1], v = n0 + e, us = []; for (let k = 0; k < 3; k++) { P[v * 4 + k] = Math.max(-32767, Math.min(32767, Math.round((P0[a * 4 + k] + P0[b * 4 + k]) / 2 + S[e * 6 + k] / kx[k]))); N[v * 4 + k] = Math.round(S[e * 6 + 3 + k] * 127); C[v * 4 + k] = (C0[a * 4 + k] + C0[b * 4 + k] + 1) >> 1; } C[v * 4 + 3] = (C0[a * 4 + 3] + C0[b * 4 + 3]) >> 1; for (let k = 0; k < 2; k++) T[v * 2 + k] = (A.uv[a * 2 + k] + A.uv[b * 2 + k] + 1) >> 1;
+      for (const i of [a, b]) for (let k = 0; k < 4; k++) { const w = A.sw[i * 4 + k], g = A.si[i * 4 + k]; if (w) { if (!bw[g]) us.push(g); bw[g] += w; } } us.sort((x, y) => bw[y] - bw[x]); let t = 0, z = 0; const m = Math.min(4, us.length); for (let k = 0; k < m; k++) t += bw[us[k]]; for (let k = 0; k < m; k++) { B[v * 4 + k] = us[k]; z += W[v * 4 + k] = Math.round(bw[us[k]] / t * 255); } W[v * 4] += 255 - z; for (const g of us) bw[g] = 0; }
+    Object.assign(A, { pos: P, nor: N, uv: T, col: C, si: B, sw: W, idx });
+  }
+};/*rep*/
 BM.parse = function (buf) {
   const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), off = 4 + n, A = {};
   for (const k in head.arr) { const [t, o, l] = head.arr[k], C = TY[t] || self[t]; A[k] = new C(buf.slice(off + o, off + o + l * C.BYTES_PER_ELEMENT)); }
-  const meta = head.meta || {}, def = { id: head.id, A, legs: head.legs, core: head.core, stump: head.stump || 0, bones: head.bones, par: Int16Array.from(head.par), big: true, beast: true, meta, kind: meta.kind || head.id }, nb = def.nb = def.bones.length, bi = def.bi = {}; def.bones.forEach((b, i) => bi[b] = i);
+  if (head.rep) BM.unrep(head, A);
+  const meta = head.meta || {}, def = { id: head.id, A, legs: head.legs, core: head.core, stump: head.stump || 0, prop: head.prop || 0, bones: head.bones, par: Int16Array.from(head.par), big: true, beast: true, meta, kind: meta.kind || head.id }, nb = def.nb = def.bones.length, bi = def.bi = {}; def.bones.forEach((b, i) => bi[b] = i);
   const J = def.J = new Float64Array(nb * 3); def.bones.forEach((b, i) => { for (let k = 0; k < 3; k++) J[i * 3 + k] = head.J[b][k]; });
   const lo = head.lo, hi = head.hi, c = def.c = lo.map((x, i) => (x + hi[i]) / 2), half = def.half = max(...lo.map((x, i) => (hi[i] - x) / 2)), P = A.pos; for (let i = 0; i < P.length; i += 4) for (let k = 0; k < 3; k++) { const v = (P[i + k] + 32767) / 65534 * (hi[k] - lo[k]) + lo[k]; P[i + k] = Math.round((v - c[k]) / half * 32767); }
   def.j = b => [J[bi[b] * 3], J[bi[b] * 3 + 1], J[bi[b] * 3 + 2]];
@@ -55,6 +94,10 @@ BM.load = function (id) {
   e.p = Promise.all([fetch(BM.base + id + '.bin?v=' + BM.ver).then(r => { if (!r.ok) throw new Error(id + ' ' + r.status); return r.arrayBuffer(); }), img(id + '.webp', true), img(id + '_n.webp', false), img(id + '_e.webp', false)]).then(([b, map, nrm, em]) => { const d = BM.parse(b); d.map = map; d.nrm = nrm; d.em = em; geo(d); return e.def = d; }).catch(err => { e.fail = true; console.warn('怪物模型載入失敗', id, err); throw err; }); e.p.catch(() => {}); return e.p;
 };
 BM.ready = id => !!(BM.defs[id] && BM.defs[id].def);
+/* 很久沒出現的種類：把貼圖、網格從顯示卡記憶體收掉，下次要用再載入（瀏覽器有快取） */
+BM.unload = id => { const L = BM.defs[id], d = L && L.def; if (!d) return false; for (const t of [d.map, d.nrm, d.em]) if (t && t.dispose) t.dispose(); if (d.geo) d.geo.dispose(); if (d.geoP) d.geoP.dispose(); delete BM.defs[id]; return true; };
+/* 跟身體同一個檔案裡的小東西（丟出去的招牌、石塊）：一個普通的網格 */
+BM.prop = function (d, v) { if (!d.prop) return null; if (!d.geoP) { const g = d.geoP = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, d.geo.attributes[k]); g.setIndex(d.geo.index); g.setDrawRange(d.legs + d.core + d.stump, d.prop); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3); } const o = new THREE.Group(), m = new THREE.Mesh(d.geoP, BM.material(d, v || {})); m.matrixAutoUpdate = false; m.matrix.copy(d.bind); m.castShadow = true; m.frustumCulled = false; o.add(m); o.userData.free = () => m.material.dispose(); return o; };
 /* 同步做出模型（自我測試用：網格已經讀進來，貼圖可以先給一個灰點） */
 BM.build = function (buf, map, nrm, em) { const d = BM.parse(buf); d.map = map; d.nrm = nrm; d.em = em; geo(d); return d; };
 function geo(d) {
@@ -65,24 +108,35 @@ function geo(d) {
 }
 
 /* ---------- 材質：顏色貼圖＋法線＋光澤；_e 貼圖亮的地方自己發光（岩漿裂縫、鬼火）；晚上從鏡頭補一點冷光（跟殭屍一樣） ---------- */
+/* 近看的細紋（毛孔、細皺、顆粒）：一張可以無縫接起來的小圖，全部怪物共用；離遠了就淡掉。大怪物的貼圖每公分只有一個點，靠這層近看才不會糊 */
+let DT = null; const ZK = new THREE.Vector3(1, 0, 0);
+function detTex() {
+  if (DT) return DT; const N = 256, h = new Float32Array(N * N), a = new Uint8Array(N * N * 4); let sd = 7; const rn = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  const lay = (n, k) => { const g = new Float32Array(n * n); for (let i = 0; i < g.length; i++) g[i] = rn() * 2 - 1; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x / N * n, v = y / N * n, X = u | 0, Y = v | 0, X1 = (X + 1) % n, Y1 = (Y + 1) % n; let fx = u - X, fy = v - Y; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); h[y * N + x] += k * ((g[Y * n + X] * (1 - fx) + g[Y * n + X1] * fx) * (1 - fy) + (g[Y1 * n + X] * (1 - fx) + g[Y1 * n + X1] * fx) * fy); } };
+  lay(9, 0.35); lay(23, 0.4); lay(61, 0.35); lay(128, 0.22);
+  { const n = 26, c = []; for (let i = 0; i < n * n; i++) c.push([rn(), rn(), rn()]); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x / N * n, v = y / N * n, X = u | 0, Y = v | 0; let d = 9; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const q = c[((Y + j + n) % n) * n + (X + i + n) % n], e = Math.hypot(X + i + q[0] - u, Y + j + q[1] - v) + q[2] * 0.25; if (e < d) d = e; } h[y * N + x] -= 0.75 * Math.max(0, 1 - d / 0.32); } } // 毛孔、小坑
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const at = (i, j) => h[((y + j + N) % N) * N + (x + i + N) % N], gx = (at(1, 0) - at(-1, 0)) * 0.9, gy = (at(0, 1) - at(0, -1)) * 0.9, l = Math.hypot(gx, gy, 1), i = (y * N + x) * 4; a[i] = (-gx / l * 0.5 + 0.5) * 255; a[i + 1] = (-gy / l * 0.5 + 0.5) * 255; a[i + 2] = clamp(0.5 + h[y * N + x] * 0.42, 0, 1) * 255; a[i + 3] = 255; }
+  DT = new THREE.DataTexture(a, N, N, THREE.RGBAFormat); DT.wrapS = DT.wrapT = THREE.RepeatWrapping; DT.magFilter = THREE.LinearFilter; DT.minFilter = THREE.LinearMipmapLinearFilter; DT.generateMipmaps = true; DT.anisotropy = 2; DT.needsUpdate = true; return DT;
+}
+BM.detTex = detTex;
 const NOISE = 'float uh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float un(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(uh(i), uh(i + vec2(1.0, 0.0)), f.x), mix(uh(i + vec2(0.0, 1.0)), uh(i + vec2(1.0, 1.0)), f.x), f.y); }';
 BM.material = function (d, v) {
   const m = new THREE.MeshPhongMaterial({ map: d.map, normalMap: d.nrm, normalScale: new THREE.Vector2(1.15, 1.15), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, shininess: 40, specular: d.meta.spec !== undefined ? d.meta.spec : 0x6a6660 }); m.alphaToCoverage = !(G.touch && G.touch.on);
-  const u = m.userData.u = { uSkin: { value: new THREE.Vector3(...(v.skin || [1, 1, 1])) }, uBlood: { value: new THREE.Vector3((v.seed || 1) * 17.3 % 31, (v.seed || 1) * 7.7 % 29, v.blood || 0) }, uGlow: { value: new THREE.Vector3(...(v.glow || [0, 0, 0])) }, uEmit: { value: new THREE.Vector3(...(v.emit || [1, 1, 1])) }, uEmK: { value: v.emK === undefined ? 1 : v.emK }, uGone: { value: 0 }, uHot: { value: 0 }, uFill: UM.fill, uFar: UM.far, uLift: UM.lift, uFillK: { value: 1 }, uEm: { value: d.em } };
+  const u = m.userData.u = { uSkin: { value: new THREE.Vector3(...(v.skin || [1, 1, 1])) }, uBlood: { value: new THREE.Vector3((v.seed || 1) * 17.3 % 31, (v.seed || 1) * 7.7 % 29, v.blood || 0) }, uGlow: { value: new THREE.Vector3(...(v.glow || [0, 0, 0])) }, uEmit: { value: new THREE.Vector3(...(v.emit || [1, 1, 1])) }, uEmK: { value: v.emK === undefined ? 1 : v.emK }, uGone: { value: 0 }, uHot: { value: 0 }, uFill: UM.fill, uFar: UM.far, uLift: UM.lift, uFillK: { value: 1 }, uEm: { value: d.em } }, dk = d.meta.det; if (dk) { u.uDet = { value: detTex() }; u.uDetK = { value: new THREE.Vector3(dk[0], dk[1], dk[2]) }; }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
-    s.fragmentShader = 'uniform vec3 uSkin, uBlood, uGlow, uFill, uEmit; uniform float uGone, uHot, uFar, uLift, uFillK, uEmK; uniform sampler2D uEm;\n' + NOISE + '\n' + s.fragmentShader
-      .replace('#include <color_fragment>', () => `float uVa = vColor.a; vec3 uTx = diffuseColor.rgb; diffuseColor.rgb *= vColor.rgb * uSkin;
+    s.fragmentShader = (dk ? 'uniform sampler2D uDet; uniform vec3 uDetK;\n' : '') + 'uniform vec3 uSkin, uBlood, uGlow, uFill, uEmit; uniform float uGone, uHot, uFar, uLift, uFillK, uEmK; uniform sampler2D uEm;\n' + NOISE + '\n' + s.fragmentShader
+      .replace('#include <color_fragment>', () => `float uVa = vColor.a; vec3 uTx = diffuseColor.rgb; diffuseColor.rgb *= vColor.rgb * uSkin;${dk ? ' vec3 uDt = texture2D(uDet, vUv * uDetK.x).rgb; float uDn = 1.0 - smoothstep(8.0, 26.0, length(vViewPosition));' + (dk[3] ? ' uDn *= step(' + dk[3].toFixed(4) + ', vUv.y);' : '') + ' diffuseColor.rgb *= 1.0 + (uDt.b - 0.5) * 2.0 * uDetK.z * uDn;' : ''}
   float uWet = 0.0; if (uBlood.z > 0.0) { float n1 = un(vUv * vec2(38.0, 19.0) + uBlood.xy) * 0.6 + un(vUv * vec2(96.0, 48.0) + uBlood.yx) * 0.4; uWet = smoothstep(1.0 - uBlood.z, 1.12 - uBlood.z, n1) * 0.85; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.006, 0.006), uWet); }
   if (uLift < 1.0 && uFillK > 0.5) { float l0 = max(0.002, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))); diffuseColor.rgb *= min(2.4, pow(l0, uLift - 1.0)); }
   if (uGone > 0.0) { float g = un(vUv * vec2(120.0, 60.0)) * 0.7 + un(vUv * vec2(300.0, 150.0)) * 0.3; if (g < uGone) discard; diffuseColor.rgb *= smoothstep(uGone, uGone + 0.22, g) * 0.9 + 0.1; }`)
       .replace('#include <specularmap_fragment>', () => 'vec4 uNt = texture2D(normalMap, vUv); float uGl = clamp(uNt.b + uWet * 0.25, 0.0, 1.0); float specularStrength = uGl * uGl * 1.5;')
-      .replace('#include <normal_fragment_maps>', () => 'vec3 mapN; mapN.xy = (uNt.xy * 2.0 - 1.0) * normalScale; mapN.z = sqrt(max(0.04, 1.0 - dot(mapN.xy, mapN.xy))); normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);')
+      .replace('#include <normal_fragment_maps>', () => 'vec3 mapN; mapN.xy = (uNt.xy * 2.0 - 1.0) * normalScale;' + (dk ? ' mapN.xy += (uDt.xy * 2.0 - 1.0) * uDetK.y * uDn;' : '') + ' mapN.z = sqrt(max(0.04, 1.0 - dot(mapN.xy, mapN.xy))); normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);')
       .replace('#include <lights_phong_fragment>', () => '#include <lights_phong_fragment>\n material.specularShininess = mix(9.0, 70.0, uGl);')
       .replace('#include <emissivemap_fragment>', () => `float uE = texture2D(uEm, vUv).r; totalEmissiveRadiance += uTx * uEmit * uE * uE * uEmK * (1.0 - uGone) + diffuseColor.rgb * uGlow * uVa + vec3(0.9, 0.12, 0.05) * uHot;
   { float nv = abs(dot(normalize(vViewPosition), normal)), rim = 1.0 - nv, fk = 1.0 + uFar * smoothstep(8.0, 30.0, length(vViewPosition)); totalEmissiveRadiance += uFillK * (diffuseColor.rgb * uFill * fk * (0.25 + 0.75 * nv * nv + 0.6 * rim * rim) + vec3(0.5, 0.6, 0.75) * uFill * uGl * uGl * 0.22 * pow(nv, 12.0)); }`);
   };
-  m.customProgramCacheKey = () => 'beast'; return m;
+  m.customProgramCacheKey = () => dk ? 'beastD' + (dk[3] || '') : 'beast'; return m;
 };
 
 /* ---------- 骨架 ---------- */
@@ -187,7 +241,7 @@ BM.quad = function (P) {
       const d = r.def, b = d.bi, st = r.st, J = d.J; st.v = 0; st.yr = 0; st.ph = Math.random(); st.hk = {}; st.lean = 0; st.pit = 0; st.rol = 0; st.bob = 0; st.heads = P.necks.map(() => ({ y: 0, p: 0, j: 0.1, jt: 0, nx: rnd(0, 9), sn: rnd(1, 4) })); st.tail = {};
       r.feet = P.legs.map(L => { const ch = L.ch.map(n => b[n]), end = ch[3], hk = ch[2]; return { L, ch, cl: L.clav ? b[L.clav] : -1, off: 0, x: 0, y: 0, z: 0, sw: false, s: 0, fx: 0, fy: 0, fz: 0, home: [d.J[end * 3], d.J[end * 3 + 2]], h0: d.J[end * 3 + 1], hko: [d.J[hk * 3] - d.J[end * 3], d.J[hk * 3 + 1] - d.J[end * 3 + 1], d.J[hk * 3 + 2] - d.J[end * 3 + 2]], tip: d.meta.tip[d.bones[end]] }; });
       st.neck = P.necks.map(names => { const ids = names.map(n => b[n]), h = names[names.length - 2], m = (d.meta.mouths && d.meta.mouths[h]) || d.meta.tip[h] || d.j(h), n0 = ids[0], dx = m[0] - J[n0 * 3], dy = m[1] - J[n0 * 3 + 1], dz = m[2] - J[n0 * 3 + 2]; return { ids, ry: atan2(dx, dz), rp: -atan2(dy, hyp(dx, dz)), w: P.neckW || [0.4, 0.35, 0.25] }; });
-      let fz = 0, hz = 0, nf = 0, nh = 0; for (const f of r.feet) { if (f.L.hind) { hz += f.home[1]; nh++; } else { fz += f.home[1]; nf++; } } st.span = abs(fz / (nf || 1) - hz / (nh || 1)) || 1;
+      let fz = 0, hz = 0, nf = 0, nh = 0; for (const f of r.feet) { if (f.L.hind) { hz += f.home[1]; nh++; } else { fz += f.home[1]; nf++; } } st.span = abs(fz / (nf || 1) - hz / (nh || 1)) || 1; st.ropes = BM.ropes ? BM.ropes(r) : []; if (P.init) P.init(r);
     },
     place(r) { const st = r.st; st.lx = r.x; st.lz = r.z; st.lyaw = r.yaw; st.v = 0; for (const f of r.feet) { const w = C.home(r, f, 0); f.x = w[0]; f.z = w[1]; f.y = r.gy(f.x, f.z); f.sw = false; } },
     home(r, f, ahead) { const c = cos(r.yaw), s = sin(r.yaw), hx = f.home[0] * r.s, hz = f.home[1] * r.s + (ahead || 0); return [r.x + c * hx + s * hz, r.z - s * hx + c * hz]; },
@@ -265,9 +319,10 @@ BM.quad = function (P) {
       });
       // 尾巴：轉彎時往外甩、走路時左右擺、警戒時翹起來
       if (P.tail) { const ids = P.tail.map(n => b[n]); chain[ids[0]] = () => { const tl = st.tail; tl.y = spr(tl, 'y', -st.yr * 0.25 + sin(st.ph * 2 * PI) * 0.12 * smooth(0.2, 2, v), 20, 5, dt); tl.p = spr(tl, 'p', -X.tailUp - v * 0.02 + (X.tailP || 0), 18, 5, dt); ids.forEach((i, k) => { const w = 0.5 + k * 0.25, wv = sin(st.breath * 1.7 - k * 0.9) * 0.05; r.rot(i, tl.y * w + wv, tl.p * w * (k ? 0.6 : 1), 0); r.fk(i); r.done[i] = 1; }); }; }
+      for (const T of st.ropes) chain[T.ids[0]] = () => BM.rope(r, T, dt); if (P.extra) P.extra(r, X, dt, chain, b);
       r.pass(i => { const w = wpt(J[i * 3], J[i * 3 + 1], J[i * 3 + 2], [0, 0, 0]); eul(E9, 0, 0, 0, 0); for (let q = 0; q < 9; q++) r.R[i * 9 + q] = F1[q]; r.p[i * 3] = w[0]; r.p[i * 3 + 1] = w[1]; r.p[i * 3 + 2] = w[2]; const sp2 = spine; sp2.forEach((k, j) => { r.loc[k * 3] = X.spineYaw * (j + 1) / sp2.length * 0.8; r.loc[k * 3 + 1] = (X.flex * (j === 0 ? -1 : 0.5)) + (X.spinePit ? X.spinePit[j] : 0); r.loc[k * 3 + 2] = 0; }); }, chain);
       // 呼吸：胸口一脹一縮
-      const ch2 = b[P.chest]; if (ch2 !== undefined) r.sc[ch2] = 1 + sin(st.breath * 2) * 0.012 * (1 + (X.inhale || 0) * 4);
+      const ch2 = b[P.chest]; if (ch2 !== undefined) r.sc[ch2] = 1 + sin(st.breath * (P.breath || 2)) * 0.012 * (1 + (X.inhale || 0) * 4); if (P.late) P.late(r, X, dt, b);
     }
   };
   return C;
@@ -494,6 +549,7 @@ function gtex() {
 }
 const GLOW = { hound: [0xff5a18, 0.55], steed: [0x40e0ff, 0.4] }, SHK = { stair: [0.62, 0.22, 'box'], hound: [0.5, 0.45, 'round'], steed: [0.5, 0.5, 'round'], titan: [0.55, 0.9, 'round'] };
 function ground(inst) {
+  if (BM.REG[inst.def.id] && BM.blobs) { if (typeof document !== 'undefined') BM.blobs(inst, BM.REG[inst.def.id], gtex()); return; }
   const id = inst.def.id, k = SHK[id]; if (!k || typeof document === 'undefined') return; const T = gtex();
   const sm = new THREE.MeshBasicMaterial({ color: 0x000000, map: T[k[2]], transparent: true, opacity: k[0], depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), sh = new THREE.Mesh(PG, sm); sh.renderOrder = 2; sh.matrixAutoUpdate = true; inst.grp.add(sh);
   let gl = null; if (GLOW[id]) { const gm = new THREE.MeshBasicMaterial({ color: GLOW[id][0], map: T.round, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }); gl = new THREE.Mesh(PG, gm); gl.renderOrder = 3; inst.grp.add(gl); }
@@ -508,5 +564,5 @@ function ground(inst) {
   };
   inst.freeX = () => { sm.dispose(); if (gl) gl.material.dispose(); };
 }
-BM.sync = UM.sync; BM.free = UM.free;
+BM.sync = UM.sync; BM.free = UM.free; BM.gtex = gtex;
 })();

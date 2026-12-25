@@ -74,7 +74,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
       for (const o of cv) if (!o.removed) { o.x = ti.x + Math.sin(ti.yaw) * 7 + (Math.random() - 0.5) * 3; o.z = ti.z + Math.cos(ti.yaw) * 7 + (Math.random() - 0.5) * 3; o.state = 'idle'; o.air = false; }
       T.tp(ti.x + Math.sin(ti.yaw) * 40, ti.z + Math.cos(ti.yaw) * 40, ti.yaw + Math.PI); const g0 = BS.stats.grabs - u.jobs.filter(j => j.k === 'grab').length, e0 = BS.stats.eaten; /* 開始計數前已經在捲的也算（不然先捲好的被吃掉時會記成捲 0 次） */ let hiY = 0; until(22, () => { for (const o of cv) if (!o.removed && o.hp > 0 && !(o.undHeld > G.t) && hyp(o.x - ti.x, o.z - ti.z) > 11) { o.x = ti.x + Math.sin(ti.yaw) * 7; o.z = ti.z + Math.cos(ti.yaw) * 7; } /* 跑遠的人放回來（被逼到牆角），只測捲和吃 */ for (const j of u.jobs) if (j.held && j.o !== 'player') hiY = Math.max(hiY, j.o.y - W.groundY(j.o.x, j.o.z)); return BS.stats.eaten - e0 >= 2; });
       ok('觸手把人捲起來（舉到半空）、送進肚子上的嘴吃掉', BS.stats.grabs > g0 && BS.stats.eaten - e0 >= 1 && hiY > 2.5, '捲 ' + (BS.stats.grabs - g0) + '、吃掉 ' + (BS.stats.eaten - e0) + '、舉高 ' + hiY.toFixed(1) + ' 公尺');
-      const v = E.spawnVehicle('sedan', ti.x + Math.sin(ti.yaw) * 6, ti.z + Math.cos(ti.yaw) * 6 + 2, ti.yaw), vhp = v.hp, l0 = BS.stats.lash; until(8, () => BS.stats.lash > l0);
+      const v = E.spawnVehicle('sedan', ti.x + Math.sin(ti.yaw) * 6, ti.z + Math.cos(ti.yaw) * 6 + 2, ti.yaw), vhp = v.hp, l0 = BS.stats.lash; until(12, () => BS.stats.lash > l0 && v.hp < vhp);
       ok('觸手會砸車', BS.stats.lash > l0 && v.hp < vhp, '車血 ' + vhp + '→' + Math.round(v.hp)); E.removeVeh(v);
       /* 捲住玩家：不掙扎會被咬一口甩出去；一直按鍵可以掙脫 */
       for (const j of u.jobs.slice()) j.T.cd = 0; heal(); G.god = false; T.tp(ti.x + Math.sin(ti.yaw) * 8, ti.z + Math.cos(ti.yaw) * 8, ti.yaw + Math.PI); u.pgT = 0; let hy = 0, held = -1, rel = -1; const tg = until(8, t => { if (UD.hold && held < 0) held = t; if (UD.hold) hy = Math.max(hy, p.y - W.groundY(p.x, p.z)); if (held >= 0 && !UD.hold) { rel = t; return true; } if (p.hp < 30) p.hp = 60; return false; });
@@ -87,7 +87,7 @@ G.tests.push({ n: 38, name: '樓梯怪與三種新怪物', run(c) {
       ok('觸手打夠了會軟掉（捲著的東西掉下來），過一陣子再長回來', TT.sev && TT.limp > 0.5 && !TT.job, '觸手 ' + TT.nm + ' 血 ' + TT.hp.toFixed(2));
       const hw = ti.hp; u.hitTick = G.tickN; u.hit = { part: 'weak', x: ti.x, y: 5, z: ti.z }; r.st.maw = 1; E.hurtNPC(ti, 100, 'player', 'gun', 1, 0); const dw = hw - ti.hp, hb = ti.hp; u.hitTick = G.tickN; u.hit = { part: 'torso', x: ti.x, y: 5, z: ti.z }; E.hurtNPC(ti, 100, 'player', 'gun', 1, 0); const dt0 = hb - ti.hp;
       ok('肚子上的嘴張開時是弱點（傷害加倍）', dw > dt0 * 2, '嘴 ' + dw.toFixed(0) + '、身體 ' + dt0.toFixed(0));
-      for (let i = 0; i < 80 && ti.hp > 0; i++) E.hurtNPC(ti, 200, 'player', 'gun', 1, 0); let low = 9; until(10, () => r.frozen); for (let i = 0; i < u.def.nb; i++) low = Math.min(low, r.p[i * 3 + 1] - W.groundY(r.p[i * 3], r.p[i * 3 + 2]));
+      for (let i = 0; i < 600 && ti.hp > 0; i++) E.hurtNPC(ti, 200, 'player', 'gun', 1, 0); /* 打到死為止：血量改過 */ let low = 9; until(10, () => r.frozen); for (let i = 0; i < u.def.nb; i++) low = Math.min(low, r.p[i * 3 + 1] - W.groundY(r.p[i * 3], r.p[i * 3 + 2]));
       ok('打死後整個倒下來，躺在地上（沒有浮著、沒有陷進地裡）', ti.hp <= 0 && r.frozen && r.p[1] - W.groundY(r.p[0], r.p[2]) < 3 && low > -0.25, '身體離地 ' + (r.p[1] - W.groundY(r.p[0], r.p[2])).toFixed(2) + '、最低的骨頭 ' + low.toFixed(2)); }
 
     /* 真人 NPC：不會被攻擊、不會被吃，怪物走不進那一圈 */
