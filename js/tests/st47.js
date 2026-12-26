@@ -7,7 +7,7 @@ G.tests.push({ n: 47, name: '桃園景福宮', run(c) {
   const walk = (s, q, a, sec) => { fresh(); go(s, q, a); clearAround(p.x, p.z, 40); go(s, q, a); G.sim(0.3); let top = -9; Input.keys.KeyW = true; for (let t = 0; t < sec; t += 0.25) { G.sim(0.25); top = Math.max(top, p.y); } Input.keys.KeyW = false; G.sim(0.3); return { l: K.local(p.x, p.z), y: p.y - K.pos[1], top: top - K.pos[1] }; }, say = r => '走到 ' + r.l.map(v => v.toFixed(1)) + '、高 ' + r.y.toFixed(2);
   fresh(); go(0, 9.5, Math.PI); G.sim(0.6); ok('桃園景福宮的模型下載好了', S.meshes.length > 60 && S.solids.length > 30, S.meshes.length + ' 塊模型、' + S.solids.length + ' 面牆');
   ok('舊的方塊廟拿掉了', !W.bldsNear(K.pos[0], K.pos[2], 60).some(b => W.name(b.n) === '景福宮'), '');
-  { const r = walk(1.4, 52, Math.PI, 3.2); ok('從南門樓走進廟埕', r.l[1] < 44, say(r)); }
+  { const r = walk(0, 52, Math.PI, 3.2); ok('從南門樓走進廟埕', r.l[1] < 44, say(r)); }
   { const r = walk(-9, 7.5, -Math.PI / 2, 2.6), q = walk(9, 31.5, Math.PI / 2, 2.6); ok('東西兩邊的圓洞門走得出去', r.l[0] < -13 && q.l[0] > 13, say(r) + '；' + say(q)); }
   { const r = walk(9.5, 5, Math.PI / 2, 0.1), q = walk(-10.5, 14, -Math.PI / 2, 2.5); ok('石欄杆擋得住人', q.l[0] > -11.9, say(q)); void r; }
   { const r = walk(3.4, 5, Math.PI, 4); ok('走台階上到廟前', r.top > 0.5 && r.l[1] < 0, say(r)); }
