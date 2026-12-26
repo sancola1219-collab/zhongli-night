@@ -292,7 +292,8 @@ body.eqbd #weapon{display:none}/* 日輪刀的名字裝備列已經有了，右�
 #eqbar .boat{border-color:rgba(80,200,220,.55);background:linear-gradient(180deg,rgba(10,44,52,.78),rgba(4,16,20,.78))}#eqbar .boat .st{color:#9be9f0}
 #eqbar .tank canvas{display:block;margin:0 auto}#eqbar .tank .st{font-size:11px;color:#bfe8a8;white-space:nowrap}#eqbar .tank.cd .st{color:#ff9b8a}#eqbar .tank.out .st{color:#ffe9a8}
 #eqbar .pack img,#eqbar .pack canvas{display:block;margin:0 auto}
-body.eqon:not(.touch) #sub{bottom:max(104px,calc(var(--eqh,82px) + 22px))}body.eqon:not(.touch) #prompt{bottom:max(150px,calc(var(--eqh,82px) + 68px))}body.eqon:not(.touch) #wsel{bottom:max(118px,calc(var(--eqh,82px) + 22px))}
+#eqbar{transition:opacity .25s}body:not(.touch) #eqbar.dim{opacity:.34}
+body.eqon:not(.touch) #sub{bottom:max(104px,calc(var(--eqh,82px) + 22px))}body.eqon:not(.touch) #prompt{bottom:max(150px,calc(var(--eqh,82px) + 68px),calc(113px + var(--subh,0px)),calc(var(--eqh,82px) + 31px + var(--subh,0px)))}body.eqon:not(.touch) #wsel{bottom:max(118px,calc(var(--eqh,82px) + 22px))}
 /* 手機：小地圖正下方一排小格子（不再是一大條） */
 body.touch #eqbar{left:max(8px,env(safe-area-inset-left));top:142px;bottom:auto;transform:none;gap:3px;font-size:10px;line-height:1.1}
 body.touch #eqbar .arms,body.touch.eqveh #eqbar .eq:not(.tank){display:none}
@@ -394,8 +395,16 @@ function render() {
   if (arEl._w !== ar) { arEl._w = ar; arEl.style.width = Math.max(0, Math.min(100, ar)) + '%'; el.querySelector('#eqArT').textContent = ar > 0 ? ar + ' / 100' : '沒穿'; }
   for (const q of os) { const t = tkEl[q[0]]; if (t && t._t !== q[2]) { t._t = q[2]; t.textContent = q[2]; } }
   const show = G.started && !p.dead && !G.busy && !p.skip; if (el._show !== show) { el._show = show; el.style.display = show ? 'flex' : 'none'; document.body.classList.toggle('eqon', show); }
-  if (show && !touch && el._hs !== sig) { const h = el.offsetHeight; if (h) { el._hs = sig; document.body.style.setProperty('--eqh', h + 'px'); } } /* 武器多、裝備列變高時，字幕和提示跟著往上（六把日輪刀加上槍會有三排） */
+  if (show && !touch && (el._hs !== sig || el._ih !== innerHeight || el._iw !== innerWidth)) { const h = el.offsetHeight; if (h) { el._hs = sig; el._ih = innerHeight; el._iw = innerWidth; document.body.style.setProperty('--eqh', h + 'px'); const b = el.getBoundingClientRect(); EQ.box = [b.left, b.top, b.right]; } } /* 武器多、裝備列變高時，字幕和提示跟著往上（六把日輪刀加上槍會有三排） */
 }
+/* 裝備欄遮住畫面下面多少（0～1）：鏡頭往上抬的時候，人的腳要留在它上面（main.js 的鏡頭）。手機的裝備欄在上面，不算 */
+EQ.barK = () => EQ.box && el && el._show && !(G.touch && G.touch.on) ? Math.max(0, Math.min(0.4, 1 - EQ.box[1] / innerHeight)) : 0;
+/* 人的腳還是落在裝備欄後面時（抬頭看天空、鏡頭被牆頂到很近），裝備欄變淡，看得到腳 */
+const FTV = new THREE.Vector3(); EQ.dim = function () {
+  if (!el || !EQ.box) return; const p = P(), c = G.camera; let on = false;
+  if (el._show && !(G.touch && G.touch.on) && !p.veh && !(G.fpv && G.fpv.active()) && !(G.loot && G.loot.inside && G.loot.inside())) { c.updateMatrixWorld(); FTV.set(p.x, p.y, p.z).project(c); const x = (FTV.x + 1) / 2 * innerWidth, y = (1 - FTV.y) / 2 * innerHeight; on = FTV.z < 1 && x > EQ.box[0] - 20 && x < EQ.box[2] + 20 && y > EQ.box[1] + (el._dim ? -10 : 2); }
+  if (el._dim !== on) { el._dim = on; el.classList.toggle('dim', on); }
+};
 EQ.render = render; EQ.el = () => el;
 
 /* ================= 每格 ================= */

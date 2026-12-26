@@ -16,7 +16,8 @@ const UI = {
   isTouch() { return !!(G.touch && G.touch.on); },
   set(id, v) { if (this._c[id] !== v) { this._c[id] = v; this.el[id].textContent = v; } },
   show(id, on, mode) { const k = '_d' + id, v = on ? (mode || 'block') : 'none'; if (this._c[k] !== v) { this._c[k] = v; this.el[id].style.display = v; } },
-  sub(text, dur) { this.el.sub.textContent = text; this.el.sub.style.opacity = 1; this.subT = dur || 2.5; this.lastSub = text; },
+  subH(h) { if (this._c._sh !== h) { this._c._sh = h; document.body.style.setProperty('--subh', h + 'px'); } }, /* 字幕現在多高（沒有字幕是 0）：「[E] …」提示站在字幕上面，兩行、三行都不會被蓋住 */
+  sub(text, dur) { if (this.el.sub.textContent !== text || !(this._c._sh > 0)) { this.el.sub.textContent = text; this.subH(text && !(G.touch && G.touch.on) ? this.el.sub.offsetHeight : 0); } this.el.sub.style.opacity = 1; this.subT = dur || 2.5; this.lastSub = text; },
   banner(t1, t2, color, dur) {
     const e = this.el; e.b1.textContent = t1; e.b2.textContent = t2 || ''; e.b1.style.color = color || '#fff';
     e.banner.style.opacity = 1; this.banT = dur || 3; this.lastBanner = t1;
@@ -149,7 +150,7 @@ const UI = {
       this.set('fuelL', p.veh.type === 'ev' ? '電量' : '油量'); const f = Math.round(p.veh.fuel * 100); if (this._c._fu !== f) { this._c._fu = f; e.fuel.style.width = f + '%'; }
     }
     this.show('cross', !(G.arms && G.arms.scoped()) && ((G.fpv && G.fpv.active()) || (!wd.melee && !p.veh && !p.dead) || !!(p.veh && (p.veh.spec.turret || p.veh.spec.heli || p.veh.spec.boat)))); // 狙擊鏡有自己的十字線；開戰車時要看準心
-    if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) e.sub.style.opacity = 0; }
+    if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) { e.sub.style.opacity = 0; this.subH(0); } }
     if (this.banT > 0) { this.banT -= dt; if (this.banT <= 0) e.banner.style.opacity = 0; }
     if (this.hurtA > 0) { this.hurtA = Math.max(0, this.hurtA - dt * 1.4); e.hurt.style.opacity = this.hurtA; }
     if (this.fadeA !== this.fadeTo) {

@@ -664,7 +664,7 @@ function updatePlayer(dt) {
     if (Input.hit('KeyV') && G.fpv) G.fpv.toggle();
     if (Input.hit('KeyZ') && !P.veh) G.life.trySleep();
     if (Input.hit('KeyG') && G.meal) G.meal.eatWalk();                               // 邊走邊吃
-    if (Input.hit('KeyO')) { sun.castShadow = !sun.castShadow; G.userShadow = sun.castShadow; UI.sub(sun.castShadow ? '陰影：開' : '陰影：關', 1.2); }
+    if (Input.hit('KeyO')) { GX.setShadow(!GX.shadowOn()); G.userShadow = GX.shadowOn(); UI.sub(GX.shadowOn() ? '陰影：開' : '陰影：關', 1.2); }
     if (Input.hit('KeyC') && !P.veh && !P.act && !P.sit) G.toggleCrouch();                  // 蹲下／站起來
     if (Input.hit('KeyX') && !P.veh && !P.sit) G.actMenu();                                   // 動作：坐地上、躺下、跳舞
   }
@@ -783,7 +783,7 @@ function updateCamera(dt) {
     if (inH && G.loot.cam) { const T = G.loot.T0 || (G.loot.T0 = {}); T.x = tx; T.y = ty; T.z = tz; T.d = td; G.loot.cam(dt, cam, T); tx = T.x; ty = T.y; tz = T.z; td = T.d; } /* 搜東西：鏡頭轉到側面、靠近抽屜（loot.js） */
   }
   { const bl = !v && !inH && WEAPONS[P.cur] && WEAPONS[P.cur].blade, air = bl && P.y - W.groundY(P.x, P.z, P.y + 0.3) > 0.9, sw = bl && G.bladefx && G.bladefx.st.mv; cam.lkM = U.lerp(cam.lkM === undefined ? 1 : cam.lkM, air ? 0.2 : sw ? 0.32 : 1, Math.min(1, dt * (air ? 9 : sw ? 6 : 1.2))); } /* 拿刀往上砍：視線最多再抬一點，人和刀留在畫面裡看得到；在空中更少，落下來的時候人不會掉到畫面外 */
-  const lkUp = v || inH ? 0 : Math.min(cam.lkM, Math.max(0, -0.3 - cam.pitch)); td *= 1 - 0.42 * Math.min(1, lkUp / 0.7); /* 抬頭看天上：鏡頭留在人的後下方、靠近一點，視線再往上抬 */
+  const lkUp = v || inH ? 0 : Math.min(cam.lkM, Math.max(0, -0.3 - cam.pitch)); const bar0 = G.equip && G.equip.barK ? G.equip.barK() : 0, wv = bar0 ? U.clamp((1 - cam.lkM) / 0.6, 0, 1) : 0; td *= 1 - 0.42 * (1 - wv) * Math.min(1, lkUp / 0.7); /* 抬頭看天上：鏡頭留在人的後下方、靠近一點，視線再往上抬 */
   cam.dist = U.lerp(cam.dist, td, Math.min(1, 6 * dt));
   const cp = Math.cos(cam.pitch + lkUp), sp = Math.sin(cam.pitch + lkUp);
   const dx = -Math.sin(cam.yaw) * cp, dy = sp, dz = -Math.cos(cam.yaw) * cp;
@@ -792,7 +792,7 @@ function updateCamera(dt) {
   let cx = tx + dx * d, cy = inH ? ty + dy * d : Math.max(ty + dy * d, 0.35), cz = tz + dz * d;
   if (G.shake > 0) { cx += (Math.random() - 0.5) * G.shake * 0.5; cy += (Math.random() - 0.5) * G.shake * 0.5; cz += (Math.random() - 0.5) * G.shake * 0.5; }
   if (!inH && !P.swim) { let g = 0; for (const [ox, oz] of [[0, 0], [dx * -0.6, dz * -0.6]]) g = Math.max(g, W.groundY(cx + ox, cz + oz, Math.max(P.y, cy) + 0.3)); cy = Math.max(cy, g + 0.42); } /* 鏡頭（連震動）都要在地面上面：不然畫面下緣會看到地底下的天空 */
-  camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz); if (lkUp > 0.001) camera.rotateX(lkUp);
+  camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz); if (lkUp > 0.001) { let up = lkUp; if (wv) { const hd = Math.hypot(tx - cx, tz - cz), lim = Math.atan2(P.y - 0.05 - cy, hd) - Math.atan2(ty - cy, hd) + Math.atan(Math.tan(camera.fov * Math.PI / 360) * 0.95); up = U.lerp(up, Math.min(up, Math.max(0.08, lim)), wv); } camera.rotateX(up); } /* 電腦拿刀往天上空揮：腳留在畫面裡，不會只剩上半身 */
   { /* 拿刀打天上的怪物：鏡頭拉遠、壓低、往上抬，人的腳和怪物的頭都留在畫面裡（怪物在正上方時才看得到自己在打什麼） */
     const sk = !v && !inH && !P.swim && WEAPONS[P.cur] && WEAPONS[P.cur].blade && G.bladefx && G.bladefx.skyCam ? G.bladefx.skyCam() : null, on = sk && (sk.n.y - P.y > 0.9 || P.y - W.groundY(P.x, P.z, P.y + 0.3) > 1) && cam.pitch < 0.45 ? 1 : 0, S = cam.sk || (cam.sk = { w: 0, h: 0, d: 6, al: 0, p: new THREE.Vector3(), q: new THREE.Quaternion() });
     S.w += (on - S.w) * (1 - Math.exp(-dt * (on ? 5.5 : 2.2))); if (S.w < 0.004) S.w = 0;
@@ -801,7 +801,7 @@ function updateCamera(dt) {
       const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), first = S.w < 0.12 && on; if (on) { const h = sk.top + 0.5, al = U.clamp((sk.n.x - P.x) * fx + (sk.n.z - P.z) * fz, -3, 14), k = first ? 1 : 1 - Math.exp(-dt * 7); S.top = first || S.top === undefined ? h : S.top + (h - S.top) * k; S.al += (al - S.al) * k; S.bt = first || S.bt === undefined ? sk.n.y : S.bt + (sk.n.y - S.bt) * k; } const bot = Math.max(-7, Math.min(0, (S.bt || 0) - P.y)); /* 人跳得比怪物高：往下也要看得到牠 */ S.h = Math.max(2.2, S.top - P.y);
       const yc = 0.75, sp0 = camera.aspect < 1 ? 0.74 : 0.86; let d2 = Math.max(4.6, td), lo = 0, hi = 0; for (; d2 < 12; d2 += 0.25) { lo = Math.min(Math.atan2(-yc - 0.15, d2), Math.atan2(bot - yc, Math.max(1.5, d2 + S.al))); hi = Math.atan2(S.h - yc, Math.max(1.5, d2 + S.al)); if (hi - lo < sp0) break; }
       S.d += (d2 - S.d) * (first ? 1 : 1 - Math.exp(-dt * 5)); const hx = P.x, hy = P.y + 1.5, hz = P.z, ex = -fx * S.d, ey = yc - 1.5, ez = -fz * S.d, L = Math.hypot(ex, ey, ez), t2 = Math.min(W.rayHit(hx, hy, hz, ex / L, ey / L, ez / L, L + 0.4, true), camVehHit(hx, hy, hz, ex / L, ey / L, ez / L, L + 0.4) + 0.05), dd = Math.max(1.2, Math.min(L, t2 - 0.3));
-      S.p.set(hx + ex / L * dd, hy + ey / L * dd, hz + ez / L * dd); S.p.y = Math.max(S.p.y, W.groundY(S.p.x, S.p.z, Math.max(P.y, S.p.y) + 0.3) + 0.4); const hd = Math.hypot(S.p.x - hx, S.p.z - hz), l2 = Math.min(Math.atan2(P.y - 0.15 - S.p.y, hd), Math.atan2(P.y + bot - S.p.y, Math.max(1.2, hd + S.al))), h2 = Math.atan2(P.y + S.h - S.p.y, Math.max(1.2, hd + S.al)), mid = h2 - l2 > 0.98 ? h2 - 0.49 : (l2 + h2) / 2, w = S.w * S.w * (3 - 2 * S.w);
+      S.p.set(hx + ex / L * dd, hy + ey / L * dd, hz + ez / L * dd); S.p.y = Math.max(S.p.y, W.groundY(S.p.x, S.p.z, Math.max(P.y, S.p.y) + 0.3) + 0.4); const hd = Math.hypot(S.p.x - hx, S.p.z - hz), l2 = Math.min(Math.atan2(P.y - 0.15 - S.p.y, hd), Math.atan2(P.y + bot - S.p.y, Math.max(1.2, hd + S.al))), h2 = Math.atan2(P.y + S.h - S.p.y, Math.max(1.2, hd + S.al)), bk = S.bk = bar0 ? U.lerp(S.bk || bar0, bar0 + (UI.subT > 0 ? Math.min(64, (UI._c._sh || 0) + 10) / window.innerHeight : 0), first ? 1 : 1 - Math.exp(-dt * 5)) : 0, md = h2 - l2 > 0.98 ? h2 - 0.49 : (l2 + h2) / 2, mid = bk ? Math.max(h2 - 0.5, Math.min(md, l2 + Math.atan(Math.tan(camera.fov * Math.PI / 360) * (1 - 2 * bk - 0.03)))) : md, w = S.w * S.w * (3 - 2 * S.w); /* 電腦：下面有裝備欄，視線放低一點，腳留在裝備欄和字幕上面（怪物的頭還是在畫面裡） */
       const q0 = camera.quaternion.clone(); camera.position.lerp(S.p, w); const p0 = camera.position.clone(); camera.position.set(0, 0, 0); camera.lookAt(fx * Math.cos(mid), Math.sin(mid), fz * Math.cos(mid)); S.q.copy(camera.quaternion); camera.position.copy(p0); camera.quaternion.copy(q0).slerp(S.q, w); }
   }
   if (P.swim && !v && G.swim) G.swim.cam(camera, tx, ty, tz, dx, dy, dz, cam.dist); // 游泳：鏡頭留在河道裡、不鑽進岸裡（swim.js）
@@ -925,7 +925,7 @@ function tick(dt) {
   if (G.meal) G.meal.update(dt); // 手上、桌上的食物
   FX.update(dt); W.update(dt);
   if (G.loot && G.loot.scope) G.loot.scope(updateCamera, dt, undefined, true); else updateCamera(dt);
-  UI.update(dt); if (G.tickN % 2 === 0) E.bubbles();
+  UI.update(dt); if (G.equip && G.equip.dim) G.equip.dim(); if (G.tickN % 2 === 0) E.bubbles();
   G.saveT = (G.saveT || 0) + dt; if (G.saveT > 20) { G.saveT = 0; save(); }
 }
 G.tick = tick;
@@ -937,7 +937,7 @@ function frame(now) {
   if (!(dt > 0)) dt = 0.016;
   if (!G.paused && dt < 0.5) autoQuality(dt);
   dt = Math.min(dt, 0.05);
-  G.frameN = (G.frameN || 0) + 1; renderer.shadowMap.needsUpdate = G.frameN % 2 === 0;
+  G.frameN = (G.frameN || 0) + 1; renderer.shadowMap.needsUpdate = G.frameN % 2 === 0 && GX.shadowOn();
   if (G.busy || G.paused || UI.mapOpen) G.busyOff = performance.now(); // 選單、暫停剛關掉的那一下滑鼠點擊不算攻擊（core.js 的 mousedown 會看）
   if (UI.mapOpen && G.started) { if (Input.hit('KeyM') || Input.hit('Escape')) UI.toggleMap(false); } // 看大地圖時遊戲暫停
   else if (!G.paused) tick(dt);
@@ -964,11 +964,11 @@ function qualityPR(q) { const d = window.devicePixelRatio || 1; return G.touch &
 G.setQuality = function (q, quiet) {
   q = U.clamp(q | 0, 0, 3); G.quality = q; try { localStorage.setItem('zn_quality', String(q)); } catch (e) { /* 不能存就算了 */ }
   const tc = G.touch && G.touch.on; G.prLow = false; renderer.setPixelRatio(qualityPR(q)); resize(); G.qT = 0; G.avgDt = 0.02; G.qWarn = false;
-  sun.castShadow = q === 0 ? false : q === 1 ? !tc : true; G.userShadow = q >= 2 ? true : q === 0 || tc ? false : undefined; /* 標準：跟原本一樣（電腦開、手機關，卡的時候自動關） */
+  GX.setShadow(q === 0 ? false : q === 1 ? !tc : true); G.userShadow = q >= 2 ? true : q === 0 || tc ? false : undefined; /* 標準：跟原本一樣（電腦開、手機關，卡的時候自動關） */
   const ms = q >= 3 ? 4096 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } /* 最高：陰影貼圖 4096，影子邊緣更細 */
   const an = q >= 3 ? 8 : q === 2 ? 4 : 1; THREE.Texture.DEFAULT_ANISOTROPY = an;
   const seen = new Set(); scene.traverse(o => { const ms2 = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null; if (!ms2) return; for (const m of ms2) for (const k of ['map', 'normalMap', 'emissiveMap', 'bumpMap', 'alphaMap', 'roughnessMap']) { const t = m[k]; if (!t || seen.has(t) || t.isRenderTargetTexture || !t.image) continue; seen.add(t); if (t.userData.an0 === undefined) t.userData.an0 = t.anisotropy; const w = Math.max(t.userData.an0, an); if (t.anisotropy !== w) { t.anisotropy = w; t.needsUpdate = true; } } }); /* 已經做好的貼圖也換（原本就設高的不降） */
-  if (!quiet) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); UI.sub('畫質：' + QN[q] + '（畫面 ' + s.x + '×' + s.y + '、陰影' + (sun.castShadow ? (q >= 3 ? '精細' : '開') : '關') + '）', 3); }
+  if (!quiet) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); UI.sub('畫質：' + QN[q] + '（畫面 ' + s.x + '×' + s.y + '、陰影' + (GX.shadowOn() ? (q >= 3 ? '精細' : '開') : '關') + '）', 3); }
 };
 /* 畫面持續低於約 30fps 時：先關陰影，再降解析度（只有標準以下；高、最高是玩家自己選的，只提醒一次） */
 function autoQuality(dt) {
@@ -977,7 +977,7 @@ function autoQuality(dt) {
   G.qT = (G.qT || 0) + dt;
   if (G.qT < 6 || G.avgDt < 0.034) return;
   if (G.quality >= 2) { G.qT = 0; G.avgDt = 0.02; if (!G.qWarn) { G.qWarn = true; UI.sub('畫面有點卡：可以在暫停選單把畫質調低。', 5); } return; }
-  if (sun.castShadow && !G.userShadow) { sun.castShadow = false; G.qT = 0; G.avgDt = 0.02; UI.sub('畫面有點卡，已自動關閉陰影（按 O 可以再打開）。', 5); }
+  if (GX.shadowOn() && !G.userShadow) { GX.setShadow(false); G.qT = 0; G.avgDt = 0.02; UI.sub('畫面有點卡，已自動關閉陰影（按 O 可以再打開）。', 5); }
   else if (renderer.getPixelRatio() > 1) { G.prLow = true; renderer.setPixelRatio(1); resize(); G.qT = 0; G.avgDt = 0.02; UI.sub('已自動降低解析度以維持流暢。', 4); }
 }
 G.autoQuality = autoQuality; /* 測試用 */
@@ -1029,7 +1029,7 @@ function init() {
     if (G.paused) resume(); else { pause(); if (document.exitPointerLock) document.exitPointerLock(); }
   });
   updateSky(0); syncPlayer(0); updateCamera(0.016);
-  if (G.touch && G.touch.on) { G.touch.init(); sun.castShadow = false; G.userShadow = false; } // 手機：預設不開陰影
+  if (G.touch && G.touch.on) { G.touch.init(); GX.setShadow(false); G.userShadow = false; } // 手機：預設不開陰影
   G.setQuality(G.quality, true); /* 存下來的畫質（標準就是上面原本的設定） */
   if (window.KITP && KITP.tick) KITP.tick(); // 出生點在老街：標題畫面就開始載入
   for (const n of G.npcs.slice()) if (n.type === 'civ' && !n.real && U.dist(n.x, n.z, P.x, P.z) < 9) E.removeNPC(n); // 選角色的畫面旁邊不要擠人

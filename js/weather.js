@@ -11,20 +11,59 @@ G.wind = { x: 0, z: 0, s: 0 };
 const LEVEL = { clear: 0, rain: 0.55, storm: 0.85, typhoon: 1 };
 const NR = 9000, NS = 500, ND = 160;   // 雨絲、水花、飛來飛去的雜物
 let rain = null, splash = null, debris = null, flashL = null, scene = null, drops = null, spl = null, deb = null, thunderQ = [], windT = 0, tyAnn = 0, baseCiv = null;
+/* ---------- 屋頂圖 ----------
+   從很高的地方往正下方拍一張深度圖（鏡頭四周 44 公尺）：每一點「最高的東西」有多高。雨絲、水花、颱風吹的葉子在那個高度以下就不畫，
+   所以騎樓、雨遮、店裡、車站大廳、高架橋底下都是乾的。只在下雨時拍，走了 4 公尺或過了 1.5 秒才重拍；正在開的車、走路的人不算屋頂。 */
+const RFH = 44, RFU = 260, RFD = 30, RF = { on: { value: 0 }, map: { value: null }, mat: { value: new THREE.Matrix4() }, t: 0, x: 1e9, y: 0, z: 1e9, cl: new WeakMap(), n: 0, shots: 0 }; WX.roof = RF;
+const RFGL = `uniform sampler2D tRoof; uniform mat4 uRoof; uniform float uRoofOn; varying vec3 vRf;
+bool underRoof() {
+	if ( uRoofOn < 0.5 ) return false;
+	vec3 c = ( uRoof * vec4( vRf, 1.0 ) ).xyz * 0.5 + 0.5; vec2 e = vec2( ${(0.28 / (RFH * 2)).toFixed(6)}, 0.0 );
+	if ( c.x < 0.01 || c.y < 0.01 || c.x > 0.99 || c.y > 0.99 ) return false;
+	/* 前後左右四點上面都有東西才算屋頂：電線、路燈桿、招牌邊不算 */
+	float d = max( max( texture2D( tRoof, c.xy + e.xy ).x, texture2D( tRoof, c.xy - e.xy ).x ), max( texture2D( tRoof, c.xy + e.yx ).x, texture2D( tRoof, c.xy - e.yx ).x ) );
+	return d < c.z - ${(0.3 / (RFU + RFD)).toFixed(6)};
+}
+`;
+function roofMat(m, inst) {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.tRoof = RF.map; sh.uniforms.uRoof = RF.mat; sh.uniforms.uRoofOn = RF.on;
+    sh.vertexShader = 'varying vec3 vRf;\n' + sh.vertexShader.replace('#include <begin_vertex>', () => '#include <begin_vertex>\n\tvRf = ( modelMatrix * ' + (inst ? 'instanceMatrix * ' : '') + 'vec4( transformed, 1.0 ) ).xyz;');
+    sh.fragmentShader = RFGL + sh.fragmentShader.replace('void main() {', () => 'void main() {\n\tif ( underRoof() ) discard;');
+  }; return m;
+}
+function roofShot(dt) {
+  const R = G.renderer, c = G.camera.position; RF.t -= dt; if (RF.t > 0 && Math.abs(c.x - RF.x) < 4 && Math.abs(c.z - RF.z) < 4 && Math.abs(c.y - RF.y) < 15) return;
+  if (!RF.rt) {
+    if (RF.no || !R || !R.capabilities || !R.capabilities.isWebGL2) { RF.no = true; return; }
+    const n = G.touch && G.touch.on ? 384 : 512, rt = RF.rt = new THREE.WebGLRenderTarget(n, n, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }); rt.depthTexture = new THREE.DepthTexture(n, n, THREE.UnsignedIntType); RF.map.value = rt.depthTexture; RF.n = n;
+    RF.dm = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, fog: false }); RF.sc = new THREE.Scene(); RF.sc.matrixWorldAutoUpdate = false;
+    RF.cam = new THREE.OrthographicCamera(-RFH, RFH, RFH, -RFH, 1, RFU + RFD); RF.cam.up.set(0, 0, -1);
+  }
+  const g = RFH * 2 / RF.n; RF.t = 1.5; RF.x = c.x; RF.y = c.y; RF.z = c.z; RF.shots++;
+  const L = [], put = o => {
+    let k = RF.cl.get(o); const e = o.matrixWorld.elements; if (!k) { k = new THREE.Mesh(o.geometry, RF.dm); k.matrixAutoUpdate = false; k.matrixWorld = o.matrixWorld; RF.cl.set(o, k); } // 分身：不動到原來的東西
+    const mv = o.matrixAutoUpdate && (k.lx !== e[12] || k.lz !== e[14]); k.lx = e[12]; k.lz = e[14]; if (mv) return; k.geometry = o.geometry; k.frustumCulled = o.frustumCulled; L.push(k);
+  };
+  for (const o of scene.children) { if (!o.visible) continue; if (o.isMesh) { if (o.castShadow && !o.isSkinnedMesh && !o.isInstancedMesh) put(o); } else if (o.isGroup && (!o.matrixAutoUpdate || /^kit-/.test(o.name))) for (const q of o.children) if (q.isMesh && q.castShadow && q.visible && !q.isInstancedMesh) put(q); }
+  RF.sc.children = L; RF.cam.position.set(Math.round(c.x / g) * g, c.y + RFU, Math.round(c.z / g) * g); RF.cam.lookAt(RF.cam.position.x, c.y, RF.cam.position.z);
+  const rt0 = R.getRenderTarget(), sm = R.shadowMap.needsUpdate; R.shadowMap.needsUpdate = false; R.setRenderTarget(RF.rt); R.render(RF.sc, RF.cam); R.setRenderTarget(rt0); R.shadowMap.needsUpdate = sm; RF.sc.children = [];
+  RF.mat.value.multiplyMatrices(RF.cam.projectionMatrix, RF.cam.matrixWorldInverse); RF.on.value = 1;
+}
 function init() {
   scene = G.scene;
   // 雨絲：每滴兩個頂點（上端、下端）
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NR * 6), 3));
-  rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb8c8d8, transparent: true, opacity: 0.45, depthWrite: false, fog: true }));
+  rain = new THREE.LineSegments(g, roofMat(new THREE.LineBasicMaterial({ color: 0xb8c8d8, transparent: true, opacity: 0.45, depthWrite: false, fog: true })));
   rain.frustumCulled = false; rain.renderOrder = 5; scene.add(rain);
   drops = new Float32Array(NR * 4); for (let i = 0; i < NR; i++) seed(i, true);
   // 水花：地上的小白點，一閃就沒
   const sc = document.createElement('canvas'); sc.width = sc.height = 64; const x = sc.getContext('2d'); /* 往上濺開的水珠和底下淡淡的一圈，不畫完整的圈（以前遠看像一個哭臉） */ x.lineCap = 'round'; const sg0 = x.createRadialGradient(32, 46, 1, 32, 46, 15); sg0.addColorStop(0, 'rgba(235,242,255,0.5)'); sg0.addColorStop(1, 'rgba(235,242,255,0)'); x.save(); x.translate(0, 30); x.scale(1, 0.35); x.translate(0, 0); x.fillStyle = sg0; x.fillRect(0, 0, 64, 64); x.restore(); for (const [a, l, w] of [[-1.57, 22, 2.2], [-1.1, 17, 1.7], [-2.05, 18, 1.7], [-0.62, 12, 1.3], [-2.5, 12, 1.3], [-1.35, 13, 1.2], [-1.85, 11, 1.2]]) { const g = x.createLinearGradient(32, 47, 32 + Math.cos(a) * l, 47 + Math.sin(a) * l); g.addColorStop(0, 'rgba(235,242,255,0.15)'); g.addColorStop(1, 'rgba(240,246,255,0.95)'); x.strokeStyle = g; x.lineWidth = w; x.beginPath(); x.moveTo(32 + Math.cos(a) * 4, 47 + Math.sin(a) * 3); x.lineTo(32 + Math.cos(a) * l, 47 + Math.sin(a) * l); x.stroke(); x.fillStyle = 'rgba(245,249,255,0.95)'; x.beginPath(); x.arc(32 + Math.cos(a) * l, 47 + Math.sin(a) * l, w * 0.75, 0, 7); x.fill(); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NS * 3), 3));
-  splash = new THREE.Points(sg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(sc), size: 0.2, transparent: true, opacity: 0.7, depthWrite: false })); splash.frustumCulled = false; scene.add(splash);
+  splash = new THREE.Points(sg, roofMat(new THREE.PointsMaterial({ map: new THREE.CanvasTexture(sc), size: 0.2, transparent: true, opacity: 0.7, depthWrite: false }))); splash.frustumCulled = false; scene.add(splash);
   spl = new Float32Array(NS * 4); for (let i = 0; i < NS; i++) spl[i * 4 + 3] = Math.random() * 0.2;
   // 颱風吹的雜物：葉子、紙屑、塑膠袋
-  debris = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.12, 0.08), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, color: 0xb8b8b8 }) /* 用 Basic：Lambert＋instanceColor 會讓同畫面的真人模型變全黑（three r149） */, ND); debris.frustumCulled = false; scene.add(debris);
+  debris = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.12, 0.08), roofMat(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, color: 0xb8b8b8 }), true) /* 用 Basic：Lambert＋instanceColor 會讓同畫面的真人模型變全黑（three r149） */, ND); debris.frustumCulled = false; scene.add(debris);
   deb = []; const cols = [0x4a7a2a, 0x6a8a2a, 0x8a6a2a, 0xe8e4d8, 0xd8d0c0, 0xc8e0f0, 0x3a5a1a];
   for (let i = 0; i < ND; i++) { deb.push({ x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, r: Math.random() * 6, rs: U.rand(4, 14), life: 0 }); debris.setColorAt(i, new THREE.Color(cols[i % cols.length])); }
   debris.instanceColor.needsUpdate = true; debris.visible = false;
@@ -63,6 +102,7 @@ WX.update = function (dt) {
   // 雨絲
   const on = lv > 0.02; rain.visible = splash.visible = on;
   if (on) {
+    roofShot(dt);
     const cam = G.camera.position, pos = rain.geometry.attributes.position.array, n = Math.floor(NR * Math.min(1, lv)), wx = G.wind.x, wz = G.wind.z, len = 0.45 + lv * 0.5;
     for (let i = 0; i < n; i++) {
       const o = i * 4; let x = drops[o], y = drops[o + 1], z = drops[o + 2]; const v = drops[o + 3];

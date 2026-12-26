@@ -53,6 +53,15 @@ function makeDome(radius, seg) {
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
   return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
 }
+/* 影子的開關。以前是直接把太陽的 castShadow 關掉，畫面上每一種材質都要重新編譯，電腦會整個停住約 3 秒。
+   現在第一次開了以後就一直留著，關的時候只是不再畫影子、材質也不去查影子（半徑設成負的，getShadow 馬上回傳 1）。
+   還沒畫過任何一格時（開場、手機、省電）才真的關掉。 */
+{ const k = 'shadowmap_pars_fragment', a = 'float shadow = 1.0;\n\t\tshadowCoord.xyz /= shadowCoord.w;'; if (THREE.ShaderChunk[k].includes(a)) THREE.ShaderChunk[k] = THREE.ShaderChunk[k].replace(a, () => 'if ( shadowRadius < 0.0 ) return 1.0;\n\t\t' + a); else GX.noFast = true; }
+GX.shadowOn = () => !!(sun && sun.castShadow && sun.shadow.radius >= 0);
+GX.setShadow = function (on) {
+  if (!sun) return; if (on) { sun.castShadow = true; sun.shadow.radius = 1; renderer.shadowMap.needsUpdate = true; }
+  else if (!sun.castShadow || !G.frameN || GX.noFast) sun.castShadow = false; else sun.shadow.radius = -1;
+};
 GX.init = function (r, sc, cam) {
   renderer = r; scene = sc; camera = cam;
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -114,7 +123,7 @@ GX.update = function (dt, P) {
   hemi.intensity = 0.3 + lit * 0.58;
   const lx = ce * 90, ly = Math.max(0.25, Math.abs(el)) * 150, lz = 70;
   /* 窄街上：影子只算前方這一段（範圍和貼圖都縮一半，影子邊緣一樣細，時間省很多）；中心對齊貼圖的格子，轉頭時影子邊才不會跳 */
-  let cx = P.x, cy = 0, cz = P.z; const st = !!(window.KITP && KITP.onStreet && sun.castShadow && KITP.onStreet(P.x, P.z, stSun ? 8 : 0)); if (st !== stSun || (sun.shadow.mapSize.x >= 2048) === st) { stSun = st; const c = sun.shadow.camera, r = st ? 45 : 85, m = (G.quality >= 3 ? 4096 : 2048) / (st ? 2 : 1); c.left = c.bottom = -r; c.right = c.top = r; c.updateProjectionMatrix(); sun.shadow.normalBias = 0.45; if (sun.shadow.mapSize.x !== m) { sun.shadow.mapSize.set(m, m); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } renderer.shadowMap.needsUpdate = true; } }
+  let cx = P.x, cy = 0, cz = P.z; const st = !!(window.KITP && KITP.onStreet && GX.shadowOn() && KITP.onStreet(P.x, P.z, stSun ? 8 : 0)); if (st !== stSun || (sun.shadow.mapSize.x >= 2048) === st) { stSun = st; const c = sun.shadow.camera, r = st ? 45 : 85, m = (G.quality >= 3 ? 4096 : 2048) / (st ? 2 : 1); c.left = c.bottom = -r; c.right = c.top = r; c.updateProjectionMatrix(); sun.shadow.normalBias = 0.45; if (sun.shadow.mapSize.x !== m) { sun.shadow.mapSize.set(m, m); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } renderer.shadowMap.needsUpdate = true; } }
   if (st) { const yaw = G.cam ? G.cam.yaw : 0; cx += Math.sin(yaw) * 26; cz += Math.cos(yaw) * 26; const e = 90 / sun.shadow.mapSize.x, l = Math.hypot(lx, ly, lz), dx = lx / l, dy = ly / l, dz = lz / l, h = Math.hypot(dx, dz), rx = dz / h, rz = -dx / h, ux = -dx * dy / h, uy = h, uz = -dz * dy / h, a = cx * rx + cz * rz, b = cx * ux + cz * uz, sa2 = Math.round(a / e) * e - a, sb = Math.round(b / e) * e - b; cx += rx * sa2 + ux * sb; cy += uy * sb; cz += rz * sa2 + uz * sb; }
   sun.position.set(cx + lx, cy + ly, cz + lz); sun.target.position.set(cx, cy, cz); sun.target.updateMatrixWorld();
   plight.intensity = nt * 1.5; plight.position.set(P.x, P.y + 5, P.z);

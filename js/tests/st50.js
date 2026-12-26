@@ -1,0 +1,28 @@
+'use strict';
+/* 自我測試第 50 段：雨不穿過屋頂、關陰影不會停住、「[E] …」提示不蓋住字幕、往天上揮刀看得到腳 */
+G.tests.push({ n: 50, name: '雨和屋頂、關陰影、字幕提示、往上揮刀', run(c) {
+  const { ok, fresh, clearAround, ST, p, W, T } = c, R = G.renderer, WX = G.weather, RF = WX.roof, ph = !!(G.touch && G.touch.on), wx0 = WX.type, wT0 = G.wT, ck0 = G.clock, q0 = G.quality, sh0 = G.gfx.shadowOn(), w0 = p.cur;
+  const road = () => { for (let k = 0; k < 80; k++) { const a = k * 2.4, d = 40 + k * 7, q = W.curbNear(ST.x + Math.sin(a) * d, ST.z + Math.cos(a) * d, 60, 3); if (!q.road) continue; let f = 0; for (let j = 0; j < 14; j++) if (!W.hitsSolid(q.x + Math.sin(q.yaw) * (j - 2) * 2, q.z + Math.cos(q.yaw) * (j - 2) * 2, 1.8)) f++; if (f === 14) return q; } return null; };
+  try {
+    { // 雨：從屋頂圖讀一點，看遊戲覺得那裡有沒有屋頂
+      const rt = new THREE.WebGLRenderTarget(1, 1), m = new THREE.ShaderMaterial({ uniforms: { t: RF.map, m: RF.mat, p: { value: new THREE.Vector3() } }, vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }', fragmentShader: 'uniform sampler2D t; uniform mat4 m; uniform vec3 p; void main() { vec3 c = ( m * vec4( p, 1.0 ) ).xyz * 0.5 + 0.5; gl_FragColor = vec4( texture2D( t, c.xy ).x < c.z - 0.001 ? 1.0 : 0.0 ); }' }), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), s = new THREE.Scene(), cam = new THREE.Camera(), px = new Uint8Array(4); q.frustumCulled = false; s.add(q);
+      const roof = (x, y, z) => { m.uniforms.p.value.set(x, y, z); const r0 = R.getRenderTarget(); R.setRenderTarget(rt); R.render(s, cam); R.readRenderTargetPixels(rt, 0, 0, 1, 1, px); R.setRenderTarget(r0); return px[0] > 127; };
+      const at = (x, z, yaw) => { fresh(); T.tp(x, z, yaw || 0); W.ensure(p.x, p.z); G.sim(1); T.tp(x, z, yaw || 0); WX.set('storm'); G.wT = 1e6; G.rain = 1; RF.t = 0; G.sim(0.3); RF.t = 0; G.sim(0.1); T.render(); };
+      fresh(); T.tp(ST.x, ST.z, ST.yaw); W.ensure(p.x, p.z); G.sim(1); /* 先到車站，附近的店才會在 */ const rm = W.rooms.filter(r => r.furnish || r.type === 'cvs').sort((a, b) => Math.hypot(a.x - ST.x, a.z - ST.z) - Math.hypot(b.x - ST.x, b.z - ST.z))[0], S0 = road(); let inn = false, open = 0, on = false;
+      if (rm && S0 && !RF.no) { at(rm.x, rm.z); on = RF.on.value === 1 && RF.shots > 0; inn = roof(rm.x, p.y + 1.6, rm.z); at(S0.x, S0.z, S0.yaw); for (let j = 0; j < 12; j++) if (!roof(S0.x + Math.sin(S0.yaw) * (j - 2) * 2, p.y + 1.6, S0.z + Math.cos(S0.yaw) * (j - 2) * 2)) open++; }
+      const mats = G.scene.children.filter(o => o.material && o.material.onBeforeCompile && /underRoof/.test(String(o.material.onBeforeCompile))).length;
+      ok('下雨時有屋頂的地方是乾的：店裡不下雨，馬路上照樣下；雨絲、水花、颱風吹的葉子都會避開屋頂', RF.no || (on && inn && open >= 9 && mats >= 3), RF.no ? '這台不支援，照舊' : (rm ? '' : '找不到店、') + (S0 ? '' : '找不到路、') + '店裡 ' + (inn ? '有屋頂' : '沒算到屋頂') + '、馬路 12 個點有 ' + open + ' 個會下雨、會避開的東西 ' + mats + ' 種');
+      rt.dispose(); m.dispose(); q.geometry.dispose(); WX.set('clear'); G.rain = 0; G.sim(0.1); }
+    if (!ph) { // 陰影：玩到一半關掉，不可以整個重新準備（以前會停 3 秒）
+      fresh(); G.gfx.setShadow(true); G.sim(0.1); T.render(); T.render(); const n0 = R.info.programs.length; G.gfx.setShadow(false); G.sim(0.1); const t0 = performance.now(); T.render(); const ms = performance.now() - t0, n1 = R.info.programs.length, off = !G.gfx.shadowOn(); G.gfx.setShadow(true); T.render(); const back = G.gfx.shadowOn(), n2 = R.info.programs.length;
+      ok('玩到一半自動關陰影，畫面不會停住：不用把所有東西重新準備一次，再打開也一樣', !G.gfx.noFast && off && back && n1 - n0 <= 3 && n2 - n0 <= 4 && ms < 700, '畫法 ' + n0 + ' → 關掉 ' + n1 + ' → 打開 ' + n2 + ' 種、關掉那一格 ' + ms.toFixed(0) + ' 毫秒'); }
+    if (!ph) { // 字幕兩行、三行時，提示要站在字幕上面
+      fresh(); const res = [], say = ['短短一行。', '歡迎來到三坑老街。去永福宮前找頭上有金色光環的【任務仲介 阿德】聊聊，或者……隨你高興。國道要從匝道口開上去，先導航到最近的入口。', '歡迎來到三坑老街。去永福宮前找頭上有金色光環的【任務仲介 阿德】聊聊，或者……隨你高興。國道要從匝道口開上去，先導航到最近的入口，再照著地圖上的箭頭開，看到綠色牌子就快到了，記得先加油，路上小心，不要開太快。'];
+      for (const s of say) { UI.sub(s, 5); UI.prompt('[E] 測試提示'); const a = UI.el.sub.getBoundingClientRect(), b = UI.el.prompt.getBoundingClientRect(); res.push({ h: a.height, gap: a.top - b.bottom }); } UI.subT = 0.01; G.sim(0.2); UI.prompt('[E] 測試提示'); const low = innerHeight - UI.el.prompt.getBoundingClientRect().bottom; UI.prompt('');
+      ok('字幕有兩行、三行時，「[E] …」提示會站到字幕上面，不會蓋住字；字幕收掉就回到原位', res.every(r => r.gap >= 0) && res[2].h > res[0].h && low < 175, res.map(r => '字幕高 ' + r.h.toFixed(0) + '、隔 ' + r.gap.toFixed(0)).join('；') + '；收掉後離底 ' + low.toFixed(0)); }
+    if (!ph && G.blades && G.blades.STARTS) { // 對著天上空揮：腳要留在畫面裡，壓到裝備欄時裝備欄變淡
+      const S0 = road(), id = 'nb_flame'; for (const b of G.blades.STARTS) G.blades.give(b, true); fresh(); if (G.fpv.on) T.tap('KeyV'); if (S0) T.tp(S0.x, S0.z, S0.yaw); clearAround(p.x, p.z, 40); G.setWeapon(id); G.cam.yaw = p.yaw; G.cam.pitch = -0.7; G.sim(0.4);
+      const V = new THREE.Vector3(); let n = 0, out = 0, beh = 0, dim = 0; const eb = document.getElementById('eqbar'); for (let r = 0; r < 3; r++) { Input.mpressed[0] = true; for (let i = 0; i < 28; i++) { G.tick(1 / 60); Input.endFrame(); G.cam.pitch = -0.7; if (r === 0) continue; n++; G.camera.updateMatrixWorld(); V.set(p.x, p.y, p.z).project(G.camera); const y = (1 - V.y) / 2 * innerHeight, t = eb && eb.getBoundingClientRect(); if (y > innerHeight) out++; if (t && t.height && y > t.top + 4) { beh++; if (eb.classList.contains('dim')) dim++; } } }
+      ok('對著天上空揮，腳還在畫面裡；腳在裝備欄後面時，裝備欄會變淡', !!S0 && n > 40 && out / n < 0.1 && (!beh || dim / beh > 0.8), '腳在畫面外 ' + out + '/' + n + ' 格、在裝備欄後面 ' + beh + ' 格，其中變淡 ' + dim + ' 格'); }
+  } finally { WX.set(wx0 || 'clear'); G.wT = wT0; G.clock = ck0; G.setQuality(q0, true); if (!ph) G.gfx.setShadow(sh0); G.cam.pitch = 0.1; if (p.weapons[w0]) G.setWeapon(w0); fresh(); T.tp(ST.x, ST.z, ST.yaw); }
+} });

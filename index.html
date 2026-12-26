@@ -38,7 +38,7 @@
   #timer.low { color: #ff4d4d; }
   #area { right: 18px; bottom: 96px; font-size: 22px; font-weight: 900; opacity: 0; transition: opacity .6s; font-style: italic; }
   #sub { left: 50%; bottom: 96px; transform: translateX(-50%); max-width: 70vw; text-align: center; font-size: 19px; background: rgba(0,0,0,.5); padding: 6px 16px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
-  #prompt { left: 50%; bottom: 150px; transform: translateX(-50%); font-size: 16px; background: rgba(0,0,0,.6); padding: 5px 14px; border-radius: 16px; border: 1px solid rgba(255,255,255,.3); display: none; white-space: nowrap; }
+  #prompt { left: 50%; bottom: max(150px, calc(105px + var(--subh, 0px))); transform: translateX(-50%); font-size: 16px; background: rgba(0,0,0,.6); padding: 5px 14px; border-radius: 16px; border: 1px solid rgba(255,255,255,.3); display: none; white-space: nowrap; }
   #banner { left: 0; right: 0; top: 26%; text-align: center; opacity: 0; transition: opacity .4s; }
   #b1 { font-size: 64px; font-weight: 900; letter-spacing: 6px; -webkit-text-stroke: 2px rgba(0,0,0,.6); }
   #b2 { font-size: 22px; font-weight: 700; margin-top: 4px; }
@@ -119,7 +119,7 @@
     #go { font-size: 20px; margin-top: 16px; }
     #mapwrap { transform: scale(0.7); transform-origin: left bottom; left: 10px; bottom: 10px; }
     #sub { bottom: 172px; max-width: 92vw; font-size: 16px; }
-    #prompt { bottom: 228px; font-size: 14px; }
+    #prompt { bottom: max(228px, calc(181px + var(--subh, 0px))); font-size: 14px; }
     #dialog { bottom: 170px; }
     #b1 { font-size: 40px; letter-spacing: 3px; } #b2 { font-size: 17px; }
     #objective { max-width: 52vw; font-size: 15px; }
@@ -416,5 +416,6 @@
 <script src="js/tests/st47.js"></script>
 <script src="js/tests/st48.js"></script>
 <script src="js/tests/st42.js"></script>
+<script src="js/tests/st50.js"></script>
 </body>
 </html>
